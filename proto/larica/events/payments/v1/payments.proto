@@ -1,0 +1,37 @@
+syntax = "proto3";
+
+package larica.events.payments.v1;
+
+import "larica/common/v1/common.proto";
+
+// PaymentEvent is the only message in the "payments" topic. Producer: Payment.
+message PaymentEvent {
+  larica.common.v1.EventMetadata metadata = 1;
+  oneof payload {
+    PaymentApproved payment_approved = 10;
+    PaymentDeclined payment_declined = 11;
+    PaymentRefunded payment_refunded = 12;
+  }
+}
+
+enum DeclineReason {
+  DECLINE_REASON_UNSPECIFIED = 0;
+  DECLINE_REASON_INSUFFICIENT_FUNDS = 1;
+  DECLINE_REASON_CARD_REFUSED = 2;
+  DECLINE_REASON_PROVIDER_ERROR = 3;
+}
+
+message PaymentApproved {
+  string payment_id = 1;
+  larica.common.v1.Money amount = 2;
+}
+
+message PaymentDeclined {
+  string payment_id = 1;
+  DeclineReason reason = 2;
+}
+
+message PaymentRefunded {
+  string payment_id = 1;
+  larica.common.v1.Money amount = 2;
+}

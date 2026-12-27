@@ -1,0 +1,31 @@
+syntax = "proto3";
+
+package larica.events.restaurants.v1;
+
+import "larica/common/v1/common.proto";
+
+// RestaurantEvent is the only message in the "restaurants" topic.
+// Producer: Restaurant (a stub until M5).
+message RestaurantEvent {
+  larica.common.v1.EventMetadata metadata = 1;
+  oneof payload {
+    RestaurantAccepted restaurant_accepted = 10;
+    RestaurantRejected restaurant_rejected = 11;
+  }
+}
+
+enum RejectionReason {
+  REJECTION_REASON_UNSPECIFIED = 0;
+  REJECTION_REASON_CLOSED = 1;
+  REJECTION_REASON_ITEM_UNAVAILABLE = 2;
+  REJECTION_REASON_TOO_BUSY = 3;
+}
+
+message RestaurantAccepted {
+  string restaurant_id = 1;
+}
+
+message RestaurantRejected {
+  string restaurant_id = 1;
+  RejectionReason reason = 2;
+}

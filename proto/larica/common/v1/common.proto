@@ -1,0 +1,33 @@
+syntax = "proto3";
+
+package larica.common.v1;
+
+import "google/protobuf/timestamp.proto";
+
+// EventMetadata goes in every Kafka event.
+message EventMetadata {
+  // UUIDv7. Consumers deduplicate by this field.
+  string event_id = 1;
+  // Example: "payment.requested". Must match the payload that is set.
+  string type = 2;
+  // Payload version, starting at 1.
+  uint32 version = 3;
+  google.protobuf.Timestamp occurred_at = 4;
+  // Also the Kafka message key.
+  string order_id = 5;
+  // W3C Trace Context, saved in the outbox with the event.
+  string traceparent = 6;
+  string tracestate = 7;
+}
+
+// Money is always an integer amount of cents.
+message Money {
+  int64 amount_cents = 1;
+  // ISO 4217. Example: "BRL".
+  string currency_code = 2;
+}
+
+message GeoPoint {
+  double latitude = 1;
+  double longitude = 2;
+}

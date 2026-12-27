@@ -1,0 +1,87 @@
+syntax = "proto3";
+
+package larica.events.orders.v1;
+
+import "google/protobuf/timestamp.proto";
+import "larica/common/v1/common.proto";
+
+// OrderEvent is the only message in the "orders" topic. Producer: Order.
+message OrderEvent {
+  larica.common.v1.EventMetadata metadata = 1;
+  oneof payload {
+    PaymentRequested payment_requested = 10;
+    PaymentRefundRequested payment_refund_requested = 11;
+    RestaurantApprovalRequested restaurant_approval_requested = 12;
+    DeliveryRequested delivery_requested = 13;
+    OrderStatusChanged order_status_changed = 14;
+  }
+}
+
+enum OrderStatus {
+  ORDER_STATUS_UNSPECIFIED = 0;
+  ORDER_STATUS_PENDING_PAYMENT = 1;
+  ORDER_STATUS_AWAITING_RESTAURANT = 2;
+  ORDER_STATUS_PREPARING = 3;
+  ORDER_STATUS_DRIVER_ASSIGNED = 4;
+  ORDER_STATUS_PICKED_UP = 5;
+  ORDER_STATUS_DELIVERED = 6;
+  ORDER_STATUS_REFUNDING = 7;
+  ORDER_STATUS_CANCELLED = 8;
+}
+
+enum CancellationReason {
+  CANCELLATION_REASON_UNSPECIFIED = 0;
+  CANCELLATION_REASON_PAYMENT_DECLINED = 1;
+  CANCELLATION_REASON_PAYMENT_TIMEOUT = 2;
+  CANCELLATION_REASON_CUSTOMER_REQUEST = 3;
+  CANCELLATION_REASON_RESTAURANT_REJECTED = 4;
+  CANCELLATION_REASON_RESTAURANT_TIMEOUT = 5;
+  CANCELLATION_REASON_NO_DRIVER_AVAILABLE = 6;
+}
+
+// Command to Payment. At most one charge per order_id.
+message PaymentRequested {
+  string customer_id = 1;
+  larica.common.v1.Money amount = 2;
+}
+
+// Command to Payment. At most one refund per order_id.
+message PaymentRefundRequested {
+  string payment_id = 1;
+  larica.common.v1.Money amount = 2;
+  CancellationReason reason = 3;
+}
+
+// Command to Restaurant.
+message RestaurantApprovalRequested {
+  string restaurant_id = 1;
+  repeated OrderItem items = 2;
+  // After this instant, Order cancels and ignores a late acceptance.
+  google.protobuf.Timestamp expires_at = 3;
+}
+
+// Name and price are a snapshot taken when the order was created.
+message OrderItem {
+  string menu_item_id = 1;
+  string name = 2;
+  uint32 quantity = 3;
+  larica.common.v1.Money unit_price = 4;
+}
+
+// Command to Delivery.
+message DeliveryRequested {
+  string restaurant_id = 1;
+  larica.common.v1.GeoPoint pickup = 2;
+  larica.common.v1.GeoPoint dropoff = 3;
+  string dropoff_address = 4;
+}
+
+// Fact for Notification and the realtime gateway.
+message OrderStatusChanged {
+  string customer_id = 1;
+  // UNSPECIFIED when the order has just been created.
+  OrderStatus previous_status = 2;
+  OrderStatus current_status = 3;
+  // Set only when current_status is REFUNDING or CANCELLED.
+  CancellationReason cancellation_reason = 4;
+}

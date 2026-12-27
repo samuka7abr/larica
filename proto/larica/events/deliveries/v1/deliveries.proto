@@ -1,0 +1,39 @@
+syntax = "proto3";
+
+package larica.events.deliveries.v1;
+
+import "larica/common/v1/common.proto";
+
+// DeliveryEvent is the only message in the "deliveries" topic.
+// Producer: Delivery (a stub until M3, when DriverNearby is added).
+message DeliveryEvent {
+  larica.common.v1.EventMetadata metadata = 1;
+  oneof payload {
+    DeliveryAssigned delivery_assigned = 10;
+    DeliveryFailed delivery_failed = 11;
+    DeliveryPickedUp delivery_picked_up = 12;
+    DeliveryCompleted delivery_completed = 13;
+  }
+}
+
+enum DeliveryFailureReason {
+  DELIVERY_FAILURE_REASON_UNSPECIFIED = 0;
+  DELIVERY_FAILURE_REASON_NO_DRIVER_AVAILABLE = 1;
+}
+
+message DeliveryAssigned {
+  string delivery_id = 1;
+  string driver_id = 2;
+}
+
+message DeliveryFailed {
+  DeliveryFailureReason reason = 1;
+}
+
+message DeliveryPickedUp {
+  string delivery_id = 1;
+}
+
+message DeliveryCompleted {
+  string delivery_id = 1;
+}
