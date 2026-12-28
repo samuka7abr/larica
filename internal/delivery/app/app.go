@@ -74,13 +74,13 @@ func (s *Service) Assign(ctx context.Context, deliveryID uuid.UUID, driverID str
 		if err != nil {
 			return err
 		}
-		err = s.apply(ctx, tx, d, func(d *delivery.Delivery, now time.Time) (delivery.Event, error) {
-			return d.Assign(driverID, s.timeouts, now)
+		return s.apply(ctx, tx, d, func(d *delivery.Delivery, now time.Time) (delivery.Event, error) {
+			event, err := d.Assign(driverID, s.timeouts, now)
+			if err != nil {
+				return nil, err
+			}
+			return event, postgres.Occupy(ctx, tx, driverID, deliveryID)
 		})
-		if err != nil {
-			return err
-		}
-		return postgres.Occupy(ctx, tx, driverID, deliveryID)
 	})
 }
 
