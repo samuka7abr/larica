@@ -1,13 +1,14 @@
 # larica
 
-Event-driven food delivery platform in Go. Kafka, saga orchestration, real-time tracking, GitOps on EKS.
+Event-driven food delivery platform in Go. Kafka, saga orchestration, real-time tracking, GitOps with Helm and Argo CD.
 
 > Work in progress. M1 (Order, Payment and Kafka on Docker Compose) is done. Current milestone: M2 (cloud).
 
 - [Product requirements](docs/PRD.md) (Portuguese)
+- [Decisions made along the way](docs/DECISOES.md) (Portuguese)
 - [M1 plan](docs/M1.md) and [M2 plan](docs/M2.md) (Portuguese)
 
-Study project. All payments are simulated.
+Study project. All payments are simulated. The infrastructure lives in another repository: larica is the workload that validates it.
 
 ## Running it
 
