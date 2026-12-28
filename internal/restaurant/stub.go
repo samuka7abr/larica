@@ -19,6 +19,7 @@ import (
 	restaurantsv1 "github.com/samuka7abr/larica/gen/larica/events/restaurants/v1"
 	"github.com/samuka7abr/larica/internal/platform/consumer"
 	"github.com/samuka7abr/larica/internal/platform/outbox"
+	"github.com/samuka7abr/larica/internal/platform/telemetry"
 )
 
 // Topic is written only by the Restaurant service.
@@ -41,6 +42,7 @@ func Route(rejectRate float64, newID func() uuid.UUID, now func() time.Time) con
 			OccurredAt: timestamppb.New(now()),
 			OrderId:    meta.OrderID.String(),
 		}}
+		telemetry.Inject(ctx, answer.Metadata)
 		if rand.Float64() < rejectRate { //nolint:gosec // a stub does not need to be unpredictable
 			answer.Metadata.Type = "restaurant.rejected"
 			answer.Payload = &restaurantsv1.RestaurantEvent_RestaurantRejected{RestaurantRejected: &restaurantsv1.RestaurantRejected{

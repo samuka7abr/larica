@@ -2,6 +2,7 @@
 package events
 
 import (
+	"context"
 	"fmt"
 	"time"
 
@@ -13,6 +14,7 @@ import (
 	ordersv1 "github.com/samuka7abr/larica/gen/larica/events/orders/v1"
 	"github.com/samuka7abr/larica/internal/order"
 	"github.com/samuka7abr/larica/internal/platform/outbox"
+	"github.com/samuka7abr/larica/internal/platform/telemetry"
 )
 
 // Topic is written only by the Order service.
@@ -20,14 +22,16 @@ const Topic = "orders"
 
 const currency = "BRL"
 
-// Encode returns the message that carries the event of an order.
-func Encode(eventID, orderID uuid.UUID, at time.Time, event order.Event) (outbox.Message, error) {
+// Encode returns the message that carries the event of an order, and the trace
+// of ctx.
+func Encode(ctx context.Context, eventID, orderID uuid.UUID, at time.Time, event order.Event) (outbox.Message, error) {
 	envelope := &ordersv1.OrderEvent{Metadata: &commonv1.EventMetadata{
 		EventId:    eventID.String(),
 		Version:    1,
 		OccurredAt: timestamppb.New(at),
 		OrderId:    orderID.String(),
 	}}
+	telemetry.Inject(ctx, envelope.Metadata)
 
 	switch e := event.(type) {
 	case order.StatusChanged:

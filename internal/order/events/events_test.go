@@ -73,7 +73,7 @@ func TestEncode(t *testing.T) {
 	}
 	for eventType, tt := range tests {
 		t.Run(eventType, func(t *testing.T) {
-			message, err := events.Encode(eventID, orderID, at, tt.event)
+			message, err := events.Encode(t.Context(), eventID, orderID, at, tt.event)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -99,7 +99,7 @@ func TestEncode(t *testing.T) {
 
 func TestEveryStatusIsInTheContract(t *testing.T) {
 	for _, status := range order.Statuses() {
-		message, err := events.Encode(uuid.New(), uuid.New(), time.Now(), order.StatusChanged{Current: status})
+		message, err := events.Encode(t.Context(), uuid.New(), uuid.New(), time.Now(), order.StatusChanged{Current: status})
 		if err != nil {
 			t.Fatal(err)
 		}
