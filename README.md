@@ -67,7 +67,7 @@ flowchart LR
 | Payment | Done: at most one charge and one refund per order, against a simulated provider |
 | Restaurant | Stub: accepts every order, or rejects a configurable share. Real in M5 |
 | Delivery | Stub: assigns, picks up and delivers at once. Real in M3 |
-| Real-time gateway | Not started (M3) |
+| Real-time gateway | Streams the status of an order (SSE). Not in `make up` yet (M3) |
 | Notification | Not started (M5) |
 
 ## Breaking it
