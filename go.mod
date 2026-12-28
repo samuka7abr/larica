@@ -5,6 +5,7 @@ go 1.27
 tool google.golang.org/protobuf/cmd/protoc-gen-go
 
 require (
+	github.com/golang-jwt/jwt/v5 v5.4.0
 	github.com/google/uuid v1.6.0
 	github.com/jackc/pgx/v5 v5.14.1
 	github.com/pressly/goose/v3 v3.27.2
