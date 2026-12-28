@@ -21,6 +21,7 @@ import (
 
 	deliveryv1 "github.com/samuka7abr/larica/gen/larica/delivery/v1"
 	"github.com/samuka7abr/larica/internal/delivery"
+	"github.com/samuka7abr/larica/internal/delivery/app"
 	"github.com/samuka7abr/larica/internal/delivery/grpcapi"
 	"github.com/samuka7abr/larica/internal/delivery/postgres"
 	"github.com/samuka7abr/larica/internal/platform/auth"
@@ -34,32 +35,40 @@ type driver struct {
 	client deliveryv1.DriverServiceClient
 	tokens *auth.Tokens
 	name   string
+	stop   func() // stops the server
 }
 
 func (f *fixture) driver(name string) driver {
 	f.t.Helper()
+	return serve(f.t, f.service, nil).called(name) // without Track
+}
+
+// serve starts one instance of the server.
+func serve(t *testing.T, service *app.Service, tracker *app.Tracker, options ...grpc.ServerOption) driver {
+	t.Helper()
 	tokens, err := auth.NewTokens("a-secret-that-is-only-used-in-tests", auth.Driver, time.Now)
 	if err != nil {
-		f.t.Fatal(err)
+		t.Fatal(err)
 	}
-	address := testenv.FreeAddress(f.t)
-	ctx, cancel := context.WithCancel(f.t.Context())
+	address := testenv.FreeAddress(t)
+	ctx, cancel := context.WithCancel(t.Context())
 	stopped := make(chan struct{})
 	go func() {
 		defer close(stopped)
-		if err := rpc.Serve(ctx, address, tokens, grpcapi.Register(f.service), func() {}); err != nil {
-			f.t.Error(err)
+		if err := rpc.Serve(ctx, address, tokens, grpcapi.Register(service, tracker), func() {}, options...); err != nil {
+			t.Error(err)
 		}
 	}()
-	f.t.Cleanup(func() { cancel(); <-stopped })
+	stop := func() { cancel(); <-stopped }
+	t.Cleanup(stop)
 	connection, err := grpc.NewClient(address,
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
 		grpc.WithDefaultCallOptions(grpc.WaitForReady(true)))
 	if err != nil {
-		f.t.Fatal(err)
+		t.Fatal(err)
 	}
-	f.t.Cleanup(func() { _ = connection.Close() })
-	return driver{t: f.t, client: deliveryv1.NewDriverServiceClient(connection), tokens: tokens, name: name}
+	t.Cleanup(func() { _ = connection.Close() })
+	return driver{t: t, client: deliveryv1.NewDriverServiceClient(connection), tokens: tokens, stop: stop}
 }
 
 func (d driver) called(name string) driver { d.name = name; return d }

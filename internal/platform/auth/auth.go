@@ -53,9 +53,22 @@ func (t *Tokens) Issue(subject string, ttl time.Duration) (string, error) {
 	}).SignedString(t.secret)
 }
 
+// Session is who a valid token stands for, and until when.
+type Session struct {
+	Subject   string
+	ExpiresAt time.Time
+}
+
 // Verify returns the subject of a valid token. A token for another audience, or
 // for none, is refused.
 func (t *Tokens) Verify(token string) (string, error) {
+	session, err := t.Session(token)
+	return session.Subject, err
+}
+
+// Session is Verify for whoever outlives a request, and has to stop when the
+// token expires.
+func (t *Tokens) Session(token string) (Session, error) {
 	var claims jwt.RegisteredClaims
 	_, err := jwt.ParseWithClaims(token, &claims,
 		func(*jwt.Token) (any, error) { return t.secret, nil },
@@ -66,10 +79,10 @@ func (t *Tokens) Verify(token string) (string, error) {
 		jwt.WithTimeFunc(t.now),
 	)
 	if err != nil {
-		return "", fmt.Errorf("verify token: %w", err)
+		return Session{}, fmt.Errorf("verify token: %w", err)
 	}
 	if claims.Subject == "" {
-		return "", errors.New("verify token: no subject")
+		return Session{}, errors.New("verify token: no subject")
 	}
-	return claims.Subject, nil
+	return Session{Subject: claims.Subject, ExpiresAt: claims.ExpiresAt.Time}, nil
 }

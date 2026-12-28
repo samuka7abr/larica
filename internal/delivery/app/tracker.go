@@ -2,8 +2,12 @@ package app
 
 import (
 	"context"
+	"errors"
+	"log/slog"
 	"sync/atomic"
 	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/samuka7abr/larica/internal/delivery"
 	"github.com/samuka7abr/larica/internal/delivery/positions"
@@ -38,12 +42,14 @@ type Tracker struct {
 type snapshot struct {
 	readAt   time.Time
 	byDriver map[string]delivery.Delivery
+	// replaced is closed when there is a newer one.
+	replaced chan struct{}
 }
 
 // NewTracker uses the clock of the service. The speed is in km/h.
 func NewTracker(service *Service, index *positions.Index, maxSpeed float64) *Tracker {
 	t := &Tracker{service: service, index: index, filter: delivery.PingFilter{MaxSpeed: maxSpeed}}
-	t.active.Store(&snapshot{})
+	t.active.Store(&snapshot{replaced: make(chan struct{})})
 	return t
 }
 
@@ -70,7 +76,7 @@ func (t *Tracker) Run(ctx context.Context, interval time.Duration) error {
 func (t *Tracker) Refresh(ctx context.Context) error {
 	limited, cancel := context.WithTimeout(ctx, databaseTimeout)
 	defer cancel()
-	next := &snapshot{readAt: t.service.now(), byDriver: map[string]delivery.Delivery{}}
+	next := &snapshot{readAt: t.service.now(), byDriver: map[string]delivery.Delivery{}, replaced: make(chan struct{})}
 	active, err := postgres.Active(limited, t.service.pool)
 	if err != nil {
 		return err
@@ -78,7 +84,7 @@ func (t *Tracker) Refresh(ctx context.Context) error {
 	for _, d := range active {
 		next.byDriver[d.DriverID] = d
 	}
-	t.active.Store(next)
+	close(t.active.Swap(next).replaced)
 	return nil
 }
 
@@ -89,6 +95,16 @@ func (t *Tracker) current(driverID string) (delivery.Delivery, bool) {
 	return last.byDriver[driverID], t.service.now().Sub(last.readAt) <= maxSnapshotAge
 }
 
+// Assignment returns the delivery of a driver, or the zero value if they have
+// none. It returns false if that is not known now. The channel is closed when it
+// is time to ask again.
+func (t *Tracker) Assignment(driverID string) (d delivery.Delivery, known bool, refreshed <-chan struct{}) {
+	// Loaded first: a refresh after this line closes the channel.
+	refreshed = t.active.Load().replaced
+	d, known = t.current(driverID)
+	return d, known, refreshed
+}
+
 // Connection is one stream of a driver, who may have others, even in other
 // instances. It is not safe for concurrent use.
 type Connection struct {
@@ -96,17 +112,50 @@ type Connection struct {
 	driverID string
 	// last is the last good position that this connection knows about.
 	last delivery.Position
+	// arrived is the last delivery whose arrival needs nothing else. It avoids a
+	// query for each ping until the next refresh.
+	arrived uuid.UUID
 }
 
-// Connect starts to receive the pings of a driver.
+// Connect starts to receive the pings of a driver, until Close.
 func (t *Tracker) Connect(driverID string) *Connection {
+	connectedDrivers.Inc()
 	return &Connection{tracker: t, driverID: driverID}
 }
+
+// Close must be called once.
+func (c *Connection) Close() { connectedDrivers.Dec() }
 
 // Ping handles one position. Whatever happens to it, the next ones can be good,
 // so it only counts the result.
 func (c *Connection) Ping(ctx context.Context, position delivery.Position) {
-	pings.WithLabelValues(c.receive(ctx, position)).Inc()
+	result := c.receive(ctx, position)
+	pings.WithLabelValues(result).Inc()
+	// The customer is told of the arrival even without Redis.
+	if result == resultAccepted || result == resultNotStored {
+		c.arrive(ctx, position.Location)
+	}
+}
+
+// arrive tells once that the driver is close to the customer. Postgres decides,
+// so it does not matter if other connections try the same.
+func (c *Connection) arrive(ctx context.Context, location delivery.Location) {
+	d, known := c.tracker.current(c.driverID)
+	if !known || d.Status != delivery.StatusPickedUp || !d.NearbyAt.IsZero() || d.ID == c.arrived ||
+		location.DistanceTo(d.Dropoff.Location) > delivery.NearbyRadius {
+		return
+	}
+	limited, cancel := context.WithTimeout(ctx, databaseTimeout)
+	defer cancel()
+	err := c.tracker.service.change(limited, d.ID, (*delivery.Delivery).Arrive)
+	if err != nil && !errors.Is(err, delivery.ErrWrongStatus) { // it has just ended
+		if ctx.Err() == nil {
+			slog.WarnContext(ctx, "arrival was not recorded, trying again in the next ping",
+				"order_id", d.OrderID, "delivery_id", d.ID, "error", err)
+		}
+		return
+	}
+	c.arrived = d.ID
 }
 
 // receive stores a good position. The one it is compared with is the last of any
