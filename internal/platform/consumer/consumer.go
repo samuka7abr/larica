@@ -1,0 +1,210 @@
+// Package consumer applies Kafka events to the database exactly once.
+package consumer
+
+import (
+	"context"
+	"embed"
+	"errors"
+	"fmt"
+	"log/slog"
+	"strconv"
+	"sync"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/twmb/franz-go/pkg/kgo"
+
+	"github.com/samuka7abr/larica/internal/platform/backoff"
+	"github.com/samuka7abr/larica/internal/platform/kafka"
+	"github.com/samuka7abr/larica/internal/platform/postgres"
+)
+
+const (
+	maxPollRecords = 500
+	attemptTimeout = 30 * time.Second
+	commitTimeout  = 5 * time.Second
+	minRetryDelay  = 100 * time.Millisecond
+	maxRetryDelay  = 5 * time.Second
+)
+
+//go:embed migrations/*.sql
+var migrations embed.FS
+
+// Migrate creates the table of processed events.
+func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
+	return postgres.Migrate(ctx, pool, "consumer", migrations)
+}
+
+// Consumer reads topics as a consumer group. The group is the service name.
+type Consumer struct {
+	group  string
+	pool   *pgxpool.Pool
+	client *kgo.Client
+	routes map[string]Route
+}
+
+// New creates a consumer that must be closed after Run returns.
+func New(brokers, group string, pool *pgxpool.Pool, routes ...Route) (*Consumer, error) {
+	c := &Consumer{group: group, pool: pool, routes: map[string]Route{}}
+	topics := make([]string, len(routes))
+	for i, route := range routes {
+		topics[i] = route.topic
+		c.routes[route.topic] = route
+	}
+	client, err := kafka.NewClient(brokers,
+		kgo.ConsumerGroup(group),
+		kgo.ConsumeTopics(topics...),
+		kgo.ConsumeResetOffset(kgo.NewOffset().AtStart()),
+		kgo.DisableAutoCommit(),
+	)
+	if err != nil {
+		return nil, err
+	}
+	c.client = client
+	return c, nil
+}
+
+// Close leaves the consumer group.
+func (c *Consumer) Close() { c.client.Close() }
+
+// DeadLetterTopic is where the group puts the invalid messages of a topic. The
+// name includes the group so that each topic has a single producer.
+func DeadLetterTopic(topic, group string) string { return topic + "." + group + ".dlq" }
+
+// Run consumes until ctx is done. Partitions are processed in parallel, and
+// the messages of a partition one by one.
+func (c *Consumer) Run(ctx context.Context) error {
+	for {
+		fetches := c.client.PollRecords(ctx, maxPollRecords)
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if fetches.IsClientClosed() {
+			return kgo.ErrClientClosed
+		}
+		fetches.EachError(func(topic string, partition int32, err error) {
+			slog.WarnContext(ctx, "fetch failed", "topic", topic, "partition", partition, "error", err)
+		})
+
+		var partitions sync.WaitGroup
+		fetches.EachPartition(func(partition kgo.FetchTopicPartition) {
+			if len(partition.Records) > 0 {
+				partitions.Go(func() { c.processPartition(ctx, partition.Records) })
+			}
+		})
+		partitions.Wait()
+	}
+}
+
+// processPartition stops early only when ctx is done. A rebalance in the
+// meantime is harmless: the new owner repeats the events, in the same order,
+// and whoever comes second finds them in processed_events.
+func (c *Consumer) processPartition(ctx context.Context, records []*kgo.Record) {
+	var last *kgo.Record
+	for _, record := range records {
+		if err := c.process(ctx, record); err != nil {
+			break
+		}
+		last = record
+	}
+	if last == nil {
+		return
+	}
+	// Also during shutdown, to avoid repeating what is already done.
+	committing, cancel := context.WithTimeout(context.WithoutCancel(ctx), commitTimeout)
+	defer cancel()
+	if err := c.client.CommitRecords(committing, last); err != nil {
+		slog.WarnContext(ctx, "offset not committed, events will be repeated", "topic", last.Topic, "error", err)
+	}
+}
+
+// process insists until the message is applied or in the dead letter topic. It
+// fails only when ctx is done.
+func (c *Consumer) process(ctx context.Context, record *kgo.Record) error {
+	delay := backoff.Exponential{Min: minRetryDelay, Max: maxRetryDelay}
+	for {
+		err := c.attempt(ctx, record)
+		if err == nil {
+			return nil
+		}
+		slog.WarnContext(ctx, "message not processed, trying again",
+			"topic", record.Topic, "partition", record.Partition, "offset", record.Offset,
+			"order_id", string(record.Key), "error", err)
+		if err := backoff.Wait(ctx, delay.Next()); err != nil {
+			return err
+		}
+	}
+}
+
+func (c *Consumer) attempt(ctx context.Context, record *kgo.Record) error {
+	ctx, cancel := context.WithTimeout(ctx, attemptTimeout)
+	defer cancel()
+	err := c.apply(ctx, record)
+	if permanent(err) {
+		return c.deadLetter(ctx, record, err)
+	}
+	return err
+}
+
+func (c *Consumer) apply(ctx context.Context, record *kgo.Record) error {
+	meta, apply, err := c.routes[record.Topic].decode(record.Value)
+	log := slog.With("event_id", meta.EventID, "order_id", meta.OrderID, "type", meta.Type)
+	if errors.Is(err, errUnknownEvent) {
+		log.InfoContext(ctx, "unknown event skipped")
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return pgx.BeginFunc(ctx, c.pool, func(tx pgx.Tx) error {
+		// A concurrent delivery of the same event waits here for this one.
+		tag, err := tx.Exec(ctx, "INSERT INTO processed_events (event_id) VALUES ($1) ON CONFLICT DO NOTHING", meta.EventID)
+		if err != nil {
+			return fmt.Errorf("record event %s: %w", meta.EventID, err)
+		}
+		if tag.RowsAffected() == 0 {
+			log.InfoContext(ctx, "repeated event skipped")
+			return nil
+		}
+		return apply(ctx, tx)
+	})
+}
+
+// permanent tells if trying again is useless. When in doubt it is not: waiting
+// is better than setting aside an event that could have been applied.
+func permanent(err error) bool {
+	if errors.Is(err, ErrInvalid) {
+		return true
+	}
+	var pgErr *pgconn.PgError
+	if !errors.As(err, &pgErr) {
+		return false
+	}
+	switch pgErr.Code[:2] {
+	case "22", "23": // the data itself is refused: out of range, constraint
+		return true
+	default:
+		return false
+	}
+}
+
+func (c *Consumer) deadLetter(ctx context.Context, record *kgo.Record, cause error) error {
+	letter := &kgo.Record{
+		Topic: DeadLetterTopic(record.Topic, c.group),
+		Key:   record.Key,
+		Value: record.Value,
+		Headers: append(record.Headers,
+			kgo.RecordHeader{Key: "dlq.topic", Value: []byte(record.Topic)},
+			kgo.RecordHeader{Key: "dlq.partition", Value: []byte(strconv.Itoa(int(record.Partition)))},
+			kgo.RecordHeader{Key: "dlq.offset", Value: []byte(strconv.FormatInt(record.Offset, 10))},
+			kgo.RecordHeader{Key: "dlq.error", Value: []byte(cause.Error())},
+		),
+	}
+	if err := c.client.ProduceSync(ctx, letter).FirstErr(); err != nil {
+		return fmt.Errorf("send to %s: %w", letter.Topic, err)
+	}
+	slog.ErrorContext(ctx, "invalid message set aside", "topic", letter.Topic, "order_id", string(record.Key), "error", cause)
+	return nil
+}
