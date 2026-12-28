@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/wait"
@@ -16,7 +17,8 @@ import (
 
 const postgresImage = "postgres:17-alpine"
 
-// Postgres is a server set up by the same script as the local environment.
+// Postgres is a server set up by the same script as the local environment. It
+// keeps its address and data when restarted.
 type Postgres struct {
 	container testcontainers.Container
 	address   string
@@ -35,11 +37,17 @@ func StartPostgres(ctx context.Context, services ...string) (*Postgres, error) {
 		env[strings.ToUpper(service)+"_DB_PASSWORD"] = pg.passwords[service]
 	}
 
-	container, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
+	address, err := freeAddress(ctx)
+	if err != nil {
+		return nil, err
+	}
+	pg.address = address.String()
+	pg.container, err = testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
 		ContainerRequest: testcontainers.ContainerRequest{
-			Image:        postgresImage,
-			ExposedPorts: []string{"5432/tcp"},
-			Env:          env,
+			Image:              postgresImage,
+			ExposedPorts:       []string{"5432/tcp"},
+			HostConfigModifier: bind("5432/tcp", address),
+			Env:                env,
 			Files: []testcontainers.ContainerFile{{
 				HostFilePath:      filepath.Join(repositoryRoot(), "compose", "postgres", "init.sh"),
 				ContainerFilePath: "/docker-entrypoint-initdb.d/init.sh",
@@ -56,12 +64,6 @@ func StartPostgres(ctx context.Context, services ...string) (*Postgres, error) {
 	if err != nil {
 		return nil, fmt.Errorf("start postgres: %w", err)
 	}
-	pg.container = container
-
-	pg.address, err = container.PortEndpoint(ctx, "5432/tcp", "")
-	if err != nil {
-		return nil, fmt.Errorf("postgres address: %w", err)
-	}
 	return pg, nil
 }
 
@@ -77,6 +79,15 @@ func (p *Postgres) URL(user, database string) string {
 	}
 	return u.String()
 }
+
+// Stop takes the server down, keeping its data.
+func (p *Postgres) Stop(ctx context.Context) error {
+	timeout := 10 * time.Second
+	return p.container.Stop(ctx, &timeout)
+}
+
+// Start brings back a stopped server, at the same address.
+func (p *Postgres) Start(ctx context.Context) error { return p.container.Start(ctx) }
 
 // Terminate removes the container.
 func (p *Postgres) Terminate(ctx context.Context) error {

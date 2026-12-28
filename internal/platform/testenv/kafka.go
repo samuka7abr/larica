@@ -4,15 +4,11 @@ import (
 	"context"
 	"crypto/rand"
 	"fmt"
-	"net"
-	"net/netip"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
-	"github.com/moby/moby/api/types/container"
-	"github.com/moby/moby/api/types/network"
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/wait"
 	"github.com/twmb/franz-go/pkg/kadm"
@@ -36,13 +32,9 @@ func StartKafka(ctx context.Context) (*Kafka, error) {
 	}
 	broker, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
 		ContainerRequest: testcontainers.ContainerRequest{
-			Image:        kafkaImage,
-			ExposedPorts: []string{"9092/tcp"},
-			HostConfigModifier: func(host *container.HostConfig) {
-				host.PortBindings = network.PortMap{
-					network.MustParsePort("9092/tcp"): {{HostIP: address.Addr(), HostPort: fmt.Sprint(address.Port())}},
-				}
-			},
+			Image:              kafkaImage,
+			ExposedPorts:       []string{"9092/tcp"},
+			HostConfigModifier: bind("9092/tcp", address),
 			Env: map[string]string{
 				"KAFKA_NODE_ID":                                  "1",
 				"KAFKA_PROCESS_ROLES":                            "broker,controller",
@@ -65,15 +57,6 @@ func StartKafka(ctx context.Context) (*Kafka, error) {
 		return nil, fmt.Errorf("start kafka: %w", err)
 	}
 	return &Kafka{Broker: address.String(), container: broker}, nil
-}
-
-func freeAddress(ctx context.Context) (netip.AddrPort, error) {
-	listener, err := new(net.ListenConfig).Listen(ctx, "tcp4", "127.0.0.1:0")
-	if err != nil {
-		return netip.AddrPort{}, fmt.Errorf("find a free port: %w", err)
-	}
-	defer func() { _ = listener.Close() }()
-	return netip.ParseAddrPort(listener.Addr().String())
 }
 
 // Stop takes the broker down, keeping its data.
