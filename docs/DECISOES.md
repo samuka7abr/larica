@@ -25,3 +25,8 @@ Registro curto do que foi decidido sem estar no PRD, para o autor auditar. Não 
 | 28/12/2026 | Liveness e readiness não verificam Postgres nem Kafka | Falhar o probe quando a dependência cai | Reiniciar o pod não traz a dependência de volta, e todas as réplicas sairiam do ar juntas |
 | 28/12/2026 | Charts sem `PodDisruptionBudget` e sem regra de espalhamento | Incluir os dois desde já | Com uma réplica não têm efeito. Voltam com o teste de caos (M4) |
 | 28/12/2026 | kubeconform valida os manifestos contra os schemas do Kubernetes | Só `helm lint` | O lint não acusa um campo com nome errado |
+| 28/12/2026 | O `kubectl` usado é o que já vem dentro do nó do kind | Exigir o `kubectl` instalado | Nada a instalar, e a versão é sempre a do cluster |
+| 28/12/2026 | O cluster kind tem um kubeconfig próprio, em `bin/` | Usar o `~/.kube/config` | Nenhum comando alcança outro cluster por engano |
+| 28/12/2026 | Kafka 4.4.0 no Kubernetes, e 4.1.0 no Compose | A mesma versão nos dois | O Strimzi 1.4 não aceita a 4.1. Falta subir a do Compose |
+| 28/12/2026 | A lista de tópicos fica em `deploy/kafka/topics.txt`, lida pelo Compose e pelo Strimzi | Uma lista em cada lugar | Um tópico novo não é esquecido em um dos dois |
+| 28/12/2026 | Postgres em um chart simples, só para cluster descartável | Um operador de Postgres | Em um ambiente real, o banco é da infraestrutura |

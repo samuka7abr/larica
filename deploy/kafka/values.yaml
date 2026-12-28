@@ -1,0 +1,19 @@
+# Must be one that the installed Strimzi supports.
+version: 4.4.0
+
+# Topics are replicated to up to three brokers.
+brokers: 1
+partitions: 3
+
+storage:
+  size: 10Gi
+  class: "" # empty uses the default of the cluster
+
+heap: 512m
+resources:
+  requests:
+    cpu: 200m
+    memory: 1Gi
+  limits:
+    cpu: "1"
+    memory: 1Gi

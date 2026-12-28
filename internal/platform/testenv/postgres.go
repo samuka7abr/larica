@@ -49,7 +49,7 @@ func StartPostgres(ctx context.Context, services ...string) (*Postgres, error) {
 			HostConfigModifier: bind("5432/tcp", address),
 			Env:                env,
 			Files: []testcontainers.ContainerFile{{
-				HostFilePath:      filepath.Join(repositoryRoot(), "compose", "postgres", "init.sh"),
+				HostFilePath:      filepath.Join(repositoryRoot(), "deploy", "postgres", "init.sh"),
 				ContainerFilePath: "/docker-entrypoint-initdb.d/init.sh",
 				FileMode:          0o755,
 			}},

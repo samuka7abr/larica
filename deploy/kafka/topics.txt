@@ -1,0 +1,10 @@
+orders
+payments
+restaurants
+deliveries
+orders.payment.dlq
+payments.order.dlq
+restaurants.order.dlq
+deliveries.order.dlq
+orders.restaurant.dlq
+orders.delivery.dlq
