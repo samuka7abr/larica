@@ -21,6 +21,8 @@ Registro curto do que foi decidido sem estar no PRD, para o autor auditar. Não 
 | 28/12/2026 | Imagens no GHCR | ECR | O CI não precisa de acesso à AWS, e o repositório continua independente da infraestrutura |
 | 28/12/2026 | O CI grava a tag nova nos valores do GitOps | Argo CD Image Updater | O histórico do Git mostra cada versão, sem mais um componente. O commit sai com a identidade do autor |
 | 28/12/2026 | Charts e manifestos do Argo CD ficam aqui; o cluster e o que é da AWS, no outro repositório | Tudo de GitOps no outro repositório | A aplicação pode ser testada inteira no kind |
+| 28/12/2026 | Só vulnerabilidade crítica com correção publicada bloqueia a imagem | Bloquear também as sem correção | Sem versão para atualizar, a `main` ficaria parada sem nada a fazer |
+| 28/12/2026 | O CI publica o mesmo arquivo de imagem que foi varrido, em `linux/amd64` e `linux/arm64` | Reconstruir no job de publicação | O digest publicado é o que passou na varredura, e o job com permissão de escrita não executa código de terceiros |
 | 28/12/2026 | O Prometheus acha os pods por `PodMonitor`, desligado por padrão | `ServiceMonitor` com um segundo `Service` | A porta de métricas não aparece em nenhum `Service` |
 | 28/12/2026 | Liveness e readiness não verificam Postgres nem Kafka | Falhar o probe quando a dependência cai | Reiniciar o pod não traz a dependência de volta, e todas as réplicas sairiam do ar juntas |
 | 28/12/2026 | Charts sem `PodDisruptionBudget` e sem regra de espalhamento | Incluir os dois desde já | Com uma réplica não têm efeito. Voltam com o teste de caos (M4) |
