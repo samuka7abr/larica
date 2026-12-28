@@ -101,6 +101,7 @@ services:
       # How long each step waits before the order is cancelled.
       PAYMENT_TIMEOUT: ${PAYMENT_TIMEOUT:-2m}
       RESTAURANT_TIMEOUT: ${RESTAURANT_TIMEOUT:-5m}
+      DELIVERY_TIMEOUT: ${DELIVERY_TIMEOUT:-10m}
     ports:
       - 127.0.0.1:8080:8080
     healthcheck:

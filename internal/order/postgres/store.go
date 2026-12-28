@@ -181,6 +181,20 @@ func (s *Store) UpdateExpired(ctx context.Context, now time.Time, change func(*o
 	return updated, nil
 }
 
+// OldestOpen returns, for each status that is not final and has orders, since
+// when the one stuck the longest is in it.
+func (s *Store) OldestOpen(ctx context.Context) (map[order.Status]time.Time, error) {
+	rows, err := sqlcgen.New(s.pool).OldestOpenOrders(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("read the oldest orders: %w", err)
+	}
+	since := make(map[order.Status]time.Time, len(rows))
+	for _, row := range rows {
+		since[order.Status(row.Status)] = row.Since.UTC()
+	}
+	return since, nil
+}
+
 func (s *Store) writeEvents(ctx context.Context, tx pgx.Tx, o *order.Order, changes []order.Event) error {
 	messages := make([]outbox.Message, len(changes))
 	for i, change := range changes {

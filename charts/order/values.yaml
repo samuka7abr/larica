@@ -7,6 +7,7 @@ common:
     # How long each step waits before the order is cancelled.
     PAYMENT_TIMEOUT: 2m
     RESTAURANT_TIMEOUT: 5m
+    DELIVERY_TIMEOUT: 10m
   secrets:
     DATABASE_URL: {name: order, key: DATABASE_URL}
     JWT_SECRET: {name: order, key: JWT_SECRET}
