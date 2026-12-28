@@ -12,6 +12,8 @@ import (
 	"github.com/samuka7abr/larica/internal/order/httpapi"
 	orderpg "github.com/samuka7abr/larica/internal/order/postgres"
 	"github.com/samuka7abr/larica/internal/platform/auth"
+	"github.com/samuka7abr/larica/internal/platform/kafka"
+	"github.com/samuka7abr/larica/internal/platform/outbox"
 	"github.com/samuka7abr/larica/internal/platform/postgres"
 	"github.com/samuka7abr/larica/internal/platform/service"
 )
@@ -24,6 +26,10 @@ func run(ctx context.Context) error {
 		return err
 	}
 	databaseURL, err := service.Env("DATABASE_URL")
+	if err != nil {
+		return err
+	}
+	brokers, err := service.Env("KAFKA_BROKERS")
 	if err != nil {
 		return err
 	}
@@ -45,7 +51,18 @@ func run(ctx context.Context) error {
 		return err
 	}
 
+	client, err := kafka.NewClient(brokers)
+	if err != nil {
+		return err
+	}
+	defer client.Close()
+
 	newID := func() uuid.UUID { return uuid.Must(uuid.NewV7()) }
 	orders := app.NewService(orderpg.NewStore(pool, newID), catalog.Default(), newID, time.Now)
-	return service.ServeHTTP(ctx, address, httpapi.New(orders, tokens))
+	return service.RunAll(ctx,
+		outbox.NewRelay(pool, client).Run,
+		func(ctx context.Context) error {
+			return service.ServeHTTP(ctx, address, httpapi.New(orders, tokens))
+		},
+	)
 }
