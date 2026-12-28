@@ -8,3 +8,14 @@ Event-driven food delivery platform in Go. Kafka, saga orchestration, real-time 
 - [M1 plan](docs/M1.md) (Portuguese)
 
 Study project. All payments are simulated.
+
+## Development
+
+Requires Go 1.27 and Docker.
+
+```sh
+make up          # Postgres and Kafka, with random local secrets in .env
+make lint test   # linters and tests, against real containers
+make proto       # validates the contracts and regenerates gen/
+make help        # everything else
+```
