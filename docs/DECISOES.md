@@ -1,0 +1,23 @@
+# Decisões tomadas durante o desenvolvimento
+
+Registro curto do que foi decidido sem estar no PRD, para o autor auditar. Não substitui os ADRs, que o autor escreve à mão.
+
+## Do autor
+
+| Data | Decisão |
+| --- | --- |
+| 28/12/2026 | O Terraform fica em outro repositório. O `larica` é o caso que valida aquela infraestrutura |
+| 28/12/2026 | O agente decide o que o PRD não cobre e registra aqui. Nos `.proto`, só mudança compatível |
+| 28/12/2026 | O agente faz o merge dos PRs com CI verde, e o autor audita depois |
+| 28/12/2026 | Com o M2 validado no kind, o trabalho segue para o M3 e o M5 sem esperar o EKS |
+| 28/12/2026 | Alerta de orçamento de US$ 20 por mês, a criar no repositório de infraestrutura |
+
+## Do agente
+
+| Data | Decisão | Alternativa descartada | Motivo |
+| --- | --- | --- | --- |
+| 28/12/2026 | Grafana Tempo guarda os traces | Jaeger | Fica no mesmo Grafana das métricas |
+| 28/12/2026 | Trivy procura vulnerabilidades nas imagens | Varredura do registry | Bloqueia antes de publicar |
+| 28/12/2026 | Imagens no GHCR | ECR | O CI não precisa de acesso à AWS, e o repositório continua independente da infraestrutura |
+| 28/12/2026 | O CI grava a tag nova nos valores do GitOps | Argo CD Image Updater | O histórico do Git mostra cada versão, sem mais um componente. O commit sai com a identidade do autor |
+| 28/12/2026 | Charts e manifestos do Argo CD ficam aqui; o cluster e o que é da AWS, no outro repositório | Tudo de GitOps no outro repositório | A aplicação pode ser testada inteira no kind |

@@ -1,13 +1,13 @@
 # Regras para o agente
 
-O projeto é o `larica`, uma plataforma de food delivery em Go, orientada a eventos. Leia `docs/PRD.md` para entender o produto e `docs/M1.md` para saber o que fazer agora. Se os dois discordarem deste arquivo, pare e pergunte.
+O projeto é o `larica`, uma plataforma de food delivery em Go, orientada a eventos. Leia `docs/PRD.md` para entender o produto e `docs/M2.md` para saber o que fazer agora. Se os dois discordarem deste arquivo, pare e pergunte.
 
 ## Como trabalhar
 
-1. Pegue a primeira tarefa aberta de `docs/M1.md`. Uma tarefa por branch e por PR.
+1. Pegue a primeira tarefa aberta de `docs/M2.md`. Uma tarefa por branch e por PR.
 2. Escreva primeiro os testes dos casos listados na tarefa. Só depois a implementação.
 3. Rode `make lint test`. Se mexeu em `proto/`, rode também `make proto` e inclua `gen/` no commit.
-4. Abra o PR, marque a tarefa em `docs/M1.md` no mesmo PR e pare. Não comece a próxima antes do merge.
+4. Abra o PR, marque a tarefa em `docs/M2.md` no mesmo PR e pare. Não comece a próxima antes do merge.
 
 Mire em até 400 linhas por PR, sem contar `gen/`. Se passar disso, divida a tarefa.
 
@@ -56,7 +56,7 @@ cmd/<servico>/        ponto de entrada
 internal/<servico>/   domínio, casos de uso e adaptadores do serviço
 internal/platform/    outbox, consumidor, postgres, telemetria
 proto/  gen/          contratos e código gerado
-charts/ deploy/ terraform/   só a partir do M2
+charts/ deploy/       Helm e GitOps; o Terraform fica em outro repositório
 ```
 
 Um serviço nunca importa `internal/` de outro.

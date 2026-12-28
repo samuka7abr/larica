@@ -6,7 +6,9 @@
 
 Plataforma de food delivery em Go, com microserviços orientados a eventos: restaurantes publicam cardápios, clientes pedem e entregadores entregam com localização em tempo real.
 
-O produto é o pretexto. O objetivo é um projeto de portfólio que mostre decisões de arquitetura de software e de infraestrutura funcionando sob carga e sob falha. A infraestrutura roda toda na AWS, criada por Terraform e entregue por GitOps com Argo CD e Helm.
+O produto é o pretexto. O objetivo é um projeto de portfólio que mostre decisões de arquitetura de software e de infraestrutura funcionando sob carga e sob falha. O deploy é por GitOps, com Argo CD e Helm.
+
+O Terraform fica em outro repositório, que cria a infraestrutura na AWS. O `larica` é o caso que valida aquela infraestrutura: uma aplicação de microsserviços de verdade para rodar nela.
 
 O maior risco é o escopo. Por isso o projeto é dividido em cinco marcos, e a partir do segundo o repositório já pode ser fixado no GitHub.
 
@@ -18,7 +20,7 @@ O projeto deu certo se alguém de fora abre o repositório, entende as decisões
 | --- | --- |
 | Mostrar arquitetura orientada a eventos | Saga completa com compensação, coberta por teste de ponta a ponta |
 | Entregar por GitOps | Todos os serviços no EKS, com deploy feito só pelo Argo CD |
-| Provar operação em cloud | Ambiente inteiro na AWS, criado e destruído por Terraform |
+| Validar a infraestrutura | O `larica` roda no cluster criado pelo repositório de infraestrutura, sem mudança no código |
 | Registrar decisões | Um ADR por decisão relevante, com as alternativas descartadas |
 | Sustentar a conversa em entrevista | Relatório de carga e postmortem do teste de caos no README |
 
@@ -144,7 +146,7 @@ Os números abaixo são metas iniciais, a calibrar com a primeira medição real
 | Entregadores simultâneos | 5.000 | Simulador no EKS |
 | Cobranças duplicadas | Zero | Teste que reentrega mensagens |
 | Recuperação com o Payment fora por 60 s | Nenhum pedido preso após 5 min | Teste de caos |
-| Recriar um cluster do zero | Até 30 min, só com Git e Terraform | Ensaio cronometrado |
+| Instalar tudo em um cluster vazio | Até 30 min, só com Git | Ensaio cronometrado |
 
 **Confiabilidade**
 
@@ -199,13 +201,13 @@ O Order consulta preço e disponibilidade no Restaurant por gRPC ao criar o pedi
 | Localização | Redis, com `GEOADD`, `GEOSEARCH` e Pub/Sub | Só a última posição importa |
 | Deploy | Helm e Argo CD | O Git é a única fonte do que roda no cluster |
 | Observabilidade | OpenTelemetry, Prometheus e Grafana | Um trace por pedido, de ponta a ponta |
-| Cloud | AWS, com EKS por Terraform | Liga à certificação da AWS em estudo |
+| Cloud | AWS, com EKS criado em outro repositório | Liga à certificação da AWS em estudo |
 
 **Ambientes**
 
 - **Local:** `docker compose`, para desenvolver.
 - **kind:** cluster descartável na máquina e no CI, para validar os charts antes da AWS.
-- **EKS:** criado por Terraform para trabalhar na infra, fazer demo e testar carga, e destruído no fim da sessão.
+- **EKS:** criado e destruído pelo repositório de infraestrutura, para fazer demo e testar carga.
 
 ## Marcos
 
@@ -214,7 +216,7 @@ Um marco só começa quando o anterior cumpre o critério de aceite, e nada de E
 | Marco | Entrega | Pronto quando |
 | --- | --- | --- |
 | M1: núcleo | Order, Payment, Kafka e Postgres no `docker compose`; stubs aceitam e entregam o pedido | Um pagamento recusado termina em `cancelled` sozinho, com teste automatizado |
-| M2: cloud | EKS por Terraform, Helm, Argo CD, tracing e dashboards | Um merge na `main` chega ao cluster sem `kubectl`; repositório fixado no GitHub |
+| M2: cloud | Helm, Argo CD, tracing e dashboards, validados no kind e prontos para o EKS | Um merge na `main` chega ao cluster sem `kubectl`; repositório fixado no GitHub |
 | M3: tempo real | Delivery, Redis, gateway de tempo real, simulador e página com mapa | Um cliente vê o entregador andar e recebe um único aviso de chegada |
 | M4: carga e caos | Teste de carga, teste de caos e decisão sobre o Istio | Relatório e postmortem publicados, e o ambiente destruído no fim |
 | M5: produto completo | Restaurant e Notification no lugar dos stubs | O fluxo principal roda inteiro, sem stub |
@@ -224,7 +226,7 @@ Um marco só começa quando o anterior cumpre o critério de aceite, e nada de E
 | Risco | Resposta |
 | --- | --- |
 | Escopo grande demais e projeto abandonado | Marcos apresentáveis sozinhos; o M2 já vale como portfólio |
-| Custo do EKS esquecido ligado | Ambiente efêmero, alerta de orçamento na AWS e `terraform destroy` no fim de cada sessão |
+| Custo do EKS esquecido ligado | Ambiente efêmero e alerta de orçamento, ambos no repositório de infraestrutura |
 | Kafka e observabilidade encarecem os nós do EKS | Medir a RAM no kind antes do M2; um único broker fora dos testes de carga |
 | Código gerado por IA sem domínio do autor | PRs pequenos revisados pelo autor, casos de teste definidos antes do código e ADR escrito à mão |
 
@@ -233,14 +235,14 @@ Um marco só começa quando o anterior cumpre o critério de aceite, e nada de E
 | Tema | Decisão |
 | --- | --- |
 | Nome | `larica` |
-| Repositório | Um só, com código, contratos, charts, GitOps e Terraform |
+| Repositório | Um só, com código, contratos, charts e GitOps. O Terraform fica em outro |
 | Autenticação | JWT de teste gerado por comando; sem tela de login |
 | Outbox para o Kafka | Relay em Go, com uma instância ativa por serviço para manter a ordem |
 | Helm | Um chart por serviço sobre um library chart comum |
 | API gateway | Envoy Gateway |
 | Segredos | AWS Secrets Manager com External Secrets |
-| Permissão dos pods na AWS | EKS Pod Identity |
-| CI | GitHub Actions, com acesso à AWS por OIDC |
+| Permissão dos pods na AWS | EKS Pod Identity, no repositório de infraestrutura |
+| CI | GitHub Actions. Publica as imagens no GHCR, sem acesso à AWS |
 | Cloud | AWS, com EKS |
 
 ## Decisões em aberto
