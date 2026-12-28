@@ -25,3 +25,8 @@ sql:
     queries: internal/payment/simulator/queries.sql
     gen:
       go: { package: sqlcgen, out: internal/payment/simulator/sqlcgen, sql_package: pgx/v5 }
+  - engine: postgresql
+    schema: internal/payment/postgres/migrations
+    queries: internal/payment/postgres/queries.sql
+    gen:
+      go: { package: sqlcgen, out: internal/payment/postgres/sqlcgen, sql_package: pgx/v5 }
