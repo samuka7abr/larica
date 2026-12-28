@@ -1,6 +1,7 @@
-// Package delivery is a stub: a driver appears, picks up and delivers at once.
-// The real service, with drivers on a map, comes in M3.
 package delivery
+
+// This file is a stub: a driver appears, picks up and delivers at once. It is
+// what cmd/delivery runs until task 10 of M3, and uses nothing of the rest.
 
 import (
 	"context"

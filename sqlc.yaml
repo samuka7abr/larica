@@ -30,3 +30,8 @@ sql:
     queries: internal/payment/postgres/queries.sql
     gen:
       go: { package: sqlcgen, out: internal/payment/postgres/sqlcgen, sql_package: pgx/v5 }
+  - engine: postgresql
+    schema: internal/delivery/postgres/migrations
+    queries: internal/delivery/postgres/queries.sql
+    gen:
+      go: { package: sqlcgen, out: internal/delivery/postgres/sqlcgen, sql_package: pgx/v5 }
