@@ -4,6 +4,8 @@ x-telemetry: &telemetry
   # Where to send the traces, by OTLP over HTTP. Empty keeps them only as the
   # trace_id of events and logs.
   OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+  # Metrics and health, reachable only from the other containers.
+  METRICS_ADDR: :9100
 
 services:
   postgres:
@@ -153,6 +155,41 @@ services:
         condition: service_healthy
       kafka-init:
         condition: service_completed_successfully
+
+  prometheus:
+    image: prom/prometheus:v3.17.0
+    volumes:
+      - ./compose/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - 127.0.0.1:9090:9090
+    healthcheck:
+      test: ["CMD", "promtool", "check", "healthy"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+  grafana:
+    image: grafana/grafana-oss:13.0.2
+    environment:
+      # Open to whoever is on this machine, only for reading and without login.
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_AUTH_BASIC_ENABLED: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+    volumes:
+      - ./compose/grafana/datasources.yml:/etc/grafana/provisioning/datasources/larica.yml:ro
+      - ./compose/grafana/dashboards.yml:/etc/grafana/provisioning/dashboards/larica.yml:ro
+      - ./deploy/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - 127.0.0.1:3000:3000
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "--quiet", "http://127.0.0.1:3000/api/health"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
 
 volumes:
   postgres:

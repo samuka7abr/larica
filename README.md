@@ -34,6 +34,8 @@ curl -i localhost:8080/orders \
 curl localhost:8080/orders/<id> -H "Authorization: Bearer $TOKEN"
 ```
 
+The dashboard at <http://localhost:3000/d/larica> shows consumer lag, saga duration, compensation rate and dead letters.
+
 `POST /orders/<id>/cancel` cancels it until the restaurant accepts. `make down` stops everything and `make clean` also deletes the data.
 
 ## How it works
