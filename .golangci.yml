@@ -28,6 +28,8 @@ linters:
               desc: services only talk through Kafka
             - pkg: github.com/samuka7abr/larica/internal/delivery
               desc: services only talk through Kafka
+            - pkg: github.com/samuka7abr/larica/internal/realtime
+              desc: services only talk through Kafka
         payment:
           files: ["**/internal/payment/**"]
           deny:
@@ -36,6 +38,8 @@ linters:
             - pkg: github.com/samuka7abr/larica/internal/restaurant
               desc: services only talk through Kafka
             - pkg: github.com/samuka7abr/larica/internal/delivery
+              desc: services only talk through Kafka
+            - pkg: github.com/samuka7abr/larica/internal/realtime
               desc: services only talk through Kafka
         restaurant:
           files: ["**/internal/restaurant/**"]
@@ -46,6 +50,8 @@ linters:
               desc: services only talk through Kafka
             - pkg: github.com/samuka7abr/larica/internal/delivery
               desc: services only talk through Kafka
+            - pkg: github.com/samuka7abr/larica/internal/realtime
+              desc: services only talk through Kafka
         delivery:
           files: ["**/internal/delivery/**"]
           deny:
@@ -55,6 +61,31 @@ linters:
               desc: services only talk through Kafka
             - pkg: github.com/samuka7abr/larica/internal/restaurant
               desc: services only talk through Kafka
+            - pkg: github.com/samuka7abr/larica/internal/realtime
+              desc: services only talk through Kafka
+        realtime:
+          files: ["**/internal/realtime/**"]
+          deny:
+            - pkg: github.com/samuka7abr/larica/internal/order
+              desc: services only talk through Kafka
+            - pkg: github.com/samuka7abr/larica/internal/payment
+              desc: services only talk through Kafka
+            - pkg: github.com/samuka7abr/larica/internal/restaurant
+              desc: services only talk through Kafka
+            - pkg: github.com/samuka7abr/larica/internal/delivery
+              desc: services only talk through Kafka
+        # Its domain has no I/O. The adapters are in the packages below it.
+        realtime-domain:
+          files: ["**/internal/realtime/*.go"]
+          deny:
+            - pkg: net/http
+              desc: belongs in internal/realtime/httpapi
+            - pkg: github.com/twmb/franz-go
+              desc: belongs in internal/platform
+            - pkg: github.com/samuka7abr/larica/gen
+              desc: belongs in internal/realtime/events
+            - pkg: github.com/samuka7abr/larica/internal/platform
+              desc: belongs in an adapter
     forbidigo:
       forbid:
         - pattern: ^time\.Sleep$
