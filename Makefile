@@ -53,7 +53,7 @@ charts: ## Valida os charts (sem Docker e sem cluster)
 	@set -e; for chart in order payment restaurant delivery; do \
 		$(HELM) dependency build charts/$$chart; \
 		$(HELM) lint --strict charts/$$chart --values test/charts/values.yaml; \
-		$(HELM) template $$chart charts/$$chart --values test/charts/values.yaml --set common.podMonitor.enabled=true | \
+		$(HELM) template $$chart charts/$$chart --values test/charts/values.yaml --set common.podMonitor.enabled=true --set common.replicas=2 | \
 			$(KUBECONFORM) -strict -summary -kubernetes-version $(KUBERNETES_VERSION) \
 				-schema-location default -schema-location '$(CRD_SCHEMAS)'; \
 	done
