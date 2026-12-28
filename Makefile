@@ -42,17 +42,16 @@ env: ## Gera o .env com segredos locais aleatórios
 
 .PHONY: up
 up: env ## Sobe o ambiente local
-	docker compose up --detach --wait postgres kafka
-	docker compose run --rm kafka-init
+	docker compose up --build --detach --wait
 
 .PHONY: token
 token: env ## Imprime um JWT de teste; use CUSTOMER=nome para outro cliente
 	@set -a; . ./.env; set +a; go run ./cmd/token -customer '$(CUSTOMER)'
 
 .PHONY: down
-down: ## Derruba o ambiente local e mantém os dados
+down: env ## Derruba o ambiente local e mantém os dados
 	docker compose down
 
 .PHONY: clean
-clean: ## Derruba o ambiente local e apaga os dados
+clean: env ## Derruba o ambiente local e apaga os dados
 	docker compose down --volumes
