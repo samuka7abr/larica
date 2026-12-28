@@ -29,3 +29,10 @@ Registro curto do que foi decidido sem estar no PRD, para o autor auditar. Não 
 | 28/12/2026 | kubeconform valida os manifestos contra os schemas do Kubernetes | Só `helm lint` | O lint não acusa um campo com nome errado |
 | 28/12/2026 | Entregador atribuído depois do prazo do `preparing`, mas antes de o Order expirar o pedido, é aceito | Ignorar, como o aceite atrasado do restaurante | O Delivery não conhece esse prazo, e um entregador achado vale mais que um estorno |
 | 28/12/2026 | A migração dá 10 minutos aos pedidos que já estavam em `preparing` | Vencer na hora, como na migração dos primeiros prazos | Pedido em andamento durante a atualização não é estornado à toa |
+| 28/12/2026 | As decisões do M3 ficam na tabela de `docs/M3.md`; aqui entram só as que surgiram ao implementar | Repetir tudo aqui | Uma fonte só para cada decisão |
+| 28/12/2026 | Redis sem persistência e sem porta publicada na máquina | Volume e porta 6379 aberta | Só guarda a última posição, que pode ser perdida. `docker compose exec redis redis-cli` resolve a inspeção |
+| 28/12/2026 | O serviço sobe mesmo com o Redis fora | Exigir resposta ao iniciar, como no Postgres | A verdade fica no Postgres, e o Redis é só um índice |
+| 28/12/2026 | Entregador que perde o prazo da coleta vai para o fim da fila daquela entrega | Excluir para sempre | Se ele for o único por perto, o pedido ficaria preso |
+| 28/12/2026 | O prazo da busca conta do `occurred_at` do pedido de entrega | Contar de quando a mensagem foi lida | Atraso no Kafka não estica a espera do cliente |
+| 28/12/2026 | Streams gRPC terminam assim que o serviço começa a parar | Esperar por eles | Gastariam os 10 s de parada em todo deploy. O entregador reconecta em outra instância |
+| 28/12/2026 | Sem health service do gRPC | Incluir o padrão | `/healthz` e `/readyz` já respondem na porta de métricas, e seria um método sem token |
