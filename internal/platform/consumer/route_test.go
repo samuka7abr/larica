@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 
@@ -53,6 +54,31 @@ func TestDecode(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			if _, _, err := route.decode(tt.value); !errors.Is(err, tt.want) {
 				t.Fatalf("got %v, want %v", err, tt.want)
+			}
+		})
+	}
+}
+
+func TestPermanentErrors(t *testing.T) {
+	tests := map[string]struct {
+		err  error
+		want bool
+	}{
+		"none":                  {nil, false},
+		"invalid message":       {errors.Join(errors.New("context"), ErrInvalid), true},
+		"unknown error":         {errors.New("?"), false},
+		"timeout":               {context.DeadlineExceeded, false},
+		"check violation":       {&pgconn.PgError{Code: "23514"}, true},
+		"value out of range":    {&pgconn.PgError{Code: "22003"}, true},
+		"deadlock":              {&pgconn.PgError{Code: "40P01"}, false},
+		"server shutting down":  {&pgconn.PgError{Code: "57P01"}, false},
+		"too many connections":  {&pgconn.PgError{Code: "53300"}, false},
+		"migration not applied": {&pgconn.PgError{Code: "42P01"}, false},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			if got := permanent(tt.err); got != tt.want {
+				t.Fatalf("got %v", got)
 			}
 		})
 	}

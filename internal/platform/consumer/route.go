@@ -1,4 +1,3 @@
-// Package consumer applies Kafka events to the database exactly once.
 package consumer
 
 import (

@@ -1,0 +1,239 @@
+package consumer_test
+
+import (
+	"context"
+	"fmt"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/twmb/franz-go/pkg/kadm"
+	"github.com/twmb/franz-go/pkg/kgo"
+	"google.golang.org/protobuf/proto"
+
+	commonv1 "github.com/samuka7abr/larica/gen/larica/common/v1"
+	paymentsv1 "github.com/samuka7abr/larica/gen/larica/events/payments/v1"
+	"github.com/samuka7abr/larica/internal/platform/consumer"
+	"github.com/samuka7abr/larica/internal/platform/testenv"
+)
+
+const (
+	group    = "order"
+	patience = 60 * time.Second
+)
+
+// fixture consumes approved payments, writing each one to the table effects.
+type fixture struct {
+	t        *testing.T
+	pool     *pgxpool.Pool
+	kafka    *testenv.Kafka
+	producer *kgo.Client
+	topic    string
+	orderID  string
+}
+
+func newFixture(t *testing.T, databaseURL string) *fixture {
+	t.Helper()
+	f := &fixture{t: t, pool: testenv.Pool(t, databaseURL), kafka: testenv.SharedKafka(t), orderID: uuid.NewString()}
+	f.topic, f.producer = f.kafka.Topic(t), f.kafka.Client(t)
+	f.kafka.CreateTopics(t, consumer.DeadLetterTopic(f.topic, group))
+	if err := consumer.Migrate(t.Context(), f.pool); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.pool.Exec(t.Context(), "CREATE TABLE effects (payment_id text CHECK (payment_id <> 'refused'))"); err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
+// start returns a function that stops the consumer and waits for its end.
+func (f *fixture) start() (stop func()) {
+	f.t.Helper()
+	route := consumer.NewRoute(f.topic, func(ctx context.Context, tx pgx.Tx, _ consumer.Metadata, event *paymentsv1.PaymentEvent) error {
+		_, err := tx.Exec(ctx, "INSERT INTO effects VALUES ($1)", event.GetPaymentApproved().GetPaymentId())
+		return err
+	})
+	c, err := consumer.New(f.kafka.Broker, group, f.pool, route)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(f.t.Context())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		defer c.Close()
+		_ = c.Run(ctx)
+	}()
+	stop = func() { cancel(); <-done }
+	f.t.Cleanup(stop)
+	return stop
+}
+
+func (f *fixture) event(paymentID string) []byte {
+	f.t.Helper()
+	value, err := proto.Marshal(&paymentsv1.PaymentEvent{
+		Metadata: &commonv1.EventMetadata{EventId: uuid.NewString(), OrderId: f.orderID, Type: "payment.approved", Version: 1},
+		Payload:  &paymentsv1.PaymentEvent_PaymentApproved{PaymentApproved: &paymentsv1.PaymentApproved{PaymentId: paymentID}},
+	})
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return value
+}
+
+// send uses one key, so every message is in the same partition.
+func (f *fixture) send(values ...[]byte) {
+	f.t.Helper()
+	for _, value := range values {
+		record := &kgo.Record{Topic: f.topic, Key: []byte(f.orderID), Value: value}
+		if err := f.producer.ProduceSync(f.t.Context(), record).FirstErr(); err != nil {
+			f.t.Fatal(err)
+		}
+	}
+}
+
+func (f *fixture) waitEffects(want ...string) {
+	f.t.Helper()
+	testenv.Eventually(f.t, patience, func() error {
+		rows, err := f.pool.Query(f.t.Context(), "SELECT payment_id FROM effects ORDER BY ctid")
+		if err != nil {
+			return err
+		}
+		got, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err == nil && fmt.Sprint(got) != fmt.Sprint(want) {
+			err = fmt.Errorf("got effects %v, want %v", got, want)
+		}
+		return err
+	})
+}
+
+func (f *fixture) deadLetters() int64 {
+	f.t.Helper()
+	offsets, err := kadm.NewClient(f.producer).ListEndOffsets(f.t.Context(), consumer.DeadLetterTopic(f.topic, group))
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	var n int64
+	offsets.Each(func(offset kadm.ListedOffset) { n += offset.Offset })
+	return n
+}
+
+// committed returns how many messages of the topic the group has finished.
+func (f *fixture) committed() (n int64) {
+	f.t.Helper()
+	offsets, err := kadm.NewClient(f.producer).FetchOffsetsForTopics(f.t.Context(), group, f.topic)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	offsets.Each(func(offset kadm.OffsetResponse) { n += max(offset.At, 0) })
+	return n
+}
+
+func TestRepeatedMessageHasOneEffect(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, testenv.Database(t))
+	first := f.event("1")
+	f.send(first, first)
+	f.start()
+	f.send(f.event("2"), first, f.event("3"))
+	f.waitEffects("1", "2", "3")
+}
+
+func TestInvalidMessagesGoToTheDeadLetterTopic(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, testenv.Database(t))
+	f.start()
+	// One cannot be decoded, the other is refused by the database.
+	garbage := []byte("not protobuf")
+	f.send(garbage, f.event("refused"), f.event("1"))
+	f.waitEffects("1")
+
+	reader := f.kafka.Client(t, kgo.ConsumeTopics(consumer.DeadLetterTopic(f.topic, group)),
+		kgo.ConsumeResetOffset(kgo.NewOffset().AtStart()))
+	ctx, cancel := context.WithTimeout(t.Context(), patience)
+	defer cancel()
+	var letters []*kgo.Record
+	for len(letters) < 2 {
+		fetches := reader.PollFetches(ctx)
+		if err := fetches.Err(); err != nil {
+			t.Fatal(err)
+		}
+		letters = append(letters, fetches.Records()...)
+	}
+	if string(letters[0].Value) != string(garbage) || string(letters[0].Key) != f.orderID {
+		t.Fatalf("the message was changed: %q", letters[0].Value)
+	}
+	headers := map[string]string{}
+	for _, header := range letters[0].Headers {
+		headers[header.Key] = string(header.Value)
+	}
+	if headers["dlq.topic"] != f.topic || headers["dlq.offset"] != "0" || headers["dlq.error"] == "" {
+		t.Fatalf("got headers %v", headers)
+	}
+	testenv.Eventually(t, patience, func() error {
+		if n := f.committed(); n != 3 {
+			return fmt.Errorf("%d messages committed, want 3", n)
+		}
+		return nil
+	})
+}
+
+func TestMessageWaitsForPostgres(t *testing.T) {
+	t.Parallel()
+	pg, err := testenv.StartPostgres(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = pg.Terminate(context.Background()) })
+	f := newFixture(t, pg.URL("postgres", "postgres"))
+	f.start()
+	f.send(f.event("1"))
+	f.waitEffects("1")
+	testenv.Eventually(t, patience, func() error {
+		if f.committed() != 1 {
+			return fmt.Errorf("the first message was not committed")
+		}
+		return nil
+	})
+
+	if err := pg.Stop(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	f.send(f.event("2"), f.event("3"))
+	// Long enough for several attempts.
+	deadline := time.After(3 * time.Second)
+	for waiting := true; waiting; {
+		select {
+		case <-deadline:
+			waiting = false
+		case <-time.After(200 * time.Millisecond):
+			if n := f.committed(); n != 1 {
+				t.Fatalf("%d messages committed without a database", n)
+			}
+		}
+	}
+	if err := pg.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	f.waitEffects("1", "2", "3")
+	if n := f.deadLetters(); n != 0 {
+		t.Fatalf("%d messages in the dead letter topic", n)
+	}
+}
+
+func TestRestartedConsumerContinues(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, testenv.Database(t))
+	stop := f.start()
+	f.send(f.event("1"), f.event("2"))
+	f.waitEffects("1", "2")
+	stop()
+	if n := f.committed(); n != 2 {
+		t.Fatalf("%d messages committed at shutdown, want 2", n)
+	}
+	f.send(f.event("3"))
+	f.start()
+	f.waitEffects("1", "2", "3")
+}
