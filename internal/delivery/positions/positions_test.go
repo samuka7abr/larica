@@ -6,8 +6,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	goredis "github.com/redis/go-redis/v9"
+	"google.golang.org/protobuf/proto"
 
+	deliveryv1 "github.com/samuka7abr/larica/gen/larica/delivery/v1"
 	"github.com/samuka7abr/larica/internal/delivery"
 	"github.com/samuka7abr/larica/internal/delivery/positions"
 	"github.com/samuka7abr/larica/internal/platform/testenv"
@@ -29,12 +32,32 @@ func newFixture(t *testing.T) *fixture {
 	return &fixture{t: t, client: client, index: positions.NewIndex(client)}
 }
 
-// put places a driver to the north of the center.
+// position is to the north of the center.
+func position(kilometers float64, recordedAt time.Time) delivery.Position {
+	return delivery.Position{
+		Location:   delivery.Location{Latitude: center.Latitude + kilometers/111.2, Longitude: center.Longitude},
+		RecordedAt: recordedAt,
+	}
+}
+
+func (f *fixture) store(update positions.Update) delivery.Position {
+	f.t.Helper()
+	last, err := f.index.Store(f.t.Context(), update)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return last
+}
+
+// put places a free driver, wherever they were before.
 func (f *fixture) put(driver string, kilometers float64, recordedAt time.Time) {
 	f.t.Helper()
-	position := delivery.Location{Latitude: center.Latitude + kilometers/111.2, Longitude: center.Longitude}
-	if err := f.index.Put(f.t.Context(), driver, position, recordedAt); err != nil {
-		f.t.Fatal(err)
+	update := positions.Update{DriverID: driver, Position: position(kilometers, recordedAt), Available: true}
+	if update.Last = f.store(update); update.Last.Same(update.Position) {
+		return
+	}
+	if !f.store(update).Same(update.Position) {
+		f.t.Fatalf("%s is already in a later position", driver)
 	}
 }
 
@@ -65,7 +88,7 @@ func TestNearestDriversComeFirst(t *testing.T) {
 	f.put("middle", 5, now)
 	f.assertNearest("near", "middle", "far")
 
-	f.put("near", 7, now) // moved
+	f.put("near", 7, now.Add(time.Millisecond)) // moved
 	f.assertNearest("middle", "near", "far")
 
 	if err := f.index.Remove(t.Context(), "middle", "far", "unknown"); err != nil {
@@ -111,4 +134,68 @@ func TestNobodyIsNearThePole(t *testing.T) {
 	if err != nil || len(got) != 0 {
 		t.Fatalf("got %v, %v", got, err)
 	}
+}
+
+func TestPositionIsStoredOnlyIfTheLastOneIsKnownAndOlder(t *testing.T) {
+	f := newFixture(t)
+	first, second, third := position(1, now), position(2, now.Add(time.Second)), position(3, now.Add(2*time.Second))
+	for _, step := range []struct {
+		name           string
+		last, new, now delivery.Position
+	}{
+		{"first", delivery.Position{}, first, first},
+		{"last one unknown", delivery.Position{}, second, first},
+		{"last one known", first, second, second},
+		{"last one outdated", first, third, second},
+		{"older", second, first, second},
+		{"repeated", second, second, second},
+	} {
+		if got := f.store(positions.Update{DriverID: "ana", Last: step.last, Position: step.new}); !got.Same(step.now) {
+			t.Fatalf("%s: the last position is %v, want %v", step.name, got, step.now)
+		}
+	}
+	f.assertNearest() // she is busy
+
+	// After Redis is erased, or after a minute, any position is the first one.
+	if err := f.client.FlushAll(t.Context()).Err(); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.store(positions.Update{DriverID: "ana", Last: second, Position: third}); !got.Same(third) {
+		t.Fatalf("the last position is %v, want %v", got, third)
+	}
+}
+
+func TestPositionOfAnOrderIsPublished(t *testing.T) {
+	f := newFixture(t)
+	orderID := uuid.New()
+	key := "location:" + orderID.String()
+	channel := f.client.Subscribe(t.Context(), key)
+	defer func() { _ = channel.Close() }()
+	if _, err := channel.Receive(t.Context()); err != nil { // subscribed
+		t.Fatal(err)
+	}
+
+	want := position(1, now)
+	f.store(positions.Update{DriverID: "ana", Position: want, OrderID: orderID})
+	f.store(positions.Update{DriverID: "ana", Position: position(2, now.Add(-time.Second)), OrderID: orderID}) // refused
+	message, err := channel.ReceiveMessage(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored, err := f.client.Get(t.Context(), key).Result()
+	if err != nil || stored != message.Payload {
+		t.Errorf("stored %q, %v, and published %q", stored, err, message.Payload)
+	}
+	if ttl := f.client.TTL(t.Context(), key).Val(); ttl <= 0 || ttl > time.Minute {
+		t.Errorf("expires in %s", ttl)
+	}
+	var got deliveryv1.OrderLocation
+	if err := proto.Unmarshal([]byte(stored), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.GetLocation().GetLatitude() != want.Location.Latitude || got.GetLocation().GetLongitude() != want.Location.Longitude ||
+		!got.GetRecordedAt().AsTime().Equal(now) {
+		t.Errorf("got %v", &got)
+	}
+	f.assertNearest()
 }
