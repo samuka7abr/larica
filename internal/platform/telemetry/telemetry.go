@@ -81,13 +81,13 @@ func Extract(ctx context.Context, meta *commonv1.EventMetadata) context.Context 
 	})
 }
 
-// HTTPHandler starts a trace for each request, except the health checks. The
-// trace sent by the client is only linked: anyone can call a public API.
+// HTTPHandler starts a trace for each request, except those of the
+// infrastructure. The trace sent by the client is only linked: anyone can call a public API.
 func HTTPHandler(next http.Handler) http.Handler {
 	return otelhttp.NewHandler(next, "http",
 		otelhttp.WithPropagators(propagator),
 		otelhttp.WithPublicEndpointFn(func(*http.Request) bool { return true }),
-		otelhttp.WithFilter(func(r *http.Request) bool { return r.URL.Path != "/healthz" }),
+		otelhttp.WithFilter(func(r *http.Request) bool { return r.URL.Path != "/healthz" && r.URL.Path != "/metrics" }),
 	)
 }
 

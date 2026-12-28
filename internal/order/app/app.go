@@ -90,6 +90,7 @@ func (s *Service) Create(ctx context.Context, customerID, key string, command Cr
 	if err != nil {
 		return nil, err
 	}
+	observe(created)
 	slog.InfoContext(ctx, "order created", "order_id", created.ID, "total_cents", created.TotalCents)
 	return created, nil
 }
@@ -117,6 +118,7 @@ func (s *Service) Cancel(ctx context.Context, customerID string, id uuid.UUID) (
 	if err != nil {
 		return nil, err
 	}
+	observe(cancelled)
 	slog.InfoContext(ctx, "order cancelled by the customer", "order_id", id, "status", cancelled.Status)
 	return cancelled, nil
 }

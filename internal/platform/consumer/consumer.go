@@ -55,6 +55,7 @@ func New(brokers, group string, pool *pgxpool.Pool, routes ...Route) (*Consumer,
 	for i, route := range routes {
 		topics[i] = route.topic
 		c.routes[route.topic] = route
+		deadLetterCounter.WithLabelValues(group, route.topic) // from zero, to show the first one
 	}
 	client, err := kafka.NewClient(brokers,
 		kgo.ConsumerGroup(group),
@@ -79,6 +80,12 @@ func DeadLetterTopic(topic, group string) string { return topic + "." + group + 
 // Run consumes until ctx is done. Partitions are processed in parallel, and
 // the messages of a partition one by one.
 func (c *Consumer) Run(ctx context.Context) error {
+	var watching sync.WaitGroup
+	defer watching.Wait()
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	watching.Go(func() { c.watchLag(ctx) })
+
 	for {
 		fetches := c.client.PollRecords(ctx, maxPollRecords)
 		if ctx.Err() != nil {
@@ -219,6 +226,7 @@ func (c *Consumer) deadLetter(ctx context.Context, record *kgo.Record, cause err
 	if err := c.client.ProduceSync(ctx, letter).FirstErr(); err != nil {
 		return fmt.Errorf("send to %s: %w", letter.Topic, err)
 	}
+	deadLetterCounter.WithLabelValues(c.group, record.Topic).Inc()
 	slog.ErrorContext(ctx, "invalid message set aside", "topic", letter.Topic, "order_id", string(record.Key), "error", cause)
 	return nil
 }

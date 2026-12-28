@@ -40,15 +40,16 @@ func Main(name string, run func(ctx context.Context) error) {
 
 	slog.SetDefault(slog.New(telemetry.LogHandler(slog.NewJSONHandler(os.Stdout, nil))).With("service", name))
 	slog.InfoContext(ctx, "starting")
-	if err := traced(ctx, name, run); err != nil && !errors.Is(err, context.Canceled) {
+	if err := observed(ctx, name, run); err != nil && !errors.Is(err, context.Canceled) {
 		slog.ErrorContext(ctx, "stopped", "error", err)
 		os.Exit(1)
 	}
 	slog.InfoContext(ctx, "stopped")
 }
 
-// traced sends the last spans before returning.
-func traced(ctx context.Context, name string, run func(ctx context.Context) error) error {
+// observed runs the service with tracing and, if METRICS_ADDR is set, metrics.
+// It sends the last spans before returning.
+func observed(ctx context.Context, name string, run func(ctx context.Context) error) error {
 	flush, err := telemetry.Setup(ctx, name)
 	if err != nil {
 		return err
@@ -60,7 +61,13 @@ func traced(ctx context.Context, name string, run func(ctx context.Context) erro
 			slog.WarnContext(ctx, "last spans not sent", "error", err)
 		}
 	}()
-	return run(ctx)
+	address := os.Getenv("METRICS_ADDR")
+	if address == "" {
+		return run(ctx)
+	}
+	return RunAll(ctx, run, func(ctx context.Context) error {
+		return ServeHTTP(ctx, address, telemetry.MetricsHandler())
+	})
 }
 
 // Env returns a required environment variable.
