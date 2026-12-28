@@ -9,19 +9,15 @@ Event-driven food delivery platform in Go. Kafka, saga orchestration, real-time 
 
 Study project. All payments are simulated.
 
-## Development
+## Running it
 
-Requires Go 1.27 and Docker.
+Requires Go 1.27 and Docker with Compose. One command builds and starts everything, with random local secrets in `.env`:
 
 ```sh
-make up          # builds and starts everything, with random local secrets in .env
-make lint test   # linters and tests, against real containers
-make proto       # validates the contracts and regenerates gen/
-make sqlc        # regenerates the code of the SQL queries
-make help        # everything else
+make up
 ```
 
-### Placing an order
+Place an order and follow it:
 
 ```sh
 TOKEN=$(make -s token)
@@ -34,6 +30,48 @@ curl -i localhost:8080/orders \
     "items": [{"menu_item_id": "classic-burger", "quantity": 2}],
     "dropoff": {"address": "Rua Augusta, 100", "latitude": -23.55, "longitude": -46.66}
   }'
+
+curl localhost:8080/orders/<id> -H "Authorization: Bearer $TOKEN"
 ```
 
-`GET /orders/{id}` shows the status and `POST /orders/{id}/cancel` cancels it.
+`POST /orders/<id>/cancel` cancels it until the restaurant accepts. `make down` stops everything and `make clean` also deletes the data.
+
+## How it works
+
+Order owns the saga. It publishes a command, waits for the reply and is the only service that changes the status of an order.
+
+```mermaid
+flowchart LR
+    client[Customer] -->|HTTP| order[Order]
+    order -->|orders| kafka[[Kafka]]
+    kafka -->|payments, restaurants, deliveries| order
+    kafka <--> payment[Payment]
+    kafka <--> restaurant["Restaurant (stub)"]
+    kafka <--> delivery["Delivery (stub)"]
+```
+
+- **Outbox:** a change and its events are written in one transaction, and a relay publishes them in order. Nothing is lost while Kafka is down.
+- **Idempotent consumers:** each event is recorded in the transaction of its effect, so a repeated delivery changes nothing.
+- **Compensation:** a rejection, a timeout or a cancellation after the payment leads to a refund.
+- **Isolation:** each service has its own database and user, without access to the others.
+
+## Breaking it
+
+```sh
+PAYMENT_DECLINE_RATE=1 make up      # every payment is declined
+RESTAURANT_REJECT_RATE=0.5 make up  # half of the orders are refunded
+DELIVERY_FAILURE_RATE=1 make up     # there is never a driver
+docker compose stop payment         # orders wait, then go on or expire
+```
+
+`make e2e` starts everything and runs scenarios like these, including one minute without Payment and every event delivered twice.
+
+## Development
+
+```sh
+make lint test   # linters and tests, against real containers
+make e2e         # end-to-end scenarios, about 2 minutes
+make proto       # validates the contracts and regenerates gen/
+make sqlc        # regenerates the code of the SQL queries
+make help        # everything else
+```
