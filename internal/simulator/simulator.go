@@ -22,8 +22,9 @@ import (
 const (
 	// speed is that of a motorcycle in town, 30 km/h, before the speedup.
 	speed = 30 / 3.6
-	// A proxy on the way usually limits the streams of a connection to 100.
-	streamsPerConnection = 100
+	// A proxy on the way usually limits a connection to 100 calls at a time, and
+	// each open stream is one. The other half is for the confirmations.
+	streamsPerConnection = 50
 )
 
 var (

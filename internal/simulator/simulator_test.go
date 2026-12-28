@@ -421,6 +421,23 @@ func TestOneThousandDriversShareSeveralConnections(t *testing.T) {
 	}
 }
 
+// The server of these tests takes 100 calls at a time per connection, and every
+// open stream is one of them.
+func TestFullConnectionStillConfirms(t *testing.T) {
+	server := &fake{}
+	start(t, server, simulator.Config{Drivers: 100, Speedup: 1000, Interval: 50 * time.Millisecond})
+	testenv.Eventually(t, timeout, func() error {
+		server.mu.Lock()
+		defer server.mu.Unlock()
+		if len(server.drivers) != 100 {
+			return fmt.Errorf("%d drivers connected", len(server.drivers))
+		}
+		return nil
+	})
+	server.assign(firstDriver, assignment("d1", false))
+	wait(t, server, "the delivery", func(e []event, _ int) bool { return count(e, "delivery") == 1 })
+}
+
 func TestWithoutDriversItOnlyWaits(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	ready := false
