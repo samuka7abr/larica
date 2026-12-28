@@ -56,7 +56,7 @@ services:
     entrypoint: ["/bin/sh", "/init.sh"]
     environment:
       BOOTSTRAP_SERVER: kafka:19092
-      TOPICS: orders payments restaurants deliveries orders.payment.dlq payments.order.dlq restaurants.order.dlq deliveries.order.dlq
+      TOPICS: orders payments restaurants deliveries orders.payment.dlq payments.order.dlq restaurants.order.dlq deliveries.order.dlq orders.restaurant.dlq orders.delivery.dlq
     volumes:
       - ./compose/kafka/init.sh:/init.sh:ro
     depends_on:
@@ -102,6 +102,41 @@ services:
       PAYMENT_DECLINE_RATE: ${PAYMENT_DECLINE_RATE:-0}
       PAYMENT_ERROR_RATE: ${PAYMENT_ERROR_RATE:-0}
       PAYMENT_LATENCY: ${PAYMENT_LATENCY:-0s}
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+
+  # Stubs until M5 and M3.
+  restaurant:
+    build:
+      context: .
+      args:
+        SERVICE: restaurant
+    environment:
+      DATABASE_URL: postgres://restaurant:${RESTAURANT_DB_PASSWORD}@postgres:5432/restaurant?sslmode=disable
+      KAFKA_BROKERS: kafka:19092
+      # Share of orders that are rejected, from 0 to 1.
+      RESTAURANT_REJECT_RATE: ${RESTAURANT_REJECT_RATE:-0}
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+
+  delivery:
+    build:
+      context: .
+      args:
+        SERVICE: delivery
+    environment:
+      DATABASE_URL: postgres://delivery:${DELIVERY_DB_PASSWORD}@postgres:5432/delivery?sslmode=disable
+      KAFKA_BROKERS: kafka:19092
+      # Share of orders without an available driver, from 0 to 1.
+      DELIVERY_FAILURE_RATE: ${DELIVERY_FAILURE_RATE:-0}
     restart: unless-stopped
     depends_on:
       postgres:

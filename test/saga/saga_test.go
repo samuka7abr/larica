@@ -1,0 +1,193 @@
+// Package saga_test runs every service in one process, against real Kafka and
+// Postgres, and follows orders until the end.
+package saga_test
+
+import (
+	"context"
+	"fmt"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"google.golang.org/protobuf/proto"
+
+	ordersv1 "github.com/samuka7abr/larica/gen/larica/events/orders/v1"
+	"github.com/samuka7abr/larica/internal/delivery"
+	"github.com/samuka7abr/larica/internal/order"
+	orderapp "github.com/samuka7abr/larica/internal/order/app"
+	"github.com/samuka7abr/larica/internal/order/catalog"
+	orderevents "github.com/samuka7abr/larica/internal/order/events"
+	orderpg "github.com/samuka7abr/larica/internal/order/postgres"
+	paymentapp "github.com/samuka7abr/larica/internal/payment/app"
+	paymentevents "github.com/samuka7abr/larica/internal/payment/events"
+	paymentpg "github.com/samuka7abr/larica/internal/payment/postgres"
+	"github.com/samuka7abr/larica/internal/payment/simulator"
+	"github.com/samuka7abr/larica/internal/platform/consumer"
+	"github.com/samuka7abr/larica/internal/platform/testenv"
+	"github.com/samuka7abr/larica/internal/platform/worker"
+	"github.com/samuka7abr/larica/internal/restaurant"
+)
+
+const patience = 60 * time.Second
+
+type config struct {
+	declineRate, rejectRate, deliveryFailureRate float64
+}
+
+type system struct {
+	t         *testing.T
+	broker    *testenv.Kafka
+	orders    *orderapp.Service
+	orderDB   *pgxpool.Pool
+	paymentDB *pgxpool.Pool
+}
+
+// start runs the four services until the end of the test. The topics and the
+// consumer groups are shared, so these tests cannot run in parallel.
+func start(t *testing.T, c config) *system {
+	t.Helper()
+	s := &system{t: t, broker: testenv.SharedKafka(t)}
+	for topic, groups := range map[string][]string{
+		"orders":      {"payment", "restaurant", "delivery"},
+		"payments":    {"order"},
+		"restaurants": {"order"},
+		"deliveries":  {"order"},
+	} {
+		s.broker.CreateTopics(t, topic)
+		for _, group := range groups {
+			s.broker.CreateTopics(t, consumer.DeadLetterTopic(topic, group))
+		}
+	}
+
+	s.orderDB = s.database(orderpg.Migrate)
+	store := orderpg.NewStore(s.orderDB, uuid.New)
+	s.orders = orderapp.NewService(store, catalog.Default(), uuid.New, time.Now)
+	saga := orderapp.NewSaga(store, order.Timeouts{Restaurant: patience}, time.Now)
+	s.run("order", s.orderDB, orderevents.Routes(saga.Apply)...)
+
+	s.paymentDB = s.database(paymentpg.Migrate)
+	if err := simulator.Migrate(t.Context(), s.paymentDB); err != nil {
+		t.Fatal(err)
+	}
+	provider, err := simulator.New(testenv.Pool(t, s.paymentDB.Config().ConnString()), simulator.Config{DeclineRate: c.declineRate})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.run("payment", s.paymentDB, paymentevents.Route(paymentapp.NewService(provider, uuid.New, time.Now)))
+
+	s.run("restaurant", s.database(worker.Migrate), restaurant.Route(c.rejectRate, uuid.New, time.Now))
+	s.run("delivery", s.database(worker.Migrate), delivery.Route(c.deliveryFailureRate, uuid.New, time.Now))
+	return s
+}
+
+func (s *system) database(migrate func(context.Context, *pgxpool.Pool) error) *pgxpool.Pool {
+	s.t.Helper()
+	pool := testenv.Pool(s.t, testenv.Database(s.t))
+	if err := migrate(s.t.Context(), pool); err != nil {
+		s.t.Fatal(err)
+	}
+	return pool
+}
+
+func (s *system) run(group string, pool *pgxpool.Pool, routes ...consumer.Route) {
+	ctx, cancel := context.WithCancel(s.t.Context())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = worker.Run(ctx, s.broker.Broker, group, pool, routes...)
+	}()
+	s.t.Cleanup(func() { cancel(); <-done })
+}
+
+func (s *system) create() uuid.UUID {
+	s.t.Helper()
+	created, err := s.orders.Create(s.t.Context(), "alice", uuid.NewString(), orderapp.CreateOrder{
+		RestaurantID: "burger-house",
+		Items:        []orderapp.ItemChoice{{MenuItemID: "classic-burger", Quantity: 1}},
+		Dropoff:      order.Address{Text: "Rua Augusta, 100"},
+	})
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	return created.ID
+}
+
+// history returns the statuses announced for the order.
+func (s *system) history(id uuid.UUID) (statuses []string, reason string) {
+	s.t.Helper()
+	rows, err := s.orderDB.Query(s.t.Context(), "SELECT payload FROM outbox WHERE key = $1 ORDER BY id", id.String())
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	payloads, err := pgx.CollectRows(rows, pgx.RowTo[[]byte])
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	for _, payload := range payloads {
+		event := &ordersv1.OrderEvent{}
+		if err := proto.Unmarshal(payload, event); err != nil {
+			s.t.Fatal(err)
+		}
+		if changed := event.GetOrderStatusChanged(); changed != nil {
+			statuses = append(statuses, changed.GetCurrentStatus().String()[len("ORDER_STATUS_"):])
+			reason = changed.GetCancellationReason().String()[len("CANCELLATION_REASON_"):]
+		}
+	}
+	return statuses, reason
+}
+
+func TestSaga(t *testing.T) {
+	tests := []struct {
+		name       string
+		config     config
+		history    string
+		reason     string
+		operations int // of the payment provider
+	}{
+		{
+			"happy path", config{},
+			"[PENDING_PAYMENT AWAITING_RESTAURANT PREPARING DRIVER_ASSIGNED PICKED_UP DELIVERED]",
+			"UNSPECIFIED", 1,
+		},
+		{
+			"payment declined", config{declineRate: 1},
+			"[PENDING_PAYMENT CANCELLED]",
+			"PAYMENT_DECLINED", 1, // the refused charge, and no refund
+		},
+		{
+			"restaurant rejected", config{rejectRate: 1},
+			"[PENDING_PAYMENT AWAITING_RESTAURANT REFUNDING CANCELLED]",
+			"RESTAURANT_REJECTED", 2,
+		},
+		{
+			"no driver available", config{deliveryFailureRate: 1},
+			"[PENDING_PAYMENT AWAITING_RESTAURANT PREPARING REFUNDING CANCELLED]",
+			"NO_DRIVER_AVAILABLE", 2,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := start(t, tt.config)
+			id := s.create()
+			testenv.Eventually(t, patience, func() error {
+				o, err := s.orders.Get(t.Context(), "alice", id)
+				if err == nil && !o.Status.Final() {
+					err = fmt.Errorf("order is still %s", o.Status)
+				}
+				return err
+			})
+
+			history, reason := s.history(id)
+			if fmt.Sprint(history) != tt.history || reason != tt.reason {
+				t.Errorf("got %v (%s), want %s (%s)", history, reason, tt.history, tt.reason)
+			}
+			var operations int
+			err := s.paymentDB.QueryRow(t.Context(), "SELECT count(*) FROM simulated_provider_operations").Scan(&operations)
+			if err != nil || operations != tt.operations {
+				t.Errorf("the provider did %d operations, want %d, %v", operations, tt.operations, err)
+			}
+		})
+	}
+}

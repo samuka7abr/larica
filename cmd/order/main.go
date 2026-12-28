@@ -14,11 +14,9 @@ import (
 	"github.com/samuka7abr/larica/internal/order/httpapi"
 	orderpg "github.com/samuka7abr/larica/internal/order/postgres"
 	"github.com/samuka7abr/larica/internal/platform/auth"
-	"github.com/samuka7abr/larica/internal/platform/consumer"
-	"github.com/samuka7abr/larica/internal/platform/kafka"
-	"github.com/samuka7abr/larica/internal/platform/outbox"
 	"github.com/samuka7abr/larica/internal/platform/postgres"
 	"github.com/samuka7abr/larica/internal/platform/service"
+	"github.com/samuka7abr/larica/internal/platform/worker"
 )
 
 func main() { service.Main("order", run) }
@@ -58,25 +56,14 @@ func run(ctx context.Context) error {
 		return err
 	}
 
-	producer, err := kafka.NewClient(brokers)
-	if err != nil {
-		return err
-	}
-	defer producer.Close()
-
 	newID := func() uuid.UUID { return uuid.Must(uuid.NewV7()) }
 	store := orderpg.NewStore(pool, newID)
 	orders := app.NewService(store, catalog.Default(), newID, time.Now)
 	saga := app.NewSaga(store, timeouts, time.Now)
-	replies, err := consumer.New(brokers, "order", pool, events.Routes(saga.Apply)...)
-	if err != nil {
-		return err
-	}
-	defer replies.Close()
-
 	return service.RunAll(ctx,
-		outbox.NewRelay(pool, producer).Run,
-		replies.Run,
+		func(ctx context.Context) error {
+			return worker.Run(ctx, brokers, "order", pool, events.Routes(saga.Apply)...)
+		},
 		func(ctx context.Context) error {
 			return service.ServeHTTP(ctx, address, httpapi.New(orders, tokens))
 		},

@@ -14,9 +14,8 @@ import (
 
 	"github.com/samuka7abr/larica/internal/payment"
 	"github.com/samuka7abr/larica/internal/payment/postgres/sqlcgen"
-	"github.com/samuka7abr/larica/internal/platform/consumer"
-	"github.com/samuka7abr/larica/internal/platform/outbox"
 	"github.com/samuka7abr/larica/internal/platform/postgres"
+	"github.com/samuka7abr/larica/internal/platform/worker"
 )
 
 //go:embed migrations/*.sql
@@ -27,10 +26,7 @@ var ErrNotFound = errors.New("payment not found")
 
 // Migrate creates every table used by the Payment service.
 func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
-	if err := outbox.Migrate(ctx, pool); err != nil {
-		return err
-	}
-	if err := consumer.Migrate(ctx, pool); err != nil {
+	if err := worker.Migrate(ctx, pool); err != nil {
 		return err
 	}
 	return postgres.Migrate(ctx, pool, "payment", migrations)
