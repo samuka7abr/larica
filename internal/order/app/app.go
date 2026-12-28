@@ -78,7 +78,7 @@ func (s *Service) Create(ctx context.Context, customerID, key string, command Cr
 	if err != nil {
 		return nil, err
 	}
-	created, events, err := order.New(draft, s.timestamp())
+	created, events, err := order.New(draft, timestamp(s.now))
 	if err != nil {
 		return nil, err
 	}
@@ -111,7 +111,7 @@ func (s *Service) Cancel(ctx context.Context, customerID string, id uuid.UUID) (
 		if o.CustomerID != customerID {
 			return nil, order.ErrNotFound
 		}
-		return o.CancelByCustomer(s.timestamp())
+		return o.CancelByCustomer(timestamp(s.now))
 	})
 	if err != nil {
 		return nil, err
@@ -161,6 +161,6 @@ func (s *Service) draft(ctx context.Context, customerID string, command CreateOr
 }
 
 // timestamp has the precision of Postgres, so a stored order reads back equal.
-func (s *Service) timestamp() time.Time {
-	return s.now().UTC().Truncate(time.Microsecond)
+func timestamp(now func() time.Time) time.Time {
+	return now().UTC().Truncate(time.Microsecond)
 }
