@@ -1,4 +1,5 @@
-// Package consumer applies Kafka events to the database exactly once.
+// Package consumer applies Kafka events to the database exactly once, or shows
+// them to a service that keeps its state in memory.
 package consumer
 
 import (
@@ -14,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/twmb/franz-go/pkg/kadm"
 	"github.com/twmb/franz-go/pkg/kgo"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
@@ -84,7 +86,8 @@ func (c *Consumer) Run(ctx context.Context) error {
 	defer watching.Wait()
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	watching.Go(func() { c.watchLag(ctx) })
+	admin := kadm.NewClient(c.client)
+	watching.Go(func() { watchLag(ctx, func(ctx context.Context) error { return c.measureLag(ctx, admin) }) })
 
 	for {
 		fetches := c.client.PollRecords(ctx, maxPollRecords)
@@ -94,9 +97,7 @@ func (c *Consumer) Run(ctx context.Context) error {
 		if fetches.IsClientClosed() {
 			return kgo.ErrClientClosed
 		}
-		fetches.EachError(func(topic string, partition int32, err error) {
-			slog.WarnContext(ctx, "fetch failed", "topic", topic, "partition", partition, "error", err)
-		})
+		logFetchErrors(ctx, fetches)
 
 		var partitions sync.WaitGroup
 		fetches.EachPartition(func(partition kgo.FetchTopicPartition) {
@@ -106,6 +107,12 @@ func (c *Consumer) Run(ctx context.Context) error {
 		})
 		partitions.Wait()
 	}
+}
+
+func logFetchErrors(ctx context.Context, fetches kgo.Fetches) {
+	fetches.EachError(func(topic string, partition int32, err error) {
+		slog.WarnContext(ctx, "fetch failed", "topic", topic, "partition", partition, "error", err)
+	})
 }
 
 // processPartition stops early only when ctx is done. A rebalance in the

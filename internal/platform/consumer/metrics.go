@@ -17,20 +17,29 @@ const lagInterval = 5 * time.Second
 var (
 	lagGauge = promauto.NewGaugeVec(prometheus.GaugeOpts{
 		Name: "larica_consumer_lag",
-		Help: "Messages of the topic that the group has not finished. Every instance reports the whole group.",
+		Help: "Messages of the topic that the group has not finished. Every instance reports the whole group, or itself if the service has no group.",
 	}, []string{"group", "topic"})
 	deadLetterCounter = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "larica_dead_letters_total",
 		Help: "Invalid messages set aside by the group.",
 	}, []string{"group", "topic"})
+
+	skippedCounter = promauto.NewCounterVec(prometheus.CounterOpts{
+		Name: "larica_skipped_messages_total",
+		Help: "Invalid messages skipped by a service without a group. Each instance counts its own.",
+	}, []string{"group", "topic"})
 )
 
 // watchLag asks Kafka instead of counting what is consumed, because the lag
 // matters the most when a partition is stuck.
-func (c *Consumer) watchLag(ctx context.Context) {
-	admin := kadm.NewClient(c.client)
+func watchLag(ctx context.Context, measure func(ctx context.Context) error) {
+	attempt := func() error {
+		ctx, cancel := context.WithTimeout(ctx, lagInterval)
+		defer cancel()
+		return measure(ctx)
+	}
 	for {
-		if err := c.measureLag(ctx, admin); err != nil && ctx.Err() == nil {
+		if err := attempt(); err != nil && ctx.Err() == nil {
 			slog.WarnContext(ctx, "consumer lag unknown", "error", err)
 		}
 		if backoff.Wait(ctx, lagInterval) != nil {
@@ -40,8 +49,6 @@ func (c *Consumer) watchLag(ctx context.Context) {
 }
 
 func (c *Consumer) measureLag(ctx context.Context, admin *kadm.Client) error {
-	ctx, cancel := context.WithTimeout(ctx, lagInterval)
-	defer cancel()
 	groups, err := admin.Lag(ctx, c.group)
 	if err != nil {
 		return err
