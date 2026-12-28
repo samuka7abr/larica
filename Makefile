@@ -1,12 +1,46 @@
-.PHONY: proto lint test
+# Tools run at a pinned version, so nothing has to be installed beforehand.
+BUF ?= go run github.com/bufbuild/buf/cmd/buf@v1.76.0
+GOLANGCI_LINT ?= go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
 
+# Contracts are compared with this branch.
+BREAKING_AGAINST ?= .git\#branch=origin/main
+
+.PHONY: help
+help: ## Lista os comandos
+	@grep -hE '^[a-z0-9-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "%-16s %s\n", $$1, $$2}'
+
+.PHONY: proto
 proto: ## Valida os contratos e gera o código Go
-	buf lint
-	buf format --diff --exit-code
-	buf generate
+	$(BUF) lint
+	$(BUF) format --diff --exit-code
+	$(BUF) generate
 
-lint:
+.PHONY: proto-breaking
+proto-breaking: ## Falha se um contrato ficou incompatível com a main
+	$(BUF) breaking --against '$(BREAKING_AGAINST)'
+
+.PHONY: lint
+lint: ## Roda os linters
 	go vet ./...
+	$(GOLANGCI_LINT) run
 
-test:
+.PHONY: test
+test: ## Roda todos os testes (precisa do Docker)
 	go test -race ./...
+
+.PHONY: env
+env: ## Gera o .env com segredos locais aleatórios
+	@./scripts/env.sh
+
+.PHONY: up
+up: env ## Sobe o ambiente local
+	docker compose up --detach --wait postgres kafka
+	docker compose run --rm kafka-init
+
+.PHONY: down
+down: ## Derruba o ambiente local e mantém os dados
+	docker compose down
+
+.PHONY: clean
+clean: ## Derruba o ambiente local e apaga os dados
+	docker compose down --volumes
