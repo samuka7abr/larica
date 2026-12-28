@@ -18,7 +18,7 @@ import (
 
 func main() { service.Main("payment", run) }
 
-func run(ctx context.Context) error {
+func run(ctx context.Context, ready func()) error {
 	databaseURL, err := service.Env("DATABASE_URL")
 	if err != nil {
 		return err
@@ -54,6 +54,7 @@ func run(ctx context.Context) error {
 	}
 
 	newID := func() uuid.UUID { return uuid.Must(uuid.NewV7()) }
+	ready()
 	return worker.Run(ctx, brokers, "payment", pool, events.Route(app.NewService(provider, newID, time.Now)))
 }
 
