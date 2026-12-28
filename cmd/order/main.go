@@ -21,7 +21,7 @@ import (
 
 func main() { service.Main("order", run) }
 
-func run(ctx context.Context) error {
+func run(ctx context.Context, ready func()) error {
 	address, err := service.Env("HTTP_ADDR")
 	if err != nil {
 		return err
@@ -66,7 +66,7 @@ func run(ctx context.Context) error {
 			return worker.Run(ctx, brokers, "order", pool, events.Routes(saga.Apply)...)
 		},
 		func(ctx context.Context) error {
-			return service.ServeHTTP(ctx, address, httpapi.New(orders, tokens))
+			return service.ServeHTTP(ctx, address, httpapi.New(orders, tokens), ready)
 		},
 	)
 }

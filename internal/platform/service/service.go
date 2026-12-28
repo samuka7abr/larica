@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/signal"
 	"strconv"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -24,9 +25,12 @@ const (
 	flushTimeout       = 3 * time.Second
 )
 
+// Run is a service. It calls ready once, when it can do its work.
+type Run func(ctx context.Context, ready func()) error
+
 // Main runs the service until it fails or receives SIGINT or SIGTERM. Called
 // as "<service> healthcheck", it only asks the running service if it is well.
-func Main(name string, run func(ctx context.Context) error) {
+func Main(name string, run Run) {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -49,7 +53,7 @@ func Main(name string, run func(ctx context.Context) error) {
 
 // observed runs the service with tracing and, if METRICS_ADDR is set, metrics.
 // It sends the last spans before returning.
-func observed(ctx context.Context, name string, run func(ctx context.Context) error) error {
+func observed(ctx context.Context, name string, run Run) error {
 	flush, err := telemetry.Setup(ctx, name)
 	if err != nil {
 		return err
@@ -63,11 +67,21 @@ func observed(ctx context.Context, name string, run func(ctx context.Context) er
 	}()
 	address := os.Getenv("METRICS_ADDR")
 	if address == "" {
-		return run(ctx)
+		return run(ctx, func() {})
 	}
-	return RunAll(ctx, run, func(ctx context.Context) error {
-		return ServeHTTP(ctx, address, telemetry.MetricsHandler())
-	})
+
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var up atomic.Bool
+	ready := func() bool { return up.Load() && ctx.Err() == nil }
+	// The metrics port outlives the service, to answer while it stops.
+	return RunAll(context.WithoutCancel(ctx),
+		func(context.Context) error { return run(ctx, func() { up.Store(true) }) },
+		func(serving context.Context) error {
+			defer cancel()
+			return ServeHTTP(serving, address, telemetry.MetricsHandler(ready), func() {})
+		},
+	)
 }
 
 // Env returns a required environment variable.
@@ -96,15 +110,20 @@ func EnvOr[T any](name string, fallback T, parse func(string) (T, error)) (T, er
 func Rate(text string) (float64, error) { return strconv.ParseFloat(text, 64) }
 
 // ServeHTTP serves until ctx is done, then waits for the requests in progress.
-func ServeHTTP(ctx context.Context, address string, handler http.Handler) error {
+// It calls ready when the port accepts connections.
+func ServeHTTP(ctx context.Context, address string, handler http.Handler, ready func()) error {
 	server := &http.Server{
-		Addr:              address,
 		Handler:           telemetry.HTTPHandler(handler),
 		ReadHeaderTimeout: readTimeout,
 		ReadTimeout:       readTimeout,
 	}
+	listener, err := new(net.ListenConfig).Listen(ctx, "tcp", address)
+	if err != nil {
+		return fmt.Errorf("serve HTTP: %w", err)
+	}
 	failed := make(chan error, 1)
-	go func() { failed <- server.ListenAndServe() }()
+	go func() { failed <- server.Serve(listener) }()
+	ready()
 
 	select {
 	case err := <-failed:

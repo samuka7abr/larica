@@ -38,8 +38,8 @@ func Run(ctx context.Context, brokers, group string, pool *pgxpool.Pool, routes 
 }
 
 // RunFromEnv runs a service that is only a worker. It opens the database, and
-// migrate prepares it.
-func RunFromEnv(ctx context.Context, group string, migrate func(context.Context, *pgxpool.Pool) error, routes ...consumer.Route) error {
+// migrate prepares it. Then it calls ready.
+func RunFromEnv(ctx context.Context, ready func(), group string, migrate func(context.Context, *pgxpool.Pool) error, routes ...consumer.Route) error {
 	brokers, err := service.Env("KAFKA_BROKERS")
 	if err != nil {
 		return err
@@ -56,5 +56,6 @@ func RunFromEnv(ctx context.Context, group string, migrate func(context.Context,
 	if err := migrate(ctx, pool); err != nil {
 		return err
 	}
+	ready()
 	return Run(ctx, brokers, group, pool, routes...)
 }

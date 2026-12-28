@@ -87,6 +87,7 @@ docker compose stop payment         # orders wait, then go on or expire
 make lint test   # linters and tests, against real containers
 make e2e         # end-to-end scenarios, about 2 minutes
 make proto       # validates the contracts and regenerates gen/
+make charts      # lints, renders and checks the Helm charts
 make sqlc        # regenerates the code of the SQL queries
 make help        # everything else
 ```

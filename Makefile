@@ -2,6 +2,8 @@
 BUF ?= go run github.com/bufbuild/buf/cmd/buf@v1.76.0
 SQLC ?= go run github.com/sqlc-dev/sqlc/cmd/sqlc@v1.32.0
 GOLANGCI_LINT ?= go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
+HELM ?= go run helm.sh/helm/v4/cmd/helm@v4.3.3
+KUBECONFORM ?= go run github.com/yannh/kubeconform/cmd/kubeconform@v0.8.0
 
 # Contracts are compared with this branch.
 BREAKING_AGAINST ?= .git\#branch=origin/main
@@ -32,7 +34,7 @@ sqlc: ## Gera o código Go das consultas SQL
 .PHONY: lint
 lint: ## Roda os linters
 	go vet ./...
-	$(GOLANGCI_LINT) run --build-tags e2e
+	$(GOLANGCI_LINT) run --build-tags e2e,charts
 
 .PHONY: test
 test: ## Roda todos os testes (precisa do Docker)
@@ -41,6 +43,21 @@ test: ## Roda todos os testes (precisa do Docker)
 .PHONY: e2e
 e2e: up ## Sobe tudo e roda os cenários de ponta a ponta (cerca de 2 minutos)
 	@set -a; . ./.env; set +a; go test -tags e2e -count 1 -timeout 15m -v ./test/e2e
+
+# The schemas of Kubernetes and of the PodMonitor are fetched from GitHub.
+KUBERNETES_VERSION ?= 1.37.0
+CRD_SCHEMAS = https://raw.githubusercontent.com/datreeio/CRDs-catalog/b2fda0af6c83ddb67f0f3190d0170c5daac622e6/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json
+
+.PHONY: charts
+charts: ## Valida os charts (sem Docker e sem cluster)
+	@set -e; for chart in order payment restaurant delivery; do \
+		$(HELM) dependency build charts/$$chart; \
+		$(HELM) lint --strict charts/$$chart --values test/charts/values.yaml; \
+		$(HELM) template $$chart charts/$$chart --values test/charts/values.yaml --set common.podMonitor.enabled=true | \
+			$(KUBECONFORM) -strict -summary -kubernetes-version $(KUBERNETES_VERSION) \
+				-schema-location default -schema-location '$(CRD_SCHEMAS)'; \
+	done
+	HELM='$(HELM)' go test -tags charts -count 1 ./test/charts
 
 .PHONY: env
 env: ## Gera o .env com segredos locais aleatórios

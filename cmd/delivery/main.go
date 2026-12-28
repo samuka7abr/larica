@@ -14,11 +14,11 @@ import (
 
 func main() { service.Main("delivery", run) }
 
-func run(ctx context.Context) error {
+func run(ctx context.Context, ready func()) error {
 	failureRate, err := service.EnvOr("DELIVERY_FAILURE_RATE", 0, service.Rate)
 	if err != nil {
 		return err
 	}
 	newID := func() uuid.UUID { return uuid.Must(uuid.NewV7()) }
-	return worker.RunFromEnv(ctx, "delivery", worker.Migrate, delivery.Route(failureRate, newID, time.Now))
+	return worker.RunFromEnv(ctx, ready, "delivery", worker.Migrate, delivery.Route(failureRate, newID, time.Now))
 }

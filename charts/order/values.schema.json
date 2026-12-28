@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "global": {},
+    "common": {
+      "properties": {
+        "env": { "propertyNames": { "enum": ["PAYMENT_TIMEOUT", "RESTAURANT_TIMEOUT"] } },
+        "secrets": { "required": ["DATABASE_URL", "JWT_SECRET"], "propertyNames": { "enum": ["DATABASE_URL", "JWT_SECRET"] } }
+      }
+    }
+  }
+}
