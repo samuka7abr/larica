@@ -1,5 +1,6 @@
 # Tools run at a pinned version, so nothing has to be installed beforehand.
 BUF ?= go run github.com/bufbuild/buf/cmd/buf@v1.76.0
+SQLC ?= go run github.com/sqlc-dev/sqlc/cmd/sqlc@v1.32.0
 GOLANGCI_LINT ?= go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
 
 # Contracts are compared with this branch.
@@ -18,6 +19,10 @@ proto: ## Valida os contratos e gera o código Go
 .PHONY: proto-breaking
 proto-breaking: ## Falha se um contrato ficou incompatível com a main
 	$(BUF) breaking --against '$(BREAKING_AGAINST)'
+
+.PHONY: sqlc
+sqlc: ## Gera o código Go das consultas SQL
+	$(SQLC) generate
 
 .PHONY: lint
 lint: ## Roda os linters

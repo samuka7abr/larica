@@ -1,0 +1,89 @@
+package events_test
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"google.golang.org/protobuf/proto"
+
+	commonv1 "github.com/samuka7abr/larica/gen/larica/common/v1"
+	ordersv1 "github.com/samuka7abr/larica/gen/larica/events/orders/v1"
+	"github.com/samuka7abr/larica/internal/order"
+	"github.com/samuka7abr/larica/internal/order/events"
+)
+
+func TestEncode(t *testing.T) {
+	eventID, orderID := uuid.New(), uuid.New()
+	at := time.Date(2026, 12, 27, 20, 0, 0, 0, time.UTC)
+
+	tests := map[string]struct {
+		event order.Event
+		want  *ordersv1.OrderEvent
+	}{
+		"order.status_changed": {
+			order.StatusChanged{CustomerID: "c", Previous: order.StatusPreparing, Current: order.StatusRefunding, Reason: order.ReasonNoDriverAvailable},
+			&ordersv1.OrderEvent{Payload: &ordersv1.OrderEvent_OrderStatusChanged{OrderStatusChanged: &ordersv1.OrderStatusChanged{
+				CustomerId:         "c",
+				PreviousStatus:     ordersv1.OrderStatus_ORDER_STATUS_PREPARING,
+				CurrentStatus:      ordersv1.OrderStatus_ORDER_STATUS_REFUNDING,
+				CancellationReason: ordersv1.CancellationReason_CANCELLATION_REASON_NO_DRIVER_AVAILABLE,
+			}}},
+		},
+		"payment.requested": {
+			order.PaymentRequested{CustomerID: "c", AmountCents: 100},
+			&ordersv1.OrderEvent{Payload: &ordersv1.OrderEvent_PaymentRequested{PaymentRequested: &ordersv1.PaymentRequested{
+				CustomerId: "c", Amount: &commonv1.Money{AmountCents: 100, CurrencyCode: "BRL"},
+			}}},
+		},
+		"payment.refund_requested": {
+			order.RefundRequested{PaymentID: "p", AmountCents: 100, Reason: order.ReasonCustomerRequest},
+			&ordersv1.OrderEvent{Payload: &ordersv1.OrderEvent_PaymentRefundRequested{PaymentRefundRequested: &ordersv1.PaymentRefundRequested{
+				PaymentId: "p", Amount: &commonv1.Money{AmountCents: 100, CurrencyCode: "BRL"},
+				Reason: ordersv1.CancellationReason_CANCELLATION_REASON_CUSTOMER_REQUEST,
+			}}},
+		},
+	}
+	for eventType, tt := range tests {
+		t.Run(eventType, func(t *testing.T) {
+			message, err := events.Encode(eventID, orderID, at, tt.event)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if message.EventID != eventID || message.Topic != "orders" || message.Key != orderID.String() {
+				t.Fatalf("got %+v", message)
+			}
+			got := &ordersv1.OrderEvent{}
+			if err := proto.Unmarshal(message.Payload, got); err != nil {
+				t.Fatal(err)
+			}
+			meta := got.GetMetadata()
+			if meta.GetEventId() != eventID.String() || meta.GetOrderId() != orderID.String() ||
+				meta.GetType() != eventType || meta.GetVersion() != 1 || !meta.GetOccurredAt().AsTime().Equal(at) {
+				t.Fatalf("got metadata %v", meta)
+			}
+			got.Metadata = nil
+			if !proto.Equal(got, tt.want) {
+				t.Fatalf("got %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestEveryStatusIsInTheContract(t *testing.T) {
+	for _, status := range order.Statuses() {
+		message, err := events.Encode(uuid.New(), uuid.New(), time.Now(), order.StatusChanged{Current: status})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := &ordersv1.OrderEvent{}
+		if err := proto.Unmarshal(message.Payload, got); err != nil {
+			t.Fatal(err)
+		}
+		want := "ORDER_STATUS_" + strings.ToUpper(string(status))
+		if name := got.GetOrderStatusChanged().GetCurrentStatus().String(); name != want {
+			t.Errorf("%s became %s", status, name)
+		}
+	}
+}

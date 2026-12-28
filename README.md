@@ -17,5 +17,6 @@ Requires Go 1.27 and Docker.
 make up          # Postgres and Kafka, with random local secrets in .env
 make lint test   # linters and tests, against real containers
 make proto       # validates the contracts and regenerates gen/
+make sqlc        # regenerates the code of the SQL queries
 make help        # everything else
 ```
