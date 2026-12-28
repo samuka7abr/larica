@@ -14,6 +14,7 @@ import (
 	"github.com/samuka7abr/larica/internal/order"
 	"github.com/samuka7abr/larica/internal/order/events"
 	"github.com/samuka7abr/larica/internal/order/postgres/sqlcgen"
+	"github.com/samuka7abr/larica/internal/platform/consumer"
 	"github.com/samuka7abr/larica/internal/platform/outbox"
 	"github.com/samuka7abr/larica/internal/platform/postgres"
 )
@@ -24,6 +25,9 @@ var migrations embed.FS
 // Migrate creates every table used by the Order service.
 func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
 	if err := outbox.Migrate(ctx, pool); err != nil {
+		return err
+	}
+	if err := consumer.Migrate(ctx, pool); err != nil {
 		return err
 	}
 	return postgres.Migrate(ctx, pool, "order", migrations)

@@ -56,7 +56,7 @@ services:
     entrypoint: ["/bin/sh", "/init.sh"]
     environment:
       BOOTSTRAP_SERVER: kafka:19092
-      TOPICS: orders payments restaurants deliveries orders.payment.dlq
+      TOPICS: orders payments restaurants deliveries orders.payment.dlq payments.order.dlq restaurants.order.dlq deliveries.order.dlq
     volumes:
       - ./compose/kafka/init.sh:/init.sh:ro
     depends_on:
@@ -73,6 +73,8 @@ services:
       DATABASE_URL: postgres://order:${ORDER_DB_PASSWORD}@postgres:5432/order?sslmode=disable
       KAFKA_BROKERS: kafka:19092
       JWT_SECRET: ${JWT_SECRET:?run make env}
+      # How long the restaurant has to accept an order.
+      RESTAURANT_TIMEOUT: ${RESTAURANT_TIMEOUT:-5m}
     ports:
       - 127.0.0.1:8080:8080
     healthcheck:
