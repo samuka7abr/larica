@@ -4,13 +4,16 @@ package saga_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/twmb/franz-go/pkg/kgo"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/sdk/trace"
@@ -18,6 +21,8 @@ import (
 	"go.opentelemetry.io/otel/trace/noop"
 	"google.golang.org/protobuf/proto"
 
+	commonv1 "github.com/samuka7abr/larica/gen/larica/common/v1"
+	deliveriesv1 "github.com/samuka7abr/larica/gen/larica/events/deliveries/v1"
 	ordersv1 "github.com/samuka7abr/larica/gen/larica/events/orders/v1"
 	"github.com/samuka7abr/larica/internal/delivery"
 	"github.com/samuka7abr/larica/internal/order"
@@ -235,6 +240,47 @@ func TestTheWholeSagaIsOneTrace(t *testing.T) {
 		}
 		return nil
 	})
+}
+
+func TestDriverNearbyIsNotADeadLetter(t *testing.T) {
+	s := start(t, config{})
+	id := s.create(t.Context())
+	s.waitFinal(id)
+	before, _ := s.history(id)
+	deadLetters := func() float64 {
+		return testenv.Metric(t, "larica_dead_letters_total", map[string]string{"group": "order", "topic": "deliveries"})
+	}
+	alreadyDead := deadLetters()
+
+	eventID := uuid.NewString()
+	value, err := proto.Marshal(&deliveriesv1.DeliveryEvent{
+		Metadata: &commonv1.EventMetadata{EventId: eventID, OrderId: id.String(), Type: "delivery.driver_nearby", Version: 1},
+		Payload: &deliveriesv1.DeliveryEvent_DeliveryDriverNearby{
+			DeliveryDriverNearby: &deliveriesv1.DeliveryDriverNearby{DeliveryId: uuid.NewString()},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	record := &kgo.Record{Topic: delivery.Topic, Key: []byte(id.String()), Value: value}
+	if err := s.broker.Client(t).ProduceSync(t.Context(), record).FirstErr(); err != nil {
+		t.Fatal(err)
+	}
+
+	testenv.Eventually(t, patience, func() error {
+		if deadLetters() != alreadyDead {
+			t.Fatal("the event is a dead letter")
+		}
+		var processed bool
+		err := s.orderDB.QueryRow(t.Context(), "SELECT EXISTS (SELECT FROM processed_events WHERE event_id = $1)", eventID).Scan(&processed)
+		if err == nil && !processed {
+			err = errors.New("event not processed yet")
+		}
+		return err
+	})
+	if after, _ := s.history(id); !slices.Equal(after, before) {
+		t.Errorf("the order went from %v to %v", before, after)
+	}
 }
 
 func TestOnlyRefundsCountAsCompensation(t *testing.T) {
