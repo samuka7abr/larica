@@ -18,16 +18,42 @@ linters:
   settings:
     depguard:
       rules:
-        # A service never imports another service.
+        # A service never imports another one.
         order:
           files: ["**/internal/order/**"]
           deny:
             - pkg: github.com/samuka7abr/larica/internal/payment
               desc: services only talk through Kafka
+            - pkg: github.com/samuka7abr/larica/internal/restaurant
+              desc: services only talk through Kafka
+            - pkg: github.com/samuka7abr/larica/internal/delivery
+              desc: services only talk through Kafka
         payment:
           files: ["**/internal/payment/**"]
           deny:
             - pkg: github.com/samuka7abr/larica/internal/order
+              desc: services only talk through Kafka
+            - pkg: github.com/samuka7abr/larica/internal/restaurant
+              desc: services only talk through Kafka
+            - pkg: github.com/samuka7abr/larica/internal/delivery
+              desc: services only talk through Kafka
+        restaurant:
+          files: ["**/internal/restaurant/**"]
+          deny:
+            - pkg: github.com/samuka7abr/larica/internal/order
+              desc: services only talk through Kafka
+            - pkg: github.com/samuka7abr/larica/internal/payment
+              desc: services only talk through Kafka
+            - pkg: github.com/samuka7abr/larica/internal/delivery
+              desc: services only talk through Kafka
+        delivery:
+          files: ["**/internal/delivery/**"]
+          deny:
+            - pkg: github.com/samuka7abr/larica/internal/order
+              desc: services only talk through Kafka
+            - pkg: github.com/samuka7abr/larica/internal/payment
+              desc: services only talk through Kafka
+            - pkg: github.com/samuka7abr/larica/internal/restaurant
               desc: services only talk through Kafka
     forbidigo:
       forbid:

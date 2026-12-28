@@ -11,11 +11,9 @@ import (
 	"github.com/samuka7abr/larica/internal/payment/events"
 	paymentpg "github.com/samuka7abr/larica/internal/payment/postgres"
 	"github.com/samuka7abr/larica/internal/payment/simulator"
-	"github.com/samuka7abr/larica/internal/platform/consumer"
-	"github.com/samuka7abr/larica/internal/platform/kafka"
-	"github.com/samuka7abr/larica/internal/platform/outbox"
 	"github.com/samuka7abr/larica/internal/platform/postgres"
 	"github.com/samuka7abr/larica/internal/platform/service"
+	"github.com/samuka7abr/larica/internal/platform/worker"
 )
 
 func main() { service.Main("payment", run) }
@@ -55,19 +53,8 @@ func run(ctx context.Context) error {
 		return err
 	}
 
-	producer, err := kafka.NewClient(brokers)
-	if err != nil {
-		return err
-	}
-	defer producer.Close()
 	newID := func() uuid.UUID { return uuid.Must(uuid.NewV7()) }
-	commands, err := consumer.New(brokers, "payment", pool, events.Route(app.NewService(provider, newID, time.Now)))
-	if err != nil {
-		return err
-	}
-	defer commands.Close()
-
-	return service.RunAll(ctx, outbox.NewRelay(pool, producer).Run, commands.Run)
+	return worker.Run(ctx, brokers, "payment", pool, events.Route(app.NewService(provider, newID, time.Now)))
 }
 
 func simulatorConfig() (config simulator.Config, err error) {
