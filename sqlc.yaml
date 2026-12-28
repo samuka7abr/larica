@@ -15,3 +15,8 @@ sql:
     queries: internal/platform/outbox/queries.sql
     gen:
       go: { package: sqlcgen, out: internal/platform/outbox/sqlcgen, sql_package: pgx/v5 }
+  - engine: postgresql
+    schema: internal/order/postgres/migrations
+    queries: internal/order/postgres/queries.sql
+    gen:
+      go: { package: sqlcgen, out: internal/order/postgres/sqlcgen, sql_package: pgx/v5 }
