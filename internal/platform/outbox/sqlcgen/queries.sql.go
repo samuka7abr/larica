@@ -32,3 +32,54 @@ func (q *Queries) InsertMessage(ctx context.Context, arg InsertMessageParams) er
 	)
 	return err
 }
+
+const markPublished = `-- name: MarkPublished :exec
+UPDATE outbox SET published_at = now() WHERE id = ANY($1::bigint[])
+`
+
+func (q *Queries) MarkPublished(ctx context.Context, ids []int64) error {
+	_, err := q.db.Exec(ctx, markPublished, ids)
+	return err
+}
+
+const pendingMessages = `-- name: PendingMessages :many
+SELECT id, event_id, topic, key, payload
+FROM outbox
+WHERE published_at IS NULL
+ORDER BY id
+LIMIT $1
+`
+
+type PendingMessagesRow struct {
+	ID      int64
+	EventID uuid.UUID
+	Topic   string
+	Key     string
+	Payload []byte
+}
+
+func (q *Queries) PendingMessages(ctx context.Context, limit int32) ([]PendingMessagesRow, error) {
+	rows, err := q.db.Query(ctx, pendingMessages, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PendingMessagesRow
+	for rows.Next() {
+		var i PendingMessagesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.EventID,
+			&i.Topic,
+			&i.Key,
+			&i.Payload,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
