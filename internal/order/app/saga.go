@@ -32,7 +32,9 @@ func NewSaga(store *postgres.Store, timeouts order.Timeouts, now func() time.Tim
 
 // Apply gives a reply to an order, inside the transaction of the consumer.
 func (s *Saga) Apply(ctx context.Context, tx pgx.Tx, orderID uuid.UUID, reply order.Reply) error {
+	var previous order.Status
 	updated, err := s.store.UpdateTx(ctx, tx, orderID, func(o *order.Order) ([]order.Event, error) {
+		previous = o.Status
 		return o.Handle(reply, s.timeouts, timestamp(s.now))
 	})
 	switch {
@@ -43,6 +45,11 @@ func (s *Saga) Apply(ctx context.Context, tx pgx.Tx, orderID uuid.UUID, reply or
 		return fmt.Errorf("%w: %w", consumer.ErrInvalid, err)
 	case err != nil:
 		return err
+	}
+	// A late approval asks for a refund and leaves the order as it was. The
+	// commit comes later: if it fails, the next attempt counts again.
+	if updated.Status != previous {
+		observe(updated)
 	}
 	slog.InfoContext(ctx, "order advanced", "order_id", orderID, "status", updated.Status)
 	return nil
@@ -74,6 +81,7 @@ func (s *Saga) ExpireAll(ctx context.Context) (expired int, err error) {
 			return expired, err
 		}
 		expired++
+		observe(o)
 		slog.InfoContext(ctx, "order expired", "order_id", o.ID, "status", o.Status, "reason", o.CancelReason)
 	}
 }

@@ -178,6 +178,9 @@ func TestInvalidMessagesGoToTheDeadLetterTopic(t *testing.T) {
 		}
 		return nil
 	})
+	if n := testenv.Metric(t, "larica_dead_letters_total", map[string]string{"group": group, "topic": f.topic}); n != 2 {
+		t.Fatalf("%v dead letters counted, want 2", n)
+	}
 }
 
 func TestMessageWaitsForPostgres(t *testing.T) {
@@ -236,4 +239,30 @@ func TestRestartedConsumerContinues(t *testing.T) {
 	f.send(f.event("3"))
 	f.start()
 	f.waitEffects("1", "2", "3")
+}
+
+func TestStuckPartitionShowsInTheLag(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, testenv.Database(t))
+	waitLag := func(want float64) {
+		t.Helper()
+		testenv.Eventually(t, patience, func() error {
+			if got := testenv.Metric(t, "larica_consumer_lag", map[string]string{"group": group, "topic": f.topic}); got != want {
+				return fmt.Errorf("the lag is %v, want %v", got, want)
+			}
+			return nil
+		})
+	}
+	// Without its table, the consumer tries the first message forever.
+	if _, err := f.pool.Exec(t.Context(), "ALTER TABLE effects RENAME TO hidden"); err != nil {
+		t.Fatal(err)
+	}
+	f.start()
+	f.send(f.event("1"), f.event("2"), f.event("3"))
+	waitLag(3)
+	if _, err := f.pool.Exec(t.Context(), "ALTER TABLE hidden RENAME TO effects"); err != nil {
+		t.Fatal(err)
+	}
+	f.waitEffects("1", "2", "3")
+	waitLag(0)
 }

@@ -236,3 +236,33 @@ func TestTheWholeSagaIsOneTrace(t *testing.T) {
 		return nil
 	})
 }
+
+func TestOnlyRefundsCountAsCompensation(t *testing.T) {
+	entered := func(status order.Status) float64 {
+		return testenv.Metric(t, "larica_order_transitions_total", map[string]string{"status": string(status)})
+	}
+	finished := func() float64 { return testenv.Metric(t, "larica_saga_duration_seconds", nil) }
+	for _, tt := range []struct {
+		name    string
+		config  config
+		refunds float64
+	}{
+		{"payment declined", config{declineRate: 1}, 0},
+		{"restaurant rejected", config{rejectRate: 1}, 1},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			s := start(t, tt.config)
+			refunds, created, durations := entered(order.StatusRefunding), entered(order.StatusPendingPayment), finished()
+			s.waitFinal(s.create(t.Context()))
+			if got := entered(order.StatusRefunding) - refunds; got != tt.refunds {
+				t.Errorf("%v orders refunded, want %v", got, tt.refunds)
+			}
+			if got := entered(order.StatusPendingPayment) - created; got != 1 {
+				t.Errorf("%v orders created, want 1", got)
+			}
+			if got := finished() - durations; got != 1 {
+				t.Errorf("%v durations, want 1", got)
+			}
+		})
+	}
+}
