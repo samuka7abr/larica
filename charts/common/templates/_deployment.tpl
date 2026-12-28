@@ -6,9 +6,6 @@ metadata:
   {{- include "common.metadata" . | nindent 2 }}
 spec:
   replicas: {{ $values.replicas }}
-  # A service that cannot start exits, but its port answers before that. This
-  # keeps the old pods until the new one has proved that it stays up.
-  minReadySeconds: 10
   selector:
     matchLabels:
       {{- include "common.selector" . | nindent 6 }}
@@ -66,9 +63,10 @@ spec:
             httpGet:
               path: /healthz
               port: metrics
+          # Fails until the service has started and once it begins to stop.
           readinessProbe:
             httpGet:
-              path: /healthz
+              path: /readyz
               port: metrics
             periodSeconds: 5
           {{- if $values.api.enabled }}

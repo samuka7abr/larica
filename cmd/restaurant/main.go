@@ -14,11 +14,11 @@ import (
 
 func main() { service.Main("restaurant", run) }
 
-func run(ctx context.Context) error {
+func run(ctx context.Context, ready func()) error {
 	rejectRate, err := service.EnvOr("RESTAURANT_REJECT_RATE", 0, service.Rate)
 	if err != nil {
 		return err
 	}
 	newID := func() uuid.UUID { return uuid.Must(uuid.NewV7()) }
-	return worker.RunFromEnv(ctx, "restaurant", worker.Migrate, restaurant.Route(rejectRate, newID, time.Now))
+	return worker.RunFromEnv(ctx, ready, "restaurant", worker.Migrate, restaurant.Route(rejectRate, newID, time.Now))
 }

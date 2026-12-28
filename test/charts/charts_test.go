@@ -175,9 +175,9 @@ func TestPodIsRestricted(t *testing.T) {
 func TestProbesUseTheMetricsPort(t *testing.T) {
 	forEachService(t, func(t *testing.T, service string) {
 		_, c := deployed(t, render(t, service))
-		for name, p := range map[string]probe{"liveness": c.LivenessProbe, "readiness": c.ReadinessProbe} {
-			if p.HTTPGet.Path != "/healthz" || p.HTTPGet.Port != "metrics" {
-				t.Errorf("got %s %+v", name, p)
+		for path, p := range map[string]probe{"/healthz": c.LivenessProbe, "/readyz": c.ReadinessProbe} {
+			if p.HTTPGet.Path != path || p.HTTPGet.Port != "metrics" {
+				t.Errorf("got %+v, want %s", p, path)
 			}
 		}
 		if !slices.ContainsFunc(c.Env, func(v variable) bool { return v.Name == "METRICS_ADDR" && v.Value == ":9100" }) {
