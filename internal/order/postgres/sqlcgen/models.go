@@ -27,6 +27,7 @@ type Order struct {
 	RequestHash      []byte
 	CreatedAt        time.Time
 	UpdatedAt        time.Time
+	DeadlineAt       *time.Time
 }
 
 type OrderItem struct {

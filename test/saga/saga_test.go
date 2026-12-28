@@ -63,8 +63,9 @@ func start(t *testing.T, c config) *system {
 
 	s.orderDB = s.database(orderpg.Migrate)
 	store := orderpg.NewStore(s.orderDB, uuid.New)
-	s.orders = orderapp.NewService(store, catalog.Default(), uuid.New, time.Now)
-	saga := orderapp.NewSaga(store, order.Timeouts{Restaurant: patience}, time.Now)
+	timeouts := order.Timeouts{Payment: patience, Restaurant: patience}
+	s.orders = orderapp.NewService(store, catalog.Default(), timeouts, uuid.New, time.Now)
+	saga := orderapp.NewSaga(store, timeouts, time.Now)
 	s.run("order", s.orderDB, orderevents.Routes(saga.Apply)...)
 
 	s.paymentDB = s.database(paymentpg.Migrate)

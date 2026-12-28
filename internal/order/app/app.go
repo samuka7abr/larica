@@ -28,15 +28,16 @@ type Catalog interface {
 
 // Service runs the use cases requested by a customer.
 type Service struct {
-	store   *postgres.Store
-	catalog Catalog
-	newID   func() uuid.UUID
-	now     func() time.Time
+	store    *postgres.Store
+	catalog  Catalog
+	timeouts order.Timeouts
+	newID    func() uuid.UUID
+	now      func() time.Time
 }
 
 // NewService receives the clock and the generator of order IDs.
-func NewService(store *postgres.Store, menu Catalog, newID func() uuid.UUID, now func() time.Time) *Service {
-	return &Service{store: store, catalog: menu, newID: newID, now: now}
+func NewService(store *postgres.Store, menu Catalog, timeouts order.Timeouts, newID func() uuid.UUID, now func() time.Time) *Service {
+	return &Service{store: store, catalog: menu, timeouts: timeouts, newID: newID, now: now}
 }
 
 // CreateOrder is what a customer chooses. It has no prices on purpose.
@@ -78,7 +79,7 @@ func (s *Service) Create(ctx context.Context, customerID, key string, command Cr
 	if err != nil {
 		return nil, err
 	}
-	created, events, err := order.New(draft, timestamp(s.now))
+	created, events, err := order.New(draft, s.timeouts, timestamp(s.now))
 	if err != nil {
 		return nil, err
 	}

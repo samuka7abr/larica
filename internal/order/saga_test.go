@@ -10,7 +10,7 @@ import (
 	"github.com/samuka7abr/larica/internal/order"
 )
 
-var timeouts = order.Timeouts{Restaurant: 5 * time.Minute}
+var timeouts = order.Timeouts{Payment: 2 * time.Minute, Restaurant: 5 * time.Minute}
 
 // inStatus returns an order that got to the status by the shortest path.
 func inStatus(t *testing.T, status order.Status) *order.Order {
@@ -25,7 +25,7 @@ func inStatus(t *testing.T, status order.Status) *order.Order {
 		order.StatusRefunding:          {order.PaymentApproved{PaymentID: "payment-1"}, order.RestaurantRejected{}},
 		order.StatusCancelled:          {order.PaymentApproved{PaymentID: "payment-1"}, order.RestaurantRejected{}, order.PaymentRefunded{}},
 	}
-	o, _, err := order.New(draft(), now)
+	o, _, err := order.New(draft(), timeouts, now)
 	if err != nil {
 		t.Fatal(err)
 	}

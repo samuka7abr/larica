@@ -13,7 +13,7 @@ import (
 )
 
 const getOrder = `-- name: GetOrder :one
-SELECT id, customer_id, restaurant_id, status, cancel_reason, payment_id, total_cents, pickup_latitude, pickup_longitude, dropoff_address, dropoff_latitude, dropoff_longitude, idempotency_key, request_hash, created_at, updated_at FROM orders WHERE id = $1
+SELECT id, customer_id, restaurant_id, status, cancel_reason, payment_id, total_cents, pickup_latitude, pickup_longitude, dropoff_address, dropoff_latitude, dropoff_longitude, idempotency_key, request_hash, created_at, updated_at, deadline_at FROM orders WHERE id = $1
 `
 
 func (q *Queries) GetOrder(ctx context.Context, id uuid.UUID) (Order, error) {
@@ -36,12 +36,13 @@ func (q *Queries) GetOrder(ctx context.Context, id uuid.UUID) (Order, error) {
 		&i.RequestHash,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DeadlineAt,
 	)
 	return i, err
 }
 
 const getOrderByKey = `-- name: GetOrderByKey :one
-SELECT id, customer_id, restaurant_id, status, cancel_reason, payment_id, total_cents, pickup_latitude, pickup_longitude, dropoff_address, dropoff_latitude, dropoff_longitude, idempotency_key, request_hash, created_at, updated_at FROM orders WHERE customer_id = $1 AND idempotency_key = $2
+SELECT id, customer_id, restaurant_id, status, cancel_reason, payment_id, total_cents, pickup_latitude, pickup_longitude, dropoff_address, dropoff_latitude, dropoff_longitude, idempotency_key, request_hash, created_at, updated_at, deadline_at FROM orders WHERE customer_id = $1 AND idempotency_key = $2
 `
 
 type GetOrderByKeyParams struct {
@@ -69,12 +70,13 @@ func (q *Queries) GetOrderByKey(ctx context.Context, arg GetOrderByKeyParams) (O
 		&i.RequestHash,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DeadlineAt,
 	)
 	return i, err
 }
 
 const getOrderForUpdate = `-- name: GetOrderForUpdate :one
-SELECT id, customer_id, restaurant_id, status, cancel_reason, payment_id, total_cents, pickup_latitude, pickup_longitude, dropoff_address, dropoff_latitude, dropoff_longitude, idempotency_key, request_hash, created_at, updated_at FROM orders WHERE id = $1 FOR UPDATE
+SELECT id, customer_id, restaurant_id, status, cancel_reason, payment_id, total_cents, pickup_latitude, pickup_longitude, dropoff_address, dropoff_latitude, dropoff_longitude, idempotency_key, request_hash, created_at, updated_at, deadline_at FROM orders WHERE id = $1 FOR UPDATE
 `
 
 func (q *Queries) GetOrderForUpdate(ctx context.Context, id uuid.UUID) (Order, error) {
@@ -97,6 +99,7 @@ func (q *Queries) GetOrderForUpdate(ctx context.Context, id uuid.UUID) (Order, e
 		&i.RequestHash,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DeadlineAt,
 	)
 	return i, err
 }
@@ -114,8 +117,8 @@ const insertOrder = `-- name: InsertOrder :execrows
 INSERT INTO orders (
     id, customer_id, restaurant_id, status, cancel_reason, payment_id, total_cents,
     pickup_latitude, pickup_longitude, dropoff_address, dropoff_latitude, dropoff_longitude,
-    idempotency_key, request_hash, created_at, updated_at
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+    idempotency_key, request_hash, created_at, updated_at, deadline_at
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
 ON CONFLICT (customer_id, idempotency_key) DO NOTHING
 `
 
@@ -136,6 +139,7 @@ type InsertOrderParams struct {
 	RequestHash      []byte
 	CreatedAt        time.Time
 	UpdatedAt        time.Time
+	DeadlineAt       *time.Time
 }
 
 func (q *Queries) InsertOrder(ctx context.Context, arg InsertOrderParams) (int64, error) {
@@ -156,6 +160,7 @@ func (q *Queries) InsertOrder(ctx context.Context, arg InsertOrderParams) (int64
 		arg.RequestHash,
 		arg.CreatedAt,
 		arg.UpdatedAt,
+		arg.DeadlineAt,
 	)
 	if err != nil {
 		return 0, err
@@ -194,9 +199,24 @@ func (q *Queries) ListItems(ctx context.Context, orderID uuid.UUID) ([]OrderItem
 	return items, nil
 }
 
+const nextExpired = `-- name: NextExpired :one
+SELECT id FROM orders
+WHERE deadline_at <= $1::timestamptz
+ORDER BY deadline_at
+LIMIT 1
+FOR UPDATE SKIP LOCKED
+`
+
+func (q *Queries) NextExpired(ctx context.Context, now time.Time) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, nextExpired, now)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
 const updateOrder = `-- name: UpdateOrder :exec
 UPDATE orders
-SET status = $2, cancel_reason = $3, payment_id = $4, updated_at = $5
+SET status = $2, cancel_reason = $3, payment_id = $4, updated_at = $5, deadline_at = $6
 WHERE id = $1
 `
 
@@ -206,6 +226,7 @@ type UpdateOrderParams struct {
 	CancelReason string
 	PaymentID    string
 	UpdatedAt    time.Time
+	DeadlineAt   *time.Time
 }
 
 func (q *Queries) UpdateOrder(ctx context.Context, arg UpdateOrderParams) error {
@@ -215,6 +236,7 @@ func (q *Queries) UpdateOrder(ctx context.Context, arg UpdateOrderParams) error 
 		arg.CancelReason,
 		arg.PaymentID,
 		arg.UpdatedAt,
+		arg.DeadlineAt,
 	)
 	return err
 }
