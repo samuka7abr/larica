@@ -17,6 +17,7 @@ var ErrNotExpired = errors.New("order has not expired")
 type Timeouts struct {
 	Payment    time.Duration
 	Restaurant time.Duration
+	Delivery   time.Duration
 }
 
 // Reply is what another service answers to a command of the saga.
@@ -83,11 +84,13 @@ func (o *Order) Handle(reply Reply, timeouts Timeouts, now time.Time) ([]Event, 
 		if !now.Before(o.Deadline) {
 			return nil, fmt.Errorf("%w: accepted after the deadline", ErrUnexpectedReply)
 		}
-		return o.advance(StatusPreparing, now, DeliveryRequested{
+		events, err := o.advance(StatusPreparing, now, DeliveryRequested{
 			RestaurantID: o.RestaurantID,
 			Pickup:       o.Pickup,
 			Dropoff:      o.Dropoff,
 		})
+		o.Deadline = now.Add(timeouts.Delivery)
+		return events, err
 	case RestaurantRejected:
 		return o.stop(StatusRefunding, ReasonRestaurantRejected, now)
 	case DriverAssigned:
@@ -133,13 +136,20 @@ func (o *Order) advance(to Status, now time.Time, commands ...Event) ([]Event, e
 	return append(events, commands...), nil
 }
 
-// Expire gives up on a step that got no reply before its deadline.
+// Expire gives up on a step that got no reply before its deadline. A reply that
+// arrives late, but before this, may still count.
 func (o *Order) Expire(now time.Time) ([]Event, error) {
 	if o.Deadline.IsZero() || now.Before(o.Deadline) {
 		return nil, ErrNotExpired
 	}
-	if o.Status == StatusPendingPayment {
+	switch o.Status {
+	case StatusPendingPayment:
 		return o.stop(StatusCancelled, ReasonPaymentTimeout, now)
+	case StatusAwaitingRestaurant:
+		return o.stop(StatusRefunding, ReasonRestaurantTimeout, now)
+	case StatusPreparing:
+		return o.stop(StatusRefunding, ReasonNoDriverAvailable, now)
+	default:
+		return nil, fmt.Errorf("no way to expire an order in status %q", o.Status)
 	}
-	return o.stop(StatusRefunding, ReasonRestaurantTimeout, now)
 }

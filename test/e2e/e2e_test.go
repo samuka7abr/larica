@@ -283,3 +283,12 @@ func TestPaymentDownForAMinute(t *testing.T) {
 		t.Fatalf("order is %s", status)
 	}
 }
+
+func TestRedisRefusesClientsWithoutThePassword(t *testing.T) {
+	compose(t, nil, "exec", "-T", "redis", "redis-cli", "-e", "ping")
+	command := exec.CommandContext(t.Context(), "docker", "compose", "exec", "-T", "-e", "REDISCLI_AUTH=", "redis", "redis-cli", "-e", "ping")
+	command.Dir = "../.."
+	if output, err := command.CombinedOutput(); err == nil || !strings.Contains(string(output), "NOAUTH") {
+		t.Fatalf("got %s, %v, want NOAUTH", output, err)
+	}
+}

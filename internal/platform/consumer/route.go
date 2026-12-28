@@ -14,7 +14,7 @@ import (
 )
 
 // ErrInvalid marks a message that will never succeed, however many times it is
-// tried. It goes to the dead letter topic.
+// tried. A Consumer sends it to the dead letter topic, and a Reader skips it.
 var ErrInvalid = errors.New("invalid message")
 
 // errUnknownEvent marks an event added to the contract after this version of
@@ -51,17 +51,22 @@ type apply func(ctx context.Context, tx pgx.Tx) error
 // NewRoute binds a topic to the handler of its envelope.
 func NewRoute[E Envelope](topic string, handle Handler[E]) Route {
 	return Route{topic: topic, decode: func(value []byte) (Metadata, apply, error) {
-		var zero E
-		event := zero.ProtoReflect().New().Interface().(E)
-		if err := proto.Unmarshal(value, event); err != nil {
-			return Metadata{}, nil, fmt.Errorf("%w: %w", ErrInvalid, err)
-		}
-		meta, err := validate(event)
+		meta, event, err := decode[E](value)
 		if err != nil {
 			return meta, nil, err
 		}
 		return meta, func(ctx context.Context, tx pgx.Tx) error { return handle(ctx, tx, meta, event) }, nil
 	}}
+}
+
+// decode returns the metadata together with the error, if it got that far.
+func decode[E Envelope](value []byte) (meta Metadata, event E, err error) {
+	event = event.ProtoReflect().New().Interface().(E)
+	if err := proto.Unmarshal(value, event); err != nil {
+		return meta, event, fmt.Errorf("%w: %w", ErrInvalid, err)
+	}
+	meta, err = validate(event)
+	return meta, event, err
 }
 
 func validate(event Envelope) (Metadata, error) {

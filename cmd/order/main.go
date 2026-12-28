@@ -42,7 +42,7 @@ func run(ctx context.Context, ready func()) error {
 	if err != nil {
 		return err
 	}
-	tokens, err := auth.NewTokens(secret, time.Now)
+	tokens, err := auth.NewTokens(secret, auth.Customer, time.Now)
 	if err != nil {
 		return err
 	}
@@ -62,6 +62,7 @@ func run(ctx context.Context, ready func()) error {
 	saga := app.NewSaga(store, timeouts, time.Now)
 	return service.RunAll(ctx,
 		saga.RunExpiration,
+		saga.RunAgeMetric,
 		func(ctx context.Context) error {
 			return worker.Run(ctx, brokers, "order", pool, events.Routes(saga.Apply)...)
 		},
@@ -75,6 +76,9 @@ func timeoutsConfig() (timeouts order.Timeouts, err error) {
 	if timeouts.Payment, err = service.EnvOr("PAYMENT_TIMEOUT", 2*time.Minute, time.ParseDuration); err != nil {
 		return timeouts, err
 	}
-	timeouts.Restaurant, err = service.EnvOr("RESTAURANT_TIMEOUT", 5*time.Minute, time.ParseDuration)
+	if timeouts.Restaurant, err = service.EnvOr("RESTAURANT_TIMEOUT", 5*time.Minute, time.ParseDuration); err != nil {
+		return timeouts, err
+	}
+	timeouts.Delivery, err = service.EnvOr("DELIVERY_TIMEOUT", 10*time.Minute, time.ParseDuration)
 	return timeouts, err
 }

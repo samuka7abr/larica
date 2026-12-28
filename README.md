@@ -37,6 +37,8 @@ curl localhost:8080/orders/<id> -H "Authorization: Bearer $TOKEN"
 
 The dashboard at <http://localhost:3000/d/larica> shows consumer lag, saga duration, compensation rate and dead letters.
 
+To see the trace of an order, open <http://localhost:3000/d/larica-traces>, type its ID, click the trace ID and choose *Show the trace below*. Traces reach Grafana Tempo about 10 seconds after the fact.
+
 `POST /orders/<id>/cancel` cancels it until the restaurant accepts. `make down` stops everything and `make clean` also deletes the data.
 
 ## How it works
@@ -86,8 +88,8 @@ docker compose stop payment         # orders wait, then go on or expire
 ```sh
 make lint test   # linters and tests, against real containers
 make e2e         # end-to-end scenarios, about 2 minutes
-make proto       # validates the contracts and regenerates gen/
 make kind-e2e    # the same system on Kubernetes, in a disposable kind cluster
+make proto       # validates the contracts and regenerates gen/
 make charts      # lints, renders and checks the Helm charts
 make sqlc        # regenerates the code of the SQL queries
 make help        # everything else

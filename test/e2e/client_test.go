@@ -28,7 +28,7 @@ const (
 
 func request(t *testing.T, method, path, body string) (id, status string) {
 	t.Helper()
-	tokens, err := auth.NewTokens(os.Getenv("JWT_SECRET"), time.Now)
+	tokens, err := auth.NewTokens(os.Getenv("JWT_SECRET"), auth.Customer, time.Now)
 	if err != nil {
 		t.Fatal(err)
 	}
