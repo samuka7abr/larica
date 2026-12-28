@@ -123,6 +123,65 @@ func (d *Delivery) Assign(driverID string, timeouts Timeouts, now time.Time) (Ev
 	return Assigned{DriverID: driverID}, nil
 }
 
+// ConfirmPickup means that the driver has the order. It can be repeated, even
+// after the end.
+func (d *Delivery) ConfirmPickup(driverID string, now time.Time) (Event, error) {
+	if err := d.belongsTo(driverID); err != nil {
+		return nil, err
+	}
+	switch d.Status {
+	case StatusAssigned:
+		d.moveTo(StatusPickedUp, now)
+		return PickedUp{}, nil
+	case StatusPickedUp, StatusCompleted:
+		return nil, nil
+	default:
+		return nil, ErrWrongStatus
+	}
+}
+
+// ConfirmDelivery means that the customer has the order. It can be repeated.
+func (d *Delivery) ConfirmDelivery(driverID string, now time.Time) (Event, error) {
+	if err := d.belongsTo(driverID); err != nil {
+		return nil, err
+	}
+	switch d.Status {
+	case StatusPickedUp:
+		d.moveTo(StatusCompleted, now)
+		return Completed{}, nil
+	case StatusCompleted:
+		return nil, nil
+	default:
+		return nil, ErrWrongStatus
+	}
+}
+
+// belongsTo hides from a driver the deliveries of others. Whoever lost this one
+// already knows that it exists.
+func (d *Delivery) belongsTo(driverID string) error {
+	switch {
+	case driverID != "" && driverID == d.DriverID:
+		return nil
+	case slices.Contains(d.FormerDrivers, driverID):
+		return ErrWrongStatus
+	default:
+		return ErrNotFound
+	}
+}
+
+// Arrive means that the driver, with the order, got close to the customer. Only
+// the first time counts.
+func (d *Delivery) Arrive(now time.Time) (Event, error) {
+	if d.Status != StatusPickedUp {
+		return nil, ErrWrongStatus
+	}
+	if !d.NearbyAt.IsZero() {
+		return nil, nil
+	}
+	d.NearbyAt, d.UpdatedAt = now, now
+	return DriverNearby{}, nil
+}
+
 // GiveUp ends a search that took too long.
 func (d *Delivery) GiveUp(now time.Time) (Event, error) {
 	if err := d.expired(StatusSearching, now); err != nil {
