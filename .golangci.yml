@@ -28,6 +28,8 @@ linters:
               desc: services only talk through Kafka
             - pkg: github.com/samuka7abr/larica/internal/delivery
               desc: services only talk through Kafka
+            - pkg: github.com/samuka7abr/larica/internal/simulator
+              desc: the simulator is only a client of the services
         payment:
           files: ["**/internal/payment/**"]
           deny:
@@ -37,6 +39,8 @@ linters:
               desc: services only talk through Kafka
             - pkg: github.com/samuka7abr/larica/internal/delivery
               desc: services only talk through Kafka
+            - pkg: github.com/samuka7abr/larica/internal/simulator
+              desc: the simulator is only a client of the services
         restaurant:
           files: ["**/internal/restaurant/**"]
           deny:
@@ -46,6 +50,8 @@ linters:
               desc: services only talk through Kafka
             - pkg: github.com/samuka7abr/larica/internal/delivery
               desc: services only talk through Kafka
+            - pkg: github.com/samuka7abr/larica/internal/simulator
+              desc: the simulator is only a client of the services
         delivery:
           files: ["**/internal/delivery/**"]
           deny:
@@ -55,6 +61,19 @@ linters:
               desc: services only talk through Kafka
             - pkg: github.com/samuka7abr/larica/internal/restaurant
               desc: services only talk through Kafka
+            - pkg: github.com/samuka7abr/larica/internal/simulator
+              desc: the simulator is only a client of the services
+        simulator:
+          files: ["**/internal/simulator/**"]
+          deny:
+            - pkg: github.com/samuka7abr/larica/internal/order
+              desc: the simulator only talks to Delivery over gRPC
+            - pkg: github.com/samuka7abr/larica/internal/payment
+              desc: the simulator only talks to Delivery over gRPC
+            - pkg: github.com/samuka7abr/larica/internal/restaurant
+              desc: the simulator only talks to Delivery over gRPC
+            - pkg: github.com/samuka7abr/larica/internal/delivery
+              desc: the simulator only talks to Delivery over gRPC
     forbidigo:
       forbid:
         - pattern: ^time\.Sleep$
