@@ -10,6 +10,8 @@ BREAKING_AGAINST ?= .git\#branch=origin/main
 
 # Owner of the token printed by "make token".
 CUSTOMER ?= alice
+# Set it to print the token of a driver instead.
+DRIVER ?=
 
 .PHONY: help
 help: ## Lista os comandos
@@ -66,8 +68,8 @@ up: env ## Sobe o ambiente local
 	docker compose up --build --detach --wait
 
 .PHONY: token
-token: env ## Imprime um JWT de teste; use CUSTOMER=nome para outro cliente
-	@set -a; . ./.env; set +a; go run ./cmd/token -customer '$(CUSTOMER)'
+token: env ## Imprime um JWT de teste; use CUSTOMER=nome ou DRIVER=nome
+	@set -a; . ./.env; set +a; go run ./cmd/token $(if $(DRIVER),-driver '$(DRIVER)',-customer '$(CUSTOMER)')
 
 .PHONY: down
 down: env ## Derruba o ambiente local e mantém os dados

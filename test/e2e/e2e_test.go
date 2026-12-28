@@ -68,7 +68,7 @@ func configure(t *testing.T, service string, environment ...string) {
 
 func request(t *testing.T, method, path, body string) (id, status string) {
 	t.Helper()
-	tokens, err := auth.NewTokens(os.Getenv("JWT_SECRET"), time.Now)
+	tokens, err := auth.NewTokens(os.Getenv("JWT_SECRET"), auth.Customer, time.Now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -351,5 +351,14 @@ func TestPaymentDownForAMinute(t *testing.T) {
 	})
 	if _, status := request(t, http.MethodGet, "/orders/"+regretted, ""); status != "cancelled" {
 		t.Fatalf("order is %s", status)
+	}
+}
+
+func TestRedisRefusesClientsWithoutThePassword(t *testing.T) {
+	compose(t, nil, "exec", "-T", "redis", "redis-cli", "-e", "ping")
+	command := exec.CommandContext(t.Context(), "docker", "compose", "exec", "-T", "-e", "REDISCLI_AUTH=", "redis", "redis-cli", "-e", "ping")
+	command.Dir = "../.."
+	if output, err := command.CombinedOutput(); err == nil || !strings.Contains(string(output), "NOAUTH") {
+		t.Fatalf("got %s, %v, want NOAUTH", output, err)
 	}
 }

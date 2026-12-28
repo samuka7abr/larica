@@ -30,6 +30,7 @@ const body = `{
 type server struct {
 	t       *testing.T
 	handler http.Handler
+	secret  string
 	tokens  *auth.Tokens
 	pool    *pgxpool.Pool
 	menu    catalog.Memory
@@ -52,13 +53,14 @@ func newServer(t *testing.T) *server {
 	if err := postgres.Migrate(t.Context(), pool); err != nil {
 		t.Fatal(err)
 	}
-	tokens, err := auth.NewTokens(rand.Text()+rand.Text(), time.Now)
+	secret := rand.Text() + rand.Text()
+	tokens, err := auth.NewTokens(secret, auth.Customer, time.Now)
 	if err != nil {
 		t.Fatal(err)
 	}
 	menu := catalog.Default()
 	service := app.NewService(postgres.NewStore(pool, uuid.New), menu, order.Timeouts{Payment: time.Minute}, uuid.New, time.Now)
-	return &server{t: t, handler: httpapi.New(service, tokens), tokens: tokens, pool: pool, menu: menu}
+	return &server{t: t, handler: httpapi.New(service, tokens), secret: secret, tokens: tokens, pool: pool, menu: menu}
 }
 
 func (s *server) do(customer, method, path, key, body string) response {
@@ -178,6 +180,19 @@ func TestOrderOfAnotherCustomer(t *testing.T) {
 	}
 	if got := s.do("alice", http.MethodGet, path, "", ""); got.order.Status != "pending_payment" {
 		t.Errorf("got %+v", got)
+	}
+}
+
+func TestDriverIsNotACustomer(t *testing.T) {
+	s := newServer(t)
+	id := s.do("alice", "POST", "/orders", "k", body).order.ID
+	drivers, err := auth.NewTokens(s.secret, auth.Driver, time.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.tokens = drivers
+	if got := s.do("alice", "GET", "/orders/"+id, "", ""); got.status != 401 {
+		t.Errorf("got %d, want 401", got.status)
 	}
 }
 
