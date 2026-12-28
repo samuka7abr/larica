@@ -2,10 +2,10 @@
 
 Event-driven food delivery platform in Go. Kafka, saga orchestration, real-time tracking, GitOps on EKS.
 
-> Work in progress. Current milestone: M1 (Order, Payment and Kafka on Docker Compose).
+> Work in progress. M1 (Order, Payment and Kafka on Docker Compose) is done. Current milestone: M2 (cloud).
 
 - [Product requirements](docs/PRD.md) (Portuguese)
-- [M1 plan](docs/M1.md) (Portuguese)
+- [M1 plan](docs/M1.md) and [M2 plan](docs/M2.md) (Portuguese)
 
 Study project. All payments are simulated.
 
@@ -54,6 +54,17 @@ flowchart LR
 - **Idempotent consumers:** each event is recorded in the transaction of its effect, so a repeated delivery changes nothing.
 - **Compensation:** a rejection, a timeout or a cancellation after the payment leads to a refund.
 - **Isolation:** each service has its own database and user, without access to the others.
+
+## Status
+
+| Service | State |
+| --- | --- |
+| Order | Done for M1: HTTP API, saga, deadlines and compensation. The menu is fixed in memory until M5 |
+| Payment | Done: at most one charge and one refund per order, against a simulated provider |
+| Restaurant | Stub: accepts every order, or rejects a configurable share. Real in M5 |
+| Delivery | Stub: assigns, picks up and delivers at once. Real in M3 |
+| Real-time gateway | Not started (M3) |
+| Notification | Not started (M5) |
 
 ## Breaking it
 
