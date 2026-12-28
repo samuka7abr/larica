@@ -134,6 +134,7 @@ jobs:
     permissions:
       packages: write
     strategy:
+      fail-fast: false
       matrix:
         service: [order, payment, restaurant, delivery]
     steps:
@@ -147,6 +148,12 @@ jobs:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           echo "$TOKEN" | skopeo login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-          skopeo copy --all --preserve-digests --digestfile "$RUNNER_TEMP/digest" \
-            "oci-archive:$RUNNER_TEMP/image.tar" "docker://$IMAGE:$GITHUB_SHA"
+          # The registry sometimes denies a push that works moments later, and
+          # skopeo does not retry that by itself.
+          for attempt in 1 2 3; do
+            skopeo copy --all --preserve-digests --digestfile "$RUNNER_TEMP/digest" \
+              "oci-archive:$RUNNER_TEMP/image.tar" "docker://$IMAGE:$GITHUB_SHA" && break
+            [ "$attempt" -lt 3 ] || exit 1
+            sleep $((attempt * 10))
+          done
           echo "Published $IMAGE:$GITHUB_SHA@$(cat "$RUNNER_TEMP/digest")" | tee -a "$GITHUB_STEP_SUMMARY"
