@@ -47,6 +47,7 @@ jobs:
           go-version-file: go.mod
       - run: make proto
       - run: make proto-breaking
+      - run: make sqlc
       - name: Generated code is up to date
         run: |
           git add --all --intent-to-add
