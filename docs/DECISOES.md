@@ -36,3 +36,4 @@ Registro curto do que foi decidido sem estar no PRD, para o autor auditar. Não 
 | 28/12/2026 | O prazo da busca conta do `occurred_at` do pedido de entrega | Contar de quando a mensagem foi lida | Atraso no Kafka não estica a espera do cliente |
 | 28/12/2026 | Streams gRPC terminam assim que o serviço começa a parar | Esperar por eles | Gastariam os 10 s de parada em todo deploy. O entregador reconecta em outra instância |
 | 28/12/2026 | Sem health service do gRPC | Incluir o padrão | `/healthz` e `/readyz` já respondem na porta de métricas, e seria um método sem token |
+| 28/12/2026 | O trace é aberto por um painel próprio no Grafana (`/d/larica-traces`) | Explore, ou dar papel de Editor ao acesso anônimo | O visitante anônimo não tem Explore, e o acesso continua só de leitura |
