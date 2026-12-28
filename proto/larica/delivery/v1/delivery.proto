@@ -1,0 +1,57 @@
+syntax = "proto3";
+
+package larica.delivery.v1;
+
+import "google/protobuf/timestamp.proto";
+import "larica/common/v1/common.proto";
+
+// DriverService is what a driver uses while working. The driver is always the
+// subject of the token, never a field.
+service DriverService {
+  // Track receives the positions of the driver and answers with the current
+  // assignment.
+  rpc Track(stream TrackRequest) returns (stream TrackResponse);
+  // ConfirmPickup and ConfirmDelivery can be repeated.
+  rpc ConfirmPickup(ConfirmPickupRequest) returns (ConfirmPickupResponse);
+  rpc ConfirmDelivery(ConfirmDeliveryRequest) returns (ConfirmDeliveryResponse);
+}
+
+message TrackRequest {
+  larica.common.v1.GeoPoint location = 1;
+  // When the driver was there, by the clock of the driver.
+  google.protobuf.Timestamp recorded_at = 2;
+}
+
+// TrackResponse is sent on connection and after each change.
+message TrackResponse {
+  // Not set while there is nothing to deliver.
+  Assignment assignment = 1;
+}
+
+message Assignment {
+  string delivery_id = 1;
+  string order_id = 2;
+  larica.common.v1.GeoPoint pickup = 3;
+  larica.common.v1.GeoPoint dropoff = 4;
+  string dropoff_address = 5;
+  bool picked_up = 6;
+}
+
+message ConfirmPickupRequest {
+  string delivery_id = 1;
+}
+
+message ConfirmPickupResponse {}
+
+message ConfirmDeliveryRequest {
+  string delivery_id = 1;
+}
+
+message ConfirmDeliveryResponse {}
+
+// OrderLocation goes through Redis, from Delivery to the real-time gateway.
+// It is never a Kafka event.
+message OrderLocation {
+  larica.common.v1.GeoPoint location = 1;
+  google.protobuf.Timestamp recorded_at = 2;
+}

@@ -69,7 +69,7 @@ func (DeliveryFailureReason) EnumDescriptor() ([]byte, []int) {
 }
 
 // DeliveryEvent is the only message in the "deliveries" topic.
-// Producer: Delivery (a stub until M3, when DriverNearby is added).
+// Producer: Delivery (a stub until the real service of M3).
 type DeliveryEvent struct {
 	state    protoimpl.MessageState `protogen:"open.v1"`
 	Metadata *v1.EventMetadata      `protobuf:"bytes,1,opt,name=metadata,proto3" json:"metadata,omitempty"`
@@ -79,6 +79,7 @@ type DeliveryEvent struct {
 	//	*DeliveryEvent_DeliveryFailed
 	//	*DeliveryEvent_DeliveryPickedUp
 	//	*DeliveryEvent_DeliveryCompleted
+	//	*DeliveryEvent_DeliveryDriverNearby
 	Payload       isDeliveryEvent_Payload `protobuf_oneof:"payload"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -164,6 +165,15 @@ func (x *DeliveryEvent) GetDeliveryCompleted() *DeliveryCompleted {
 	return nil
 }
 
+func (x *DeliveryEvent) GetDeliveryDriverNearby() *DeliveryDriverNearby {
+	if x != nil {
+		if x, ok := x.Payload.(*DeliveryEvent_DeliveryDriverNearby); ok {
+			return x.DeliveryDriverNearby
+		}
+	}
+	return nil
+}
+
 type isDeliveryEvent_Payload interface {
 	isDeliveryEvent_Payload()
 }
@@ -184,6 +194,10 @@ type DeliveryEvent_DeliveryCompleted struct {
 	DeliveryCompleted *DeliveryCompleted `protobuf:"bytes,13,opt,name=delivery_completed,json=deliveryCompleted,proto3,oneof"`
 }
 
+type DeliveryEvent_DeliveryDriverNearby struct {
+	DeliveryDriverNearby *DeliveryDriverNearby `protobuf:"bytes,14,opt,name=delivery_driver_nearby,json=deliveryDriverNearby,proto3,oneof"`
+}
+
 func (*DeliveryEvent_DeliveryAssigned) isDeliveryEvent_Payload() {}
 
 func (*DeliveryEvent_DeliveryFailed) isDeliveryEvent_Payload() {}
@@ -191,6 +205,8 @@ func (*DeliveryEvent_DeliveryFailed) isDeliveryEvent_Payload() {}
 func (*DeliveryEvent_DeliveryPickedUp) isDeliveryEvent_Payload() {}
 
 func (*DeliveryEvent_DeliveryCompleted) isDeliveryEvent_Payload() {}
+
+func (*DeliveryEvent_DeliveryDriverNearby) isDeliveryEvent_Payload() {}
 
 type DeliveryAssigned struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -376,18 +392,64 @@ func (x *DeliveryCompleted) GetDeliveryId() string {
 	return ""
 }
 
+// DeliveryDriverNearby is sent at most once per delivery, after the pickup.
+type DeliveryDriverNearby struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	DeliveryId    string                 `protobuf:"bytes,1,opt,name=delivery_id,json=deliveryId,proto3" json:"delivery_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DeliveryDriverNearby) Reset() {
+	*x = DeliveryDriverNearby{}
+	mi := &file_larica_events_deliveries_v1_deliveries_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeliveryDriverNearby) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeliveryDriverNearby) ProtoMessage() {}
+
+func (x *DeliveryDriverNearby) ProtoReflect() protoreflect.Message {
+	mi := &file_larica_events_deliveries_v1_deliveries_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeliveryDriverNearby.ProtoReflect.Descriptor instead.
+func (*DeliveryDriverNearby) Descriptor() ([]byte, []int) {
+	return file_larica_events_deliveries_v1_deliveries_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *DeliveryDriverNearby) GetDeliveryId() string {
+	if x != nil {
+		return x.DeliveryId
+	}
+	return ""
+}
+
 var File_larica_events_deliveries_v1_deliveries_proto protoreflect.FileDescriptor
 
 const file_larica_events_deliveries_v1_deliveries_proto_rawDesc = "" +
 	"\n" +
-	",larica/events/deliveries/v1/deliveries.proto\x12\x1blarica.events.deliveries.v1\x1a\x1dlarica/common/v1/common.proto\"\xcd\x03\n" +
+	",larica/events/deliveries/v1/deliveries.proto\x12\x1blarica.events.deliveries.v1\x1a\x1dlarica/common/v1/common.proto\"\xb8\x04\n" +
 	"\rDeliveryEvent\x12;\n" +
 	"\bmetadata\x18\x01 \x01(\v2\x1f.larica.common.v1.EventMetadataR\bmetadata\x12\\\n" +
 	"\x11delivery_assigned\x18\n" +
 	" \x01(\v2-.larica.events.deliveries.v1.DeliveryAssignedH\x00R\x10deliveryAssigned\x12V\n" +
 	"\x0fdelivery_failed\x18\v \x01(\v2+.larica.events.deliveries.v1.DeliveryFailedH\x00R\x0edeliveryFailed\x12]\n" +
 	"\x12delivery_picked_up\x18\f \x01(\v2-.larica.events.deliveries.v1.DeliveryPickedUpH\x00R\x10deliveryPickedUp\x12_\n" +
-	"\x12delivery_completed\x18\r \x01(\v2..larica.events.deliveries.v1.DeliveryCompletedH\x00R\x11deliveryCompletedB\t\n" +
+	"\x12delivery_completed\x18\r \x01(\v2..larica.events.deliveries.v1.DeliveryCompletedH\x00R\x11deliveryCompleted\x12i\n" +
+	"\x16delivery_driver_nearby\x18\x0e \x01(\v21.larica.events.deliveries.v1.DeliveryDriverNearbyH\x00R\x14deliveryDriverNearbyB\t\n" +
 	"\apayload\"P\n" +
 	"\x10DeliveryAssigned\x12\x1f\n" +
 	"\vdelivery_id\x18\x01 \x01(\tR\n" +
@@ -399,6 +461,9 @@ const file_larica_events_deliveries_v1_deliveries_proto_rawDesc = "" +
 	"\vdelivery_id\x18\x01 \x01(\tR\n" +
 	"deliveryId\"4\n" +
 	"\x11DeliveryCompleted\x12\x1f\n" +
+	"\vdelivery_id\x18\x01 \x01(\tR\n" +
+	"deliveryId\"7\n" +
+	"\x14DeliveryDriverNearby\x12\x1f\n" +
 	"\vdelivery_id\x18\x01 \x01(\tR\n" +
 	"deliveryId*q\n" +
 	"\x15DeliveryFailureReason\x12'\n" +
@@ -419,28 +484,30 @@ func file_larica_events_deliveries_v1_deliveries_proto_rawDescGZIP() []byte {
 }
 
 var file_larica_events_deliveries_v1_deliveries_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_larica_events_deliveries_v1_deliveries_proto_msgTypes = make([]protoimpl.MessageInfo, 5)
+var file_larica_events_deliveries_v1_deliveries_proto_msgTypes = make([]protoimpl.MessageInfo, 6)
 var file_larica_events_deliveries_v1_deliveries_proto_goTypes = []any{
-	(DeliveryFailureReason)(0), // 0: larica.events.deliveries.v1.DeliveryFailureReason
-	(*DeliveryEvent)(nil),      // 1: larica.events.deliveries.v1.DeliveryEvent
-	(*DeliveryAssigned)(nil),   // 2: larica.events.deliveries.v1.DeliveryAssigned
-	(*DeliveryFailed)(nil),     // 3: larica.events.deliveries.v1.DeliveryFailed
-	(*DeliveryPickedUp)(nil),   // 4: larica.events.deliveries.v1.DeliveryPickedUp
-	(*DeliveryCompleted)(nil),  // 5: larica.events.deliveries.v1.DeliveryCompleted
-	(*v1.EventMetadata)(nil),   // 6: larica.common.v1.EventMetadata
+	(DeliveryFailureReason)(0),   // 0: larica.events.deliveries.v1.DeliveryFailureReason
+	(*DeliveryEvent)(nil),        // 1: larica.events.deliveries.v1.DeliveryEvent
+	(*DeliveryAssigned)(nil),     // 2: larica.events.deliveries.v1.DeliveryAssigned
+	(*DeliveryFailed)(nil),       // 3: larica.events.deliveries.v1.DeliveryFailed
+	(*DeliveryPickedUp)(nil),     // 4: larica.events.deliveries.v1.DeliveryPickedUp
+	(*DeliveryCompleted)(nil),    // 5: larica.events.deliveries.v1.DeliveryCompleted
+	(*DeliveryDriverNearby)(nil), // 6: larica.events.deliveries.v1.DeliveryDriverNearby
+	(*v1.EventMetadata)(nil),     // 7: larica.common.v1.EventMetadata
 }
 var file_larica_events_deliveries_v1_deliveries_proto_depIdxs = []int32{
-	6, // 0: larica.events.deliveries.v1.DeliveryEvent.metadata:type_name -> larica.common.v1.EventMetadata
+	7, // 0: larica.events.deliveries.v1.DeliveryEvent.metadata:type_name -> larica.common.v1.EventMetadata
 	2, // 1: larica.events.deliveries.v1.DeliveryEvent.delivery_assigned:type_name -> larica.events.deliveries.v1.DeliveryAssigned
 	3, // 2: larica.events.deliveries.v1.DeliveryEvent.delivery_failed:type_name -> larica.events.deliveries.v1.DeliveryFailed
 	4, // 3: larica.events.deliveries.v1.DeliveryEvent.delivery_picked_up:type_name -> larica.events.deliveries.v1.DeliveryPickedUp
 	5, // 4: larica.events.deliveries.v1.DeliveryEvent.delivery_completed:type_name -> larica.events.deliveries.v1.DeliveryCompleted
-	0, // 5: larica.events.deliveries.v1.DeliveryFailed.reason:type_name -> larica.events.deliveries.v1.DeliveryFailureReason
-	6, // [6:6] is the sub-list for method output_type
-	6, // [6:6] is the sub-list for method input_type
-	6, // [6:6] is the sub-list for extension type_name
-	6, // [6:6] is the sub-list for extension extendee
-	0, // [0:6] is the sub-list for field type_name
+	6, // 5: larica.events.deliveries.v1.DeliveryEvent.delivery_driver_nearby:type_name -> larica.events.deliveries.v1.DeliveryDriverNearby
+	0, // 6: larica.events.deliveries.v1.DeliveryFailed.reason:type_name -> larica.events.deliveries.v1.DeliveryFailureReason
+	7, // [7:7] is the sub-list for method output_type
+	7, // [7:7] is the sub-list for method input_type
+	7, // [7:7] is the sub-list for extension type_name
+	7, // [7:7] is the sub-list for extension extendee
+	0, // [0:7] is the sub-list for field type_name
 }
 
 func init() { file_larica_events_deliveries_v1_deliveries_proto_init() }
@@ -453,6 +520,7 @@ func file_larica_events_deliveries_v1_deliveries_proto_init() {
 		(*DeliveryEvent_DeliveryFailed)(nil),
 		(*DeliveryEvent_DeliveryPickedUp)(nil),
 		(*DeliveryEvent_DeliveryCompleted)(nil),
+		(*DeliveryEvent_DeliveryDriverNearby)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
@@ -460,7 +528,7 @@ func file_larica_events_deliveries_v1_deliveries_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_larica_events_deliveries_v1_deliveries_proto_rawDesc), len(file_larica_events_deliveries_v1_deliveries_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   5,
+			NumMessages:   6,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

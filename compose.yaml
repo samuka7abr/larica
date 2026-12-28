@@ -70,6 +70,23 @@ services:
       kafka:
         condition: service_healthy
 
+  # Last position of each driver. Not published on the host: use
+  # "docker compose exec redis redis-cli".
+  redis:
+    image: redis:8.12.2-alpine
+    entrypoint: ["/bin/sh", "/start.sh"]
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD:?run make env}
+    volumes:
+      - ./compose/redis/start.sh:/start.sh:ro
+    # Instead of the volume of the image, which would pile up.
+    tmpfs: /data
+    healthcheck:
+      test: ["CMD", "redis-cli", "-e", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
   order:
     build:
       context: .
