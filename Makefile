@@ -30,11 +30,15 @@ sqlc: ## Gera o código Go das consultas SQL
 .PHONY: lint
 lint: ## Roda os linters
 	go vet ./...
-	$(GOLANGCI_LINT) run
+	$(GOLANGCI_LINT) run --build-tags e2e
 
 .PHONY: test
 test: ## Roda todos os testes (precisa do Docker)
 	go test -race ./...
+
+.PHONY: e2e
+e2e: up ## Sobe tudo e roda os cenários de ponta a ponta (cerca de 2 minutos)
+	@set -a; . ./.env; set +a; go test -tags e2e -count 1 -timeout 15m -v ./test/e2e
 
 .PHONY: env
 env: ## Gera o .env com segredos locais aleatórios
