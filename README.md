@@ -6,7 +6,7 @@ Event-driven food delivery platform in Go. Kafka, saga orchestration, real-time 
 
 - [Product requirements](docs/PRD.md) (Portuguese)
 - [Decisions made along the way](docs/DECISOES.md) (Portuguese)
-- [M1 plan](docs/M1.md) and [M2 plan](docs/M2.md) (Portuguese)
+- Plans of each milestone: [M1](docs/M1.md), [M2](docs/M2.md), [M3](docs/M3.md), [M4](docs/M4.md) and [M5](docs/M5.md) (Portuguese)
 
 Study project. All payments are simulated. The infrastructure lives in another repository: larica is the workload that validates it.
 
