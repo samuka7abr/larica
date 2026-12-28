@@ -55,6 +55,16 @@ jobs:
           git add --all --intent-to-add
           git diff --exit-code || { echo "::error::Run the generators and commit the result"; exit 1; }
 
+  charts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: make charts
+
   e2e:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -117,7 +127,7 @@ jobs:
 
   # Only on main, and only when every other job passed for the commit.
   publish:
-    needs: [lint, test, contracts, e2e, images]
+    needs: [lint, test, contracts, charts, e2e, images]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
