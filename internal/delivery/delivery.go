@@ -80,7 +80,8 @@ type Delivery struct {
 	Status Status
 	// DriverID stays after the end of the delivery. It is empty while searching.
 	DriverID string
-	// FormerDrivers did not pick up in time.
+	// FormerDrivers did not pick up in time. The current driver is never here,
+	// even if they had it before.
 	FormerDrivers []string
 	// Deadline is when the search gives up or, once assigned, when the driver
 	// is replaced. It is zero if the current step does not expire.
@@ -108,16 +109,31 @@ func New(id uuid.UUID, request Request, timeouts Timeouts, now time.Time) Delive
 // Active tells if a driver is busy with the delivery.
 func (d *Delivery) Active() bool { return d.Status == StatusAssigned || d.Status == StatusPickedUp }
 
+// Rank sorts the drivers by preference, given the nearest first. Those who have
+// already lost this delivery are the last option, but better than none.
+func (d *Delivery) Rank(nearest []string) []string {
+	var ranked, former []string
+	for _, driver := range nearest {
+		if slices.Contains(d.FormerDrivers, driver) {
+			former = append(former, driver)
+		} else {
+			ranked = append(ranked, driver)
+		}
+	}
+	return append(ranked, former...)
+}
+
 // Assign gives the delivery to a driver. The caller has to make sure that the
 // driver is free.
 func (d *Delivery) Assign(driverID string, timeouts Timeouts, now time.Time) (Event, error) {
 	if d.Status != StatusSearching {
 		return nil, ErrWrongStatus
 	}
-	if driverID == "" || slices.Contains(d.FormerDrivers, driverID) {
+	if driverID == "" {
 		return nil, ErrDriverUnavailable
 	}
 	d.DriverID = driverID
+	d.FormerDrivers = slices.DeleteFunc(slices.Clone(d.FormerDrivers), func(former string) bool { return former == driverID })
 	d.moveTo(StatusAssigned, now)
 	d.Deadline = now.Add(timeouts.Pickup)
 	return Assigned{DriverID: driverID}, nil
