@@ -15,9 +15,10 @@ func TestIssue(t *testing.T) {
 		audience  auth.Audience
 		subject   string
 	}{
-		"default":  {nil, auth.Customer, "alice"},
-		"customer": {[]string{"-customer", "bob"}, auth.Customer, "bob"},
-		"driver":   {[]string{"-driver", "driver-1"}, auth.Driver, "driver-1"},
+		"default":    {nil, auth.Customer, "alice"},
+		"customer":   {[]string{"-customer", "bob"}, auth.Customer, "bob"},
+		"driver":     {[]string{"-driver", "driver-1"}, auth.Driver, "driver-1"},
+		"restaurant": {[]string{"-restaurant", "burger-house"}, auth.Restaurant, "burger-house"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			token, err := issue(tt.arguments, secret)

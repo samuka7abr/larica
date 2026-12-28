@@ -12,6 +12,8 @@ BREAKING_AGAINST ?= .git\#branch=origin/main
 CUSTOMER ?= alice
 # Set it to print the token of a driver instead.
 DRIVER ?=
+# Or the token of a restaurant. DRIVER wins if both are set.
+RESTAURANT ?=
 
 .PHONY: help
 help: ## Lista os comandos
@@ -68,8 +70,8 @@ up: env ## Sobe o ambiente local
 	docker compose up --build --detach --wait
 
 .PHONY: token
-token: env ## Imprime um JWT de teste; use CUSTOMER=nome ou DRIVER=nome
-	@set -a; . ./.env; set +a; go run ./cmd/token $(if $(DRIVER),-driver '$(DRIVER)',-customer '$(CUSTOMER)')
+token: env ## Imprime um JWT de teste; use CUSTOMER=nome, DRIVER=nome ou RESTAURANT=id
+	@set -a; . ./.env; set +a; go run ./cmd/token $(if $(DRIVER),-driver '$(DRIVER)',$(if $(RESTAURANT),-restaurant '$(RESTAURANT)',-customer '$(CUSTOMER)'))
 
 .PHONY: down
 down: env ## Derruba o ambiente local e mantém os dados

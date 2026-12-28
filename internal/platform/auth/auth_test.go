@@ -72,7 +72,7 @@ func TestVerify(t *testing.T) {
 
 func TestTokenIsValidOnlyForItsAudience(t *testing.T) {
 	secret := rand.Text() + rand.Text()
-	audiences := []auth.Audience{auth.Customer, auth.Driver}
+	audiences := []auth.Audience{auth.Customer, auth.Driver, auth.Restaurant, auth.Service}
 	for i, issued := range audiences {
 		token, err := newTokens(t, secret, issued).Issue("alice", time.Hour)
 		if err != nil {

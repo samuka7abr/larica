@@ -1,0 +1,31 @@
+syntax = "proto3";
+
+package larica.restaurant.v1;
+
+import "larica/common/v1/common.proto";
+
+// CatalogService is how Order reads the menu when it creates an order.
+service CatalogService {
+  // Quote answers with NOT_FOUND if the restaurant does not exist.
+  rpc Quote(QuoteRequest) returns (QuoteResponse);
+}
+
+message QuoteRequest {
+  string restaurant_id = 1;
+  repeated string menu_item_ids = 2;
+}
+
+message QuoteResponse {
+  // Where the restaurant is.
+  larica.common.v1.GeoPoint location = 1;
+  // Only the requested items that exist, in any order.
+  repeated MenuItem items = 2;
+}
+
+message MenuItem {
+  string menu_item_id = 1;
+  string name = 2;
+  // The current price.
+  larica.common.v1.Money price = 3;
+  bool available = 4;
+}
