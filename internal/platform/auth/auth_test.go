@@ -73,14 +73,14 @@ func TestVerify(t *testing.T) {
 func TestTokenIsValidOnlyForItsAudience(t *testing.T) {
 	secret := rand.Text() + rand.Text()
 	audiences := []auth.Audience{auth.Customer, auth.Driver}
-	for _, issued := range audiences {
+	for i, issued := range audiences {
 		token, err := newTokens(t, secret, issued).Issue("alice", time.Hour)
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, wanted := range audiences {
+		for j, wanted := range audiences {
 			subject, err := newTokens(t, secret, wanted).Verify(token)
-			if valid := err == nil; valid != (issued == wanted) {
+			if valid := err == nil; valid != (i == j) {
 				t.Errorf("token for %q used as %q: got %q, %v", issued, wanted, subject, err)
 			}
 		}
