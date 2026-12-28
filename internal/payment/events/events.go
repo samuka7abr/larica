@@ -17,6 +17,7 @@ import (
 	"github.com/samuka7abr/larica/internal/payment"
 	"github.com/samuka7abr/larica/internal/platform/consumer"
 	"github.com/samuka7abr/larica/internal/platform/outbox"
+	"github.com/samuka7abr/larica/internal/platform/telemetry"
 )
 
 // Topic is written only by the Payment service.
@@ -62,14 +63,16 @@ func cents(money *commonv1.Money) (int64, error) {
 	return money.GetAmountCents(), nil
 }
 
-// Encode returns the message that carries the event of a payment.
-func Encode(eventID, orderID uuid.UUID, at time.Time, event payment.Event) (outbox.Message, error) {
+// Encode returns the message that carries the event of a payment, and the trace
+// of ctx.
+func Encode(ctx context.Context, eventID, orderID uuid.UUID, at time.Time, event payment.Event) (outbox.Message, error) {
 	envelope := &paymentsv1.PaymentEvent{Metadata: &commonv1.EventMetadata{
 		EventId:    eventID.String(),
 		Version:    1,
 		OccurredAt: timestamppb.New(at),
 		OrderId:    orderID.String(),
 	}}
+	telemetry.Inject(ctx, envelope.Metadata)
 
 	switch e := event.(type) {
 	case payment.Approved:

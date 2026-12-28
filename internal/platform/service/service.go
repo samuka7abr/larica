@@ -13,12 +13,15 @@ import (
 	"strconv"
 	"syscall"
 	"time"
+
+	"github.com/samuka7abr/larica/internal/platform/telemetry"
 )
 
 const (
 	healthCheckTimeout = 2 * time.Second
 	readTimeout        = 10 * time.Second
 	shutdownTimeout    = 10 * time.Second
+	flushTimeout       = 3 * time.Second
 )
 
 // Main runs the service until it fails or receives SIGINT or SIGTERM. Called
@@ -35,13 +38,29 @@ func Main(name string, run func(ctx context.Context) error) {
 		return
 	}
 
-	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, nil)).With("service", name))
+	slog.SetDefault(slog.New(telemetry.LogHandler(slog.NewJSONHandler(os.Stdout, nil))).With("service", name))
 	slog.InfoContext(ctx, "starting")
-	if err := run(ctx); err != nil && !errors.Is(err, context.Canceled) {
+	if err := traced(ctx, name, run); err != nil && !errors.Is(err, context.Canceled) {
 		slog.ErrorContext(ctx, "stopped", "error", err)
 		os.Exit(1)
 	}
 	slog.InfoContext(ctx, "stopped")
+}
+
+// traced sends the last spans before returning.
+func traced(ctx context.Context, name string, run func(ctx context.Context) error) error {
+	flush, err := telemetry.Setup(ctx, name)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		flushing, cancel := context.WithTimeout(context.WithoutCancel(ctx), flushTimeout)
+		defer cancel()
+		if err := flush(flushing); err != nil {
+			slog.WarnContext(ctx, "last spans not sent", "error", err)
+		}
+	}()
+	return run(ctx)
 }
 
 // Env returns a required environment variable.
@@ -73,7 +92,7 @@ func Rate(text string) (float64, error) { return strconv.ParseFloat(text, 64) }
 func ServeHTTP(ctx context.Context, address string, handler http.Handler) error {
 	server := &http.Server{
 		Addr:              address,
-		Handler:           handler,
+		Handler:           telemetry.HTTPHandler(handler),
 		ReadHeaderTimeout: readTimeout,
 		ReadTimeout:       readTimeout,
 	}

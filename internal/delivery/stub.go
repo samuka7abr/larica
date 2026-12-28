@@ -19,6 +19,7 @@ import (
 	ordersv1 "github.com/samuka7abr/larica/gen/larica/events/orders/v1"
 	"github.com/samuka7abr/larica/internal/platform/consumer"
 	"github.com/samuka7abr/larica/internal/platform/outbox"
+	"github.com/samuka7abr/larica/internal/platform/telemetry"
 )
 
 // Topic is written only by the Delivery service.
@@ -62,6 +63,7 @@ func Route(failureRate float64, newID func() uuid.UUID, now func() time.Time) co
 			answer.Metadata.EventId = eventID.String()
 			answer.Metadata.OrderId = meta.OrderID.String()
 			answer.Metadata.OccurredAt = timestamppb.New(now())
+			telemetry.Inject(ctx, answer.Metadata)
 			value, err := proto.Marshal(answer)
 			if err != nil {
 				return fmt.Errorf("encode %s: %w", answer.GetMetadata().GetType(), err)

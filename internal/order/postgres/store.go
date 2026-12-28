@@ -184,7 +184,7 @@ func (s *Store) UpdateExpired(ctx context.Context, now time.Time, change func(*o
 func (s *Store) writeEvents(ctx context.Context, tx pgx.Tx, o *order.Order, changes []order.Event) error {
 	messages := make([]outbox.Message, len(changes))
 	for i, change := range changes {
-		message, err := events.Encode(s.newID(), o.ID, o.UpdatedAt, change)
+		message, err := events.Encode(ctx, s.newID(), o.ID, o.UpdatedAt, change)
 		if err != nil {
 			return err
 		}

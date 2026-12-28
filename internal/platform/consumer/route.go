@@ -32,6 +32,8 @@ type Metadata struct {
 	EventID uuid.UUID
 	OrderID uuid.UUID
 	Type    string
+
+	source *commonv1.EventMetadata // with the trace of whoever sent it
 }
 
 // Handler applies an event using tx, and only tx. It runs again after a
@@ -71,7 +73,7 @@ func validate(event Envelope) (Metadata, error) {
 	if err != nil {
 		return Metadata{}, fmt.Errorf("%w: order_id: %w", ErrInvalid, err)
 	}
-	meta := Metadata{EventID: eventID, OrderID: orderID, Type: event.GetMetadata().GetType()}
+	meta := Metadata{EventID: eventID, OrderID: orderID, Type: event.GetMetadata().GetType(), source: event.GetMetadata()}
 
 	message := event.ProtoReflect()
 	payload := message.WhichOneof(message.Descriptor().Oneofs().ByName("payload"))

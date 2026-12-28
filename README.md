@@ -53,6 +53,7 @@ flowchart LR
 - **Outbox:** a change and its events are written in one transaction, and a relay publishes them in order. Nothing is lost while Kafka is down.
 - **Idempotent consumers:** each event is recorded in the transaction of its effect, so a repeated delivery changes nothing.
 - **Compensation:** a rejection, a timeout or a cancellation after the payment leads to a refund.
+- **Tracing:** an order is one OpenTelemetry trace, from the request to the delivery. It crosses Kafka inside the events, and every log has its `trace_id`.
 - **Isolation:** each service has its own database and user, without access to the others.
 
 ## Status

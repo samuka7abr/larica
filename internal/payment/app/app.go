@@ -133,7 +133,7 @@ func (s *Service) save(ctx context.Context, tx pgx.Tx, p payment.Payment, event 
 	if err := postgres.Update(ctx, tx, p, now); err != nil {
 		return err
 	}
-	message, err := events.Encode(s.newID(), p.OrderID, now, event)
+	message, err := events.Encode(ctx, s.newID(), p.OrderID, now, event)
 	if err != nil {
 		return err
 	}

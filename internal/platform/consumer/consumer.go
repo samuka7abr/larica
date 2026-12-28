@@ -15,10 +15,13 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/twmb/franz-go/pkg/kgo"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/samuka7abr/larica/internal/platform/backoff"
 	"github.com/samuka7abr/larica/internal/platform/kafka"
 	"github.com/samuka7abr/larica/internal/platform/postgres"
+	"github.com/samuka7abr/larica/internal/platform/telemetry"
 )
 
 const (
@@ -148,8 +151,19 @@ func (c *Consumer) attempt(ctx context.Context, record *kgo.Record) error {
 	return err
 }
 
-func (c *Consumer) apply(ctx context.Context, record *kgo.Record) error {
+func (c *Consumer) apply(ctx context.Context, record *kgo.Record) (err error) {
 	meta, apply, err := c.routes[record.Topic].decode(record.Value)
+	// One span per attempt, so that an event that is stuck shows up.
+	ctx, span := telemetry.Start(telemetry.Extract(ctx, meta.source), c.group+" process "+meta.Type,
+		trace.WithSpanKind(trace.SpanKindConsumer),
+		trace.WithAttributes(
+			attribute.String("messaging.system", "kafka"),
+			attribute.String("messaging.destination.name", record.Topic),
+			attribute.String("messaging.consumer.group.name", c.group),
+			attribute.String("event_id", meta.EventID.String()),
+			attribute.String("order_id", meta.OrderID.String()),
+		))
+	defer func() { telemetry.End(span, err) }()
 	log := slog.With("event_id", meta.EventID, "order_id", meta.OrderID, "type", meta.Type)
 	if errors.Is(err, errUnknownEvent) {
 		log.InfoContext(ctx, "unknown event skipped")

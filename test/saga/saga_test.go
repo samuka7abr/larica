@@ -11,6 +11,11 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+	"go.opentelemetry.io/otel/trace/noop"
 	"google.golang.org/protobuf/proto"
 
 	ordersv1 "github.com/samuka7abr/larica/gen/larica/events/orders/v1"
@@ -25,6 +30,7 @@ import (
 	paymentpg "github.com/samuka7abr/larica/internal/payment/postgres"
 	"github.com/samuka7abr/larica/internal/payment/simulator"
 	"github.com/samuka7abr/larica/internal/platform/consumer"
+	"github.com/samuka7abr/larica/internal/platform/telemetry"
 	"github.com/samuka7abr/larica/internal/platform/testenv"
 	"github.com/samuka7abr/larica/internal/platform/worker"
 	"github.com/samuka7abr/larica/internal/restaurant"
@@ -102,9 +108,9 @@ func (s *system) run(group string, pool *pgxpool.Pool, routes ...consumer.Route)
 	s.t.Cleanup(func() { cancel(); <-done })
 }
 
-func (s *system) create() uuid.UUID {
+func (s *system) create(ctx context.Context) uuid.UUID {
 	s.t.Helper()
-	created, err := s.orders.Create(s.t.Context(), "alice", uuid.NewString(), orderapp.CreateOrder{
+	created, err := s.orders.Create(ctx, "alice", uuid.NewString(), orderapp.CreateOrder{
 		RestaurantID: "burger-house",
 		Items:        []orderapp.ItemChoice{{MenuItemID: "classic-burger", Quantity: 1}},
 		Dropoff:      order.Address{Text: "Rua Augusta, 100"},
@@ -113,6 +119,17 @@ func (s *system) create() uuid.UUID {
 		s.t.Fatal(err)
 	}
 	return created.ID
+}
+
+func (s *system) waitFinal(id uuid.UUID) {
+	s.t.Helper()
+	testenv.Eventually(s.t, patience, func() error {
+		o, err := s.orders.Get(s.t.Context(), "alice", id)
+		if err == nil && !o.Status.Final() {
+			err = fmt.Errorf("order is still %s", o.Status)
+		}
+		return err
+	})
 }
 
 // history returns the statuses announced for the order.
@@ -171,14 +188,8 @@ func TestSaga(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			s := start(t, tt.config)
-			id := s.create()
-			testenv.Eventually(t, patience, func() error {
-				o, err := s.orders.Get(t.Context(), "alice", id)
-				if err == nil && !o.Status.Final() {
-					err = fmt.Errorf("order is still %s", o.Status)
-				}
-				return err
-			})
+			id := s.create(t.Context())
+			s.waitFinal(id)
 
 			history, reason := s.history(id)
 			if fmt.Sprint(history) != tt.history || reason != tt.reason {
@@ -191,4 +202,37 @@ func TestSaga(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestTheWholeSagaIsOneTrace(t *testing.T) {
+	recorder := tracetest.NewSpanRecorder()
+	otel.SetTracerProvider(trace.NewTracerProvider(trace.WithSpanProcessor(recorder)))
+	t.Cleanup(func() { otel.SetTracerProvider(noop.NewTracerProvider()) })
+	s := start(t, config{})
+
+	ctx, request := telemetry.Start(t.Context(), "request")
+	id := s.create(ctx)
+	request.End()
+	s.waitFinal(id)
+
+	// The span ends right after the commit that made the order final.
+	testenv.Eventually(t, patience, func() error {
+		groups := map[string]bool{}
+		for _, span := range recorder.Ended() {
+			attributes := attribute.NewSet(span.Attributes()...)
+			orderID, _ := attributes.Value("order_id")
+			if orderID.AsString() != id.String() {
+				continue
+			}
+			if span.SpanContext().TraceID() != request.SpanContext().TraceID() {
+				t.Fatalf("%s is in another trace", span.Name())
+			}
+			group, _ := attributes.Value("messaging.consumer.group.name")
+			groups[group.AsString()] = true
+		}
+		if len(groups) != 4 {
+			return fmt.Errorf("the trace has only %v", groups)
+		}
+		return nil
+	})
 }
