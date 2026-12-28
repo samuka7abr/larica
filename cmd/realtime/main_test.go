@@ -124,8 +124,14 @@ type instance struct {
 	err     error // once stopped
 }
 
-// startInstance returns when the instance is ready.
+// startInstance returns when the instance is ready. Its Redis is one that does
+// not exist, which only the positions need.
 func startInstance(t *testing.T, brokers string) *instance {
+	t.Helper()
+	return startInstanceWith(t, brokers, "redis://127.0.0.1:1")
+}
+
+func startInstanceWith(t *testing.T, brokers, redisURL string) *instance {
 	t.Helper()
 	listener, err := new(net.ListenConfig).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	if err != nil {
@@ -139,7 +145,7 @@ func startInstance(t *testing.T, brokers string) *instance {
 	ready := make(chan struct{})
 	go func() {
 		defer close(i.stopped)
-		i.err = serve(ctx, config{address: address, brokers: brokers, secret: secret}, func() { close(ready) })
+		i.err = serve(ctx, config{address: address, brokers: brokers, secret: secret, redis: redisURL}, func() { close(ready) })
 	}()
 	t.Cleanup(func() { stop(); <-i.stopped })
 	select {
@@ -159,12 +165,20 @@ type answer struct {
 
 func (i *instance) get(orderID, token string) answer {
 	i.t.Helper()
+	return i.request(orderID, token, "")
+}
+
+func (i *instance) request(orderID, token, lastEventID string) answer {
+	i.t.Helper()
 	request, err := http.NewRequestWithContext(i.t.Context(), http.MethodGet, i.url+"/tracking/orders/"+orderID, nil)
 	if err != nil {
 		i.t.Fatal(err)
 	}
 	if token != "" {
 		request.Header.Set("Authorization", "Bearer "+token)
+	}
+	if lastEventID != "" {
+		request.Header.Set("Last-Event-ID", lastEventID)
 	}
 	response, err := http.DefaultClient.Do(request)
 	if err != nil {
@@ -183,9 +197,14 @@ type client struct {
 // follow waits for the instance to know the order.
 func (i *instance) follow(orderID, token string) *client {
 	i.t.Helper()
+	return i.resume(orderID, token, "")
+}
+
+func (i *instance) resume(orderID, token, lastEventID string) *client {
+	i.t.Helper()
 	var response answer
 	testenv.Eventually(i.t, patience, func() error {
-		if response = i.get(orderID, token); response.status != http.StatusOK {
+		if response = i.request(orderID, token, lastEventID); response.status != http.StatusOK {
 			return fmt.Errorf("got %d", response.status)
 		}
 		return nil
