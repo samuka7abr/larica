@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "global": {},
+    "common": {
+      "properties": {
+        "env": { "propertyNames": { "enum": ["PAYMENT_DECLINE_RATE", "PAYMENT_ERROR_RATE", "PAYMENT_LATENCY"] } },
+        "secrets": { "required": ["DATABASE_URL"], "propertyNames": { "enum": ["DATABASE_URL"] } }
+      }
+    }
+  }
+}

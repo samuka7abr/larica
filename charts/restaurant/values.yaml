@@ -1,0 +1,8 @@
+common:
+  image:
+    repository: ghcr.io/samuka7abr/larica-restaurant
+  env:
+    # Share of orders that are rejected, from 0 to 1.
+    RESTAURANT_REJECT_RATE: 0
+  secrets:
+    DATABASE_URL: {name: restaurant, key: DATABASE_URL}

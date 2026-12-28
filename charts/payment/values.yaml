@@ -1,0 +1,10 @@
+common:
+  image:
+    repository: ghcr.io/samuka7abr/larica-payment
+  env:
+    # How the simulated provider misbehaves. The rates go from 0 to 1.
+    PAYMENT_DECLINE_RATE: 0
+    PAYMENT_ERROR_RATE: 0
+    PAYMENT_LATENCY: 0s
+  secrets:
+    DATABASE_URL: {name: payment, key: DATABASE_URL}

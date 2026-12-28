@@ -2,3 +2,6 @@
 .env
 *.tfstate*
 .terraform/
+# Copies of the library chart, made by "helm dependency build"
+/charts/*/charts/
+/charts/*/Chart.lock
