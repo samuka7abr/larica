@@ -98,3 +98,23 @@ func healthCheck(ctx context.Context, address string) error {
 	}
 	return nil
 }
+
+// RunAll runs every task until one of them ends, then stops the others. It
+// returns when all of them have finished.
+func RunAll(ctx context.Context, tasks ...func(ctx context.Context) error) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	results := make(chan error, len(tasks))
+	for _, task := range tasks {
+		go func() { results <- task(ctx) }()
+	}
+	var first error
+	for i := range tasks {
+		err := <-results
+		if i == 0 {
+			first = err // the others usually report just the cancellation
+			cancel()
+		}
+	}
+	return first
+}
