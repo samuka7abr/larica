@@ -1,0 +1,115 @@
+// Package events is the border between the Payment service and Kafka.
+package events
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	commonv1 "github.com/samuka7abr/larica/gen/larica/common/v1"
+	ordersv1 "github.com/samuka7abr/larica/gen/larica/events/orders/v1"
+	paymentsv1 "github.com/samuka7abr/larica/gen/larica/events/payments/v1"
+	"github.com/samuka7abr/larica/internal/payment"
+	"github.com/samuka7abr/larica/internal/platform/consumer"
+	"github.com/samuka7abr/larica/internal/platform/outbox"
+)
+
+// Topic is written only by the Payment service.
+const Topic = "payments"
+
+const (
+	ordersTopic = "orders"
+	currency    = "BRL"
+)
+
+// Service handles the commands sent by Order.
+type Service interface {
+	Charge(ctx context.Context, tx pgx.Tx, orderID uuid.UUID, customerID string, amountCents int64) error
+	Refund(ctx context.Context, tx pgx.Tx, orderID uuid.UUID, amountCents int64) error
+}
+
+// Route delivers the commands of the orders topic to the service.
+func Route(service Service) consumer.Route {
+	return consumer.NewRoute(ordersTopic, func(ctx context.Context, tx pgx.Tx, meta consumer.Metadata, event *ordersv1.OrderEvent) error {
+		switch payload := event.GetPayload().(type) {
+		case *ordersv1.OrderEvent_PaymentRequested:
+			amount, err := cents(payload.PaymentRequested.GetAmount())
+			if err != nil {
+				return err
+			}
+			return service.Charge(ctx, tx, meta.OrderID, payload.PaymentRequested.GetCustomerId(), amount)
+		case *ordersv1.OrderEvent_PaymentRefundRequested:
+			amount, err := cents(payload.PaymentRefundRequested.GetAmount())
+			if err != nil {
+				return err
+			}
+			return service.Refund(ctx, tx, meta.OrderID, amount)
+		default:
+			return nil // meant for another service
+		}
+	})
+}
+
+func cents(money *commonv1.Money) (int64, error) {
+	if money.GetAmountCents() <= 0 || money.GetCurrencyCode() != currency {
+		return 0, fmt.Errorf("%w: amount %d %q", consumer.ErrInvalid, money.GetAmountCents(), money.GetCurrencyCode())
+	}
+	return money.GetAmountCents(), nil
+}
+
+// Encode returns the message that carries the event of a payment.
+func Encode(eventID, orderID uuid.UUID, at time.Time, event payment.Event) (outbox.Message, error) {
+	envelope := &paymentsv1.PaymentEvent{Metadata: &commonv1.EventMetadata{
+		EventId:    eventID.String(),
+		Version:    1,
+		OccurredAt: timestamppb.New(at),
+		OrderId:    orderID.String(),
+	}}
+
+	switch e := event.(type) {
+	case payment.Approved:
+		envelope.Metadata.Type = "payment.approved"
+		envelope.Payload = &paymentsv1.PaymentEvent_PaymentApproved{PaymentApproved: &paymentsv1.PaymentApproved{
+			PaymentId: e.PaymentID.String(),
+			Amount:    &commonv1.Money{AmountCents: e.AmountCents, CurrencyCode: currency},
+		}}
+	case payment.Declined:
+		envelope.Metadata.Type = "payment.declined"
+		envelope.Payload = &paymentsv1.PaymentEvent_PaymentDeclined{PaymentDeclined: &paymentsv1.PaymentDeclined{
+			PaymentId: e.PaymentID.String(),
+			Reason:    reason(e.Reason),
+		}}
+	case payment.Refunded:
+		envelope.Metadata.Type = "payment.refunded"
+		envelope.Payload = &paymentsv1.PaymentEvent_PaymentRefunded{PaymentRefunded: &paymentsv1.PaymentRefunded{
+			PaymentId: e.PaymentID.String(),
+			Amount:    &commonv1.Money{AmountCents: e.AmountCents, CurrencyCode: currency},
+		}}
+	default:
+		return outbox.Message{}, fmt.Errorf("no contract for event %T", event)
+	}
+
+	value, err := proto.Marshal(envelope)
+	if err != nil {
+		return outbox.Message{}, fmt.Errorf("encode %s: %w", envelope.Metadata.Type, err)
+	}
+	return outbox.Message{EventID: eventID, Topic: Topic, Key: orderID.String(), Payload: value}, nil
+}
+
+func reason(r payment.DeclineReason) paymentsv1.DeclineReason {
+	switch r {
+	case payment.DeclineInsufficientFunds:
+		return paymentsv1.DeclineReason_DECLINE_REASON_INSUFFICIENT_FUNDS
+	case payment.DeclineCardRefused:
+		return paymentsv1.DeclineReason_DECLINE_REASON_CARD_REFUSED
+	case payment.DeclineProviderError:
+		return paymentsv1.DeclineReason_DECLINE_REASON_PROVIDER_ERROR
+	default:
+		return paymentsv1.DeclineReason_DECLINE_REASON_UNSPECIFIED
+	}
+}

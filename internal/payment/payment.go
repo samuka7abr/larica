@@ -41,8 +41,9 @@ type Payment struct {
 	ProviderReference string
 }
 
-// ErrUnavailable means that the provider refused to answer and did nothing. In
-// any other error, like a timeout, the operation may have been done.
+// ErrUnavailable means that the provider refused the call and knows of no
+// operation with the key, not even from an earlier call. In any other error,
+// like a timeout, the operation may have been done.
 var ErrUnavailable = errors.New("payment provider is unavailable")
 
 // Charge is the final answer of the provider.
