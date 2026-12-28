@@ -10,8 +10,12 @@ import (
 // late or repeated, and must be ignored.
 var ErrUnexpectedReply = errors.New("order is not waiting for this reply")
 
+// ErrNotExpired means that the current step still has time, or no deadline.
+var ErrNotExpired = errors.New("order has not expired")
+
 // Timeouts limits how long each step waits for its reply.
 type Timeouts struct {
+	Payment    time.Duration
 	Restaurant time.Duration
 }
 
@@ -53,20 +57,32 @@ func (PaymentRefunded) reply()    {}
 // Handle advances the saga and returns the events to publish, including the
 // next command. Each reply counts only in the status that waits for it.
 func (o *Order) Handle(reply Reply, timeouts Timeouts, now time.Time) ([]Event, error) {
+	if approval, ok := reply.(PaymentApproved); ok && o.Status == StatusCancelled && o.PaymentID == "" {
+		// The charge was already on its way when the order was cancelled.
+		o.PaymentID, o.UpdatedAt = approval.PaymentID, now
+		return []Event{o.refund()}, nil
+	}
 	if waiting := expectedIn(reply); o.Status != waiting {
 		return nil, fmt.Errorf("%w: %T in status %q", ErrUnexpectedReply, reply, o.Status)
 	}
 	switch r := reply.(type) {
 	case PaymentApproved:
 		o.PaymentID = r.PaymentID
-		return o.advance(StatusAwaitingRestaurant, now, ApprovalRequested{
+		deadline := now.Add(timeouts.Restaurant)
+		events, err := o.advance(StatusAwaitingRestaurant, now, ApprovalRequested{
 			RestaurantID: o.RestaurantID,
 			Items:        o.Items,
-			ExpiresAt:    now.Add(timeouts.Restaurant),
+			ExpiresAt:    deadline,
 		})
+		o.Deadline = deadline
+		return events, err
 	case PaymentDeclined:
 		return o.stop(StatusCancelled, ReasonPaymentDeclined, now)
 	case RestaurantAccepted:
+		// The restaurant knew the deadline. The order is about to expire.
+		if !now.Before(o.Deadline) {
+			return nil, fmt.Errorf("%w: accepted after the deadline", ErrUnexpectedReply)
+		}
 		return o.advance(StatusPreparing, now, DeliveryRequested{
 			RestaurantID: o.RestaurantID,
 			Pickup:       o.Pickup,
@@ -115,4 +131,15 @@ func (o *Order) advance(to Status, now time.Time, commands ...Event) ([]Event, e
 		return nil, err
 	}
 	return append(events, commands...), nil
+}
+
+// Expire gives up on a step that got no reply before its deadline.
+func (o *Order) Expire(now time.Time) ([]Event, error) {
+	if o.Deadline.IsZero() || now.Before(o.Deadline) {
+		return nil, ErrNotExpired
+	}
+	if o.Status == StatusPendingPayment {
+		return o.stop(StatusCancelled, ReasonPaymentTimeout, now)
+	}
+	return o.stop(StatusRefunding, ReasonRestaurantTimeout, now)
 }

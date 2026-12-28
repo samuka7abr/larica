@@ -22,18 +22,31 @@ type fixture struct {
 	pool   *pgxpool.Pool
 	orders *app.Service
 	saga   *app.Saga
+	clock  *clock
 }
+
+// clock moves only when the test says so.
+type clock struct{ now time.Time }
+
+func (c *clock) Now() time.Time { return c.now }
+
+var timeouts = order.Timeouts{Payment: 2 * time.Minute, Restaurant: 5 * time.Minute}
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
-	f := &fixture{t: t, pool: testenv.Pool(t, testenv.Database(t))}
+	f := &fixture{t: t, pool: testenv.Pool(t, testenv.Database(t)), clock: &clock{now: time.Now()}}
 	if err := postgres.Migrate(t.Context(), f.pool); err != nil {
 		t.Fatal(err)
 	}
-	store := postgres.NewStore(f.pool, uuid.New)
-	f.orders = app.NewService(store, catalog.Default(), uuid.New, time.Now)
-	f.saga = app.NewSaga(store, order.Timeouts{Restaurant: time.Minute}, time.Now)
+	f.restart()
 	return f
+}
+
+// restart forgets everything that is not in the database.
+func (f *fixture) restart() {
+	store := postgres.NewStore(f.pool, uuid.New)
+	f.orders = app.NewService(store, catalog.Default(), timeouts, uuid.New, f.clock.Now)
+	f.saga = app.NewSaga(store, timeouts, f.clock.Now)
 }
 
 func (f *fixture) create() uuid.UUID {

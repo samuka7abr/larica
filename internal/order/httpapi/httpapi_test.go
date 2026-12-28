@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/samuka7abr/larica/internal/order"
 	"github.com/samuka7abr/larica/internal/order/app"
 	"github.com/samuka7abr/larica/internal/order/catalog"
 	"github.com/samuka7abr/larica/internal/order/httpapi"
@@ -56,7 +57,7 @@ func newServer(t *testing.T) *server {
 		t.Fatal(err)
 	}
 	menu := catalog.Default()
-	service := app.NewService(postgres.NewStore(pool, uuid.New), menu, uuid.New, time.Now)
+	service := app.NewService(postgres.NewStore(pool, uuid.New), menu, order.Timeouts{Payment: time.Minute}, uuid.New, time.Now)
 	return &server{t: t, handler: httpapi.New(service, tokens), tokens: tokens, pool: pool, menu: menu}
 }
 

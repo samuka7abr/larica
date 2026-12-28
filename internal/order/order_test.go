@@ -32,7 +32,7 @@ func draft() order.Draft {
 }
 
 func TestNewOrder(t *testing.T) {
-	o, events, err := order.New(draft(), now)
+	o, events, err := order.New(draft(), timeouts, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +72,7 @@ func TestNewOrderValidation(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			d := draft()
 			tt.change(&d)
-			_, _, err := order.New(d, now)
+			_, _, err := order.New(d, timeouts, now)
 			var invalid *order.ValidationError
 			if !errors.As(err, &invalid) || invalid.Field != tt.field {
 				t.Fatalf("got %v, want an error in %s", err, tt.field)
@@ -82,7 +82,7 @@ func TestNewOrderValidation(t *testing.T) {
 }
 
 func TestCancelByCustomerBeforePayment(t *testing.T) {
-	o, _, _ := order.New(draft(), now)
+	o, _, _ := order.New(draft(), timeouts, now)
 	later := now.Add(time.Minute)
 
 	events, err := o.CancelByCustomer(later)
@@ -107,7 +107,7 @@ func TestCancelByCustomerBeforePayment(t *testing.T) {
 }
 
 func TestCancelByCustomerAfterPaymentAsksForRefund(t *testing.T) {
-	o, _, _ := order.New(draft(), now)
+	o, _, _ := order.New(draft(), timeouts, now)
 	o.Status, o.PaymentID = order.StatusAwaitingRestaurant, "payment-1"
 
 	events, err := o.CancelByCustomer(now)
@@ -129,7 +129,7 @@ func TestCancelByCustomerAfterPaymentAsksForRefund(t *testing.T) {
 }
 
 func TestRefusedCancellationChangesNothing(t *testing.T) {
-	o, _, _ := order.New(draft(), now)
+	o, _, _ := order.New(draft(), timeouts, now)
 	o.Status = order.StatusPreparing
 	before := *o
 

@@ -58,9 +58,10 @@ func run(ctx context.Context) error {
 
 	newID := func() uuid.UUID { return uuid.Must(uuid.NewV7()) }
 	store := orderpg.NewStore(pool, newID)
-	orders := app.NewService(store, catalog.Default(), newID, time.Now)
+	orders := app.NewService(store, catalog.Default(), timeouts, newID, time.Now)
 	saga := app.NewSaga(store, timeouts, time.Now)
 	return service.RunAll(ctx,
+		saga.RunExpiration,
 		func(ctx context.Context) error {
 			return worker.Run(ctx, brokers, "order", pool, events.Routes(saga.Apply)...)
 		},
@@ -71,6 +72,9 @@ func run(ctx context.Context) error {
 }
 
 func timeoutsConfig() (timeouts order.Timeouts, err error) {
+	if timeouts.Payment, err = service.EnvOr("PAYMENT_TIMEOUT", 2*time.Minute, time.ParseDuration); err != nil {
+		return timeouts, err
+	}
 	timeouts.Restaurant, err = service.EnvOr("RESTAURANT_TIMEOUT", 5*time.Minute, time.ParseDuration)
 	return timeouts, err
 }

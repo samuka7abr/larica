@@ -6,6 +6,7 @@ import (
 	"embed"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -70,6 +71,7 @@ func (s *Store) Create(ctx context.Context, o *order.Order, request Request, cha
 			RequestHash:      request.Hash,
 			CreatedAt:        o.CreatedAt,
 			UpdatedAt:        o.UpdatedAt,
+			DeadlineAt:       nullable(o.Deadline),
 		})
 		if err != nil {
 			return fmt.Errorf("insert order: %w", err)
@@ -152,11 +154,31 @@ func (s *Store) UpdateTx(ctx context.Context, tx pgx.Tx, id uuid.UUID, change fu
 		CancelReason: string(o.CancelReason),
 		PaymentID:    o.PaymentID,
 		UpdatedAt:    o.UpdatedAt,
+		DeadlineAt:   nullable(o.Deadline),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("update order: %w", err)
 	}
 	return o, s.writeEvents(ctx, tx, o, changes)
+}
+
+// UpdateExpired applies the change to the order whose deadline passed first. It
+// returns order.ErrNotFound when there is none. Orders locked by someone else
+// are skipped: they are being changed right now.
+func (s *Store) UpdateExpired(ctx context.Context, now time.Time, change func(*order.Order) ([]order.Event, error)) (*order.Order, error) {
+	var updated *order.Order
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		id, err := sqlcgen.New(tx).NextExpired(ctx, now)
+		if err != nil {
+			return readError(err)
+		}
+		updated, err = s.UpdateTx(ctx, tx, id, change)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return updated, nil
 }
 
 func (s *Store) writeEvents(ctx context.Context, tx pgx.Tx, o *order.Order, changes []order.Event) error {
@@ -169,6 +191,13 @@ func (s *Store) writeEvents(ctx context.Context, tx pgx.Tx, o *order.Order, chan
 		messages[i] = message
 	}
 	return outbox.Write(ctx, tx, messages...)
+}
+
+func nullable(t time.Time) *time.Time {
+	if t.IsZero() {
+		return nil
+	}
+	return &t
 }
 
 func readError(err error) error {
@@ -192,7 +221,12 @@ func load(ctx context.Context, queries *sqlcgen.Queries, row sqlcgen.Order) (*or
 			UnitPriceCents: item.UnitPriceCents,
 		}
 	}
+	var deadline time.Time
+	if row.DeadlineAt != nil {
+		deadline = row.DeadlineAt.UTC()
+	}
 	return &order.Order{
+		Deadline: deadline,
 		Draft: order.Draft{
 			ID:           row.ID,
 			CustomerID:   row.CustomerID,

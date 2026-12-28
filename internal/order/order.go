@@ -68,6 +68,8 @@ type Order struct {
 	TotalCents   int64
 	CreatedAt    time.Time
 	UpdatedAt    time.Time
+	// Deadline is when the current step expires. It is zero if it does not.
+	Deadline time.Time
 }
 
 // ValidationError points to the invalid field of a new order.
@@ -78,11 +80,11 @@ type ValidationError struct {
 func (e *ValidationError) Error() string { return e.Field + " " + e.Problem }
 
 // New creates an order that waits for its payment.
-func New(d Draft, now time.Time) (*Order, []Event, error) {
+func New(d Draft, timeouts Timeouts, now time.Time) (*Order, []Event, error) {
 	if err := d.validate(); err != nil {
 		return nil, nil, err
 	}
-	o := &Order{Draft: d, Status: StatusPendingPayment, CreatedAt: now, UpdatedAt: now}
+	o := &Order{Draft: d, Status: StatusPendingPayment, CreatedAt: now, UpdatedAt: now, Deadline: now.Add(timeouts.Payment)}
 	for _, item := range d.Items {
 		o.TotalCents += int64(item.Quantity) * item.UnitPriceCents
 	}
@@ -154,6 +156,6 @@ func (o *Order) moveTo(to Status, now time.Time) ([]Event, error) {
 		return nil, err
 	}
 	changed := StatusChanged{CustomerID: o.CustomerID, Previous: o.Status, Current: to, Reason: o.CancelReason}
-	o.Status, o.UpdatedAt = to, now
+	o.Status, o.UpdatedAt, o.Deadline = to, now, time.Time{}
 	return []Event{changed}, nil
 }

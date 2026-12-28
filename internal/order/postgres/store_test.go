@@ -38,7 +38,7 @@ func newOrder(t *testing.T) (*order.Order, []order.Event) {
 			{MenuItemID: "b", Name: "Burger", Quantity: 2, UnitPriceCents: 2590},
 			{MenuItemID: "a", Name: "Soda", Quantity: 1, UnitPriceCents: 700},
 		},
-	}, now)
+	}, order.Timeouts{Payment: time.Minute}, now)
 	if err != nil {
 		t.Fatal(err)
 	}
