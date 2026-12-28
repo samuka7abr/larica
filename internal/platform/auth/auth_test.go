@@ -13,9 +13,9 @@ import (
 
 var now = time.Date(2026, 12, 27, 20, 0, 0, 0, time.UTC)
 
-func newTokens(t *testing.T, secret string, now time.Time) *auth.Tokens {
+func newTokens(t *testing.T, secret string, audience auth.Audience) *auth.Tokens {
 	t.Helper()
-	tokens, err := auth.NewTokens(secret, func() time.Time { return now })
+	tokens, err := auth.NewTokens(secret, audience, func() time.Time { return now })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -24,7 +24,7 @@ func newTokens(t *testing.T, secret string, now time.Time) *auth.Tokens {
 
 func TestVerify(t *testing.T) {
 	secret := rand.Text() + rand.Text()
-	tokens := newTokens(t, secret, now)
+	tokens := newTokens(t, secret, auth.Customer)
 	token, err := tokens.Issue("alice", time.Hour)
 	if err != nil {
 		t.Fatal(err)
@@ -58,6 +58,7 @@ func TestVerify(t *testing.T) {
 		"no expiration":  sign(hs256, key, jwt.MapClaims{"exp": nil}),
 		"other issuer":   sign(hs256, key, jwt.MapClaims{"iss": "someone"}),
 		"other audience": sign(hs256, key, jwt.MapClaims{"aud": "someone"}),
+		"no audience":    sign(hs256, key, jwt.MapClaims{"aud": nil}),
 		"no subject":     sign(hs256, key, jwt.MapClaims{"sub": ""}),
 	}
 	for name, token := range refused {
@@ -69,8 +70,25 @@ func TestVerify(t *testing.T) {
 	}
 }
 
+func TestTokenIsValidOnlyForItsAudience(t *testing.T) {
+	secret := rand.Text() + rand.Text()
+	audiences := []auth.Audience{auth.Customer, auth.Driver}
+	for _, issued := range audiences {
+		token, err := newTokens(t, secret, issued).Issue("alice", time.Hour)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, wanted := range audiences {
+			subject, err := newTokens(t, secret, wanted).Verify(token)
+			if valid := err == nil; valid != (issued == wanted) {
+				t.Errorf("token for %q used as %q: got %q, %v", issued, wanted, subject, err)
+			}
+		}
+	}
+}
+
 func TestShortSecretIsRefused(t *testing.T) {
-	if _, err := auth.NewTokens("short", time.Now); err == nil {
+	if _, err := auth.NewTokens("short", auth.Customer, time.Now); err == nil {
 		t.Fatal("accepted")
 	}
 }

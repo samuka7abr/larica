@@ -42,7 +42,7 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	tokens, err := auth.NewTokens(secret, time.Now)
+	tokens, err := auth.NewTokens(secret, auth.Customer, time.Now)
 	if err != nil {
 		return err
 	}

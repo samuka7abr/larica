@@ -52,7 +52,7 @@ func newServer(t *testing.T) *server {
 	if err := postgres.Migrate(t.Context(), pool); err != nil {
 		t.Fatal(err)
 	}
-	tokens, err := auth.NewTokens(rand.Text()+rand.Text(), time.Now)
+	tokens, err := auth.NewTokens(rand.Text()+rand.Text(), auth.Customer, time.Now)
 	if err != nil {
 		t.Fatal(err)
 	}
