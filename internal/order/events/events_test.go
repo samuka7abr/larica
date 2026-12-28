@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	commonv1 "github.com/samuka7abr/larica/gen/larica/common/v1"
 	ordersv1 "github.com/samuka7abr/larica/gen/larica/events/orders/v1"
@@ -35,6 +36,31 @@ func TestEncode(t *testing.T) {
 			order.PaymentRequested{CustomerID: "c", AmountCents: 100},
 			&ordersv1.OrderEvent{Payload: &ordersv1.OrderEvent_PaymentRequested{PaymentRequested: &ordersv1.PaymentRequested{
 				CustomerId: "c", Amount: &commonv1.Money{AmountCents: 100, CurrencyCode: "BRL"},
+			}}},
+		},
+		"restaurant.approval_requested": {
+			order.ApprovalRequested{
+				RestaurantID: "r", ExpiresAt: at,
+				Items: []order.Item{{MenuItemID: "m", Name: "Burger", Quantity: 2, UnitPriceCents: 50}},
+			},
+			&ordersv1.OrderEvent{Payload: &ordersv1.OrderEvent_RestaurantApprovalRequested{RestaurantApprovalRequested: &ordersv1.RestaurantApprovalRequested{
+				RestaurantId: "r", ExpiresAt: timestamppb.New(at),
+				Items: []*ordersv1.OrderItem{{
+					MenuItemId: "m", Name: "Burger", Quantity: 2,
+					UnitPrice: &commonv1.Money{AmountCents: 50, CurrencyCode: "BRL"},
+				}},
+			}}},
+		},
+		"delivery.requested": {
+			order.DeliveryRequested{
+				RestaurantID: "r",
+				Pickup:       order.Location{Latitude: 1, Longitude: 2},
+				Dropoff:      order.Address{Text: "Rua Augusta, 100", Location: order.Location{Latitude: 3, Longitude: 4}},
+			},
+			&ordersv1.OrderEvent{Payload: &ordersv1.OrderEvent_DeliveryRequested{DeliveryRequested: &ordersv1.DeliveryRequested{
+				RestaurantId: "r", DropoffAddress: "Rua Augusta, 100",
+				Pickup:  &commonv1.GeoPoint{Latitude: 1, Longitude: 2},
+				Dropoff: &commonv1.GeoPoint{Latitude: 3, Longitude: 4},
 			}}},
 		},
 		"payment.refund_requested": {
