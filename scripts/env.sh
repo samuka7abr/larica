@@ -12,7 +12,8 @@ for name in \
 	ORDER_DB_PASSWORD \
 	PAYMENT_DB_PASSWORD \
 	RESTAURANT_DB_PASSWORD \
-	DELIVERY_DB_PASSWORD; do
+	DELIVERY_DB_PASSWORD \
+	JWT_SECRET; do
 	if ! grep -q "^$name=" "$file"; then
 		value=$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')
 		printf '%s=%s\n' "$name" "$value" >>"$file"

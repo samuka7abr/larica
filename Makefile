@@ -6,6 +6,9 @@ GOLANGCI_LINT ?= go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v
 # Contracts are compared with this branch.
 BREAKING_AGAINST ?= .git\#branch=origin/main
 
+# Owner of the token printed by "make token".
+CUSTOMER ?= alice
+
 .PHONY: help
 help: ## Lista os comandos
 	@grep -hE '^[a-z0-9-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "%-16s %s\n", $$1, $$2}'
@@ -41,6 +44,10 @@ env: ## Gera o .env com segredos locais aleatórios
 up: env ## Sobe o ambiente local
 	docker compose up --detach --wait postgres kafka
 	docker compose run --rm kafka-init
+
+.PHONY: token
+token: env ## Imprime um JWT de teste; use CUSTOMER=nome para outro cliente
+	@set -a; . ./.env; set +a; go run ./cmd/token -customer '$(CUSTOMER)'
 
 .PHONY: down
 down: ## Derruba o ambiente local e mantém os dados
