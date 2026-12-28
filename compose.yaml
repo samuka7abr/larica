@@ -56,7 +56,7 @@ services:
     entrypoint: ["/bin/sh", "/init.sh"]
     environment:
       BOOTSTRAP_SERVER: kafka:19092
-      TOPICS: orders payments restaurants deliveries
+      TOPICS: orders payments restaurants deliveries orders.payment.dlq
     volumes:
       - ./compose/kafka/init.sh:/init.sh:ro
     depends_on:
@@ -80,6 +80,26 @@ services:
       interval: 2s
       timeout: 3s
       retries: 15
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+
+  payment:
+    build:
+      context: .
+      args:
+        SERVICE: payment
+    environment:
+      DATABASE_URL: postgres://payment:${PAYMENT_DB_PASSWORD}@postgres:5432/payment?sslmode=disable
+      KAFKA_BROKERS: kafka:19092
+      # How the simulated provider misbehaves. Example, to refuse everything:
+      # PAYMENT_DECLINE_RATE=1 make up
+      PAYMENT_DECLINE_RATE: ${PAYMENT_DECLINE_RATE:-0}
+      PAYMENT_ERROR_RATE: ${PAYMENT_ERROR_RATE:-0}
+      PAYMENT_LATENCY: ${PAYMENT_LATENCY:-0s}
     restart: unless-stopped
     depends_on:
       postgres:

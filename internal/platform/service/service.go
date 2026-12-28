@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
 	"time"
 )
@@ -51,6 +52,22 @@ func Env(name string) (string, error) {
 	}
 	return value, nil
 }
+
+// EnvOr parses an optional environment variable.
+func EnvOr[T any](name string, fallback T, parse func(string) (T, error)) (T, error) {
+	text := os.Getenv(name)
+	if text == "" {
+		return fallback, nil
+	}
+	value, err := parse(text)
+	if err != nil {
+		return fallback, fmt.Errorf("environment variable %s: %w", name, err)
+	}
+	return value, nil
+}
+
+// Rate parses a number for EnvOr.
+func Rate(text string) (float64, error) { return strconv.ParseFloat(text, 64) }
 
 // ServeHTTP serves until ctx is done, then waits for the requests in progress.
 func ServeHTTP(ctx context.Context, address string, handler http.Handler) error {
