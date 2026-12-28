@@ -1,0 +1,8 @@
+common:
+  image:
+    repository: ghcr.io/samuka7abr/larica-delivery
+  env:
+    # Share of orders without an available driver, from 0 to 1.
+    DELIVERY_FAILURE_RATE: 0
+  secrets:
+    DATABASE_URL: {name: delivery, key: DATABASE_URL}
