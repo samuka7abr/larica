@@ -1,0 +1,198 @@
+// Package httpapi exposes the Order service to customers.
+package httpapi
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/samuka7abr/larica/internal/order"
+	"github.com/samuka7abr/larica/internal/order/app"
+	"github.com/samuka7abr/larica/internal/order/catalog"
+)
+
+const (
+	maxBodyBytes = 64 << 10
+	maxKeyLength = 255
+)
+
+// Verifier returns the customer ID of a valid token.
+type Verifier interface {
+	Verify(token string) (string, error)
+}
+
+// New returns the routes of the service.
+func New(service *app.Service, tokens Verifier) http.Handler {
+	api := &api{service: service, tokens: tokens}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
+	mux.HandleFunc("POST /orders", api.authenticated(api.create))
+	mux.HandleFunc("GET /orders/{id}", api.authenticated(api.get))
+	mux.HandleFunc("POST /orders/{id}/cancel", api.authenticated(api.cancel))
+	return mux
+}
+
+type api struct {
+	service *app.Service
+	tokens  Verifier
+}
+
+type handler func(w http.ResponseWriter, r *http.Request, customerID string)
+
+func (a *api) authenticated(next handler) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		scheme, token, _ := strings.Cut(r.Header.Get("Authorization"), " ")
+		customerID, err := a.tokens.Verify(token)
+		if err != nil || !strings.EqualFold(scheme, "Bearer") {
+			w.Header().Set("WWW-Authenticate", "Bearer")
+			writeError(w, http.StatusUnauthorized, "unauthorized", "a valid bearer token is required")
+			return
+		}
+		next(w, r, customerID)
+	}
+}
+
+// createRequest ignores unknown fields, including any price sent by the client.
+type createRequest struct {
+	RestaurantID string `json:"restaurant_id"`
+	Items        []struct {
+		MenuItemID string `json:"menu_item_id"`
+		Quantity   int    `json:"quantity"`
+	} `json:"items"`
+	Dropoff struct {
+		Address   string   `json:"address"`
+		Latitude  *float64 `json:"latitude"`
+		Longitude *float64 `json:"longitude"`
+	} `json:"dropoff"`
+}
+
+func (a *api) create(w http.ResponseWriter, r *http.Request, customerID string) {
+	key := r.Header.Get("Idempotency-Key")
+	if key == "" || len(key) > maxKeyLength {
+		writeError(w, http.StatusBadRequest, "invalid_idempotency_key", "the Idempotency-Key header must have from 1 to 255 bytes")
+		return
+	}
+	var body createRequest
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBodyBytes)).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_json", "the body must be a JSON object of at most 64 KiB")
+		return
+	}
+	if body.Dropoff.Latitude == nil || body.Dropoff.Longitude == nil {
+		writeError(w, http.StatusUnprocessableEntity, "invalid_order", "dropoff needs latitude and longitude")
+		return
+	}
+	command := app.CreateOrder{
+		RestaurantID: body.RestaurantID,
+		Dropoff: order.Address{
+			Text:     body.Dropoff.Address,
+			Location: order.Location{Latitude: *body.Dropoff.Latitude, Longitude: *body.Dropoff.Longitude},
+		},
+	}
+	for _, item := range body.Items {
+		command.Items = append(command.Items, app.ItemChoice(item))
+	}
+
+	created, err := a.service.Create(r.Context(), customerID, key, command)
+	if err != nil {
+		fail(r.Context(), w, err)
+		return
+	}
+	w.Header().Set("Location", "/orders/"+created.ID.String())
+	writeJSON(w, http.StatusAccepted, newResponse(created))
+}
+
+func (a *api) get(w http.ResponseWriter, r *http.Request, customerID string) {
+	a.withOrder(w, r, customerID, a.service.Get)
+}
+
+func (a *api) cancel(w http.ResponseWriter, r *http.Request, customerID string) {
+	a.withOrder(w, r, customerID, a.service.Cancel)
+}
+
+func (a *api) withOrder(w http.ResponseWriter, r *http.Request, customerID string,
+	action func(context.Context, string, uuid.UUID) (*order.Order, error),
+) {
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		fail(r.Context(), w, order.ErrNotFound)
+		return
+	}
+	o, err := action(r.Context(), customerID, id)
+	if err != nil {
+		fail(r.Context(), w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, newResponse(o))
+}
+
+type itemResponse struct {
+	MenuItemID     string `json:"menu_item_id"`
+	Name           string `json:"name"`
+	Quantity       int    `json:"quantity"`
+	UnitPriceCents int64  `json:"unit_price_cents"`
+}
+
+type orderResponse struct {
+	ID           uuid.UUID      `json:"id"`
+	RestaurantID string         `json:"restaurant_id"`
+	Status       string         `json:"status"`
+	CancelReason string         `json:"cancel_reason,omitempty"`
+	Items        []itemResponse `json:"items"`
+	TotalCents   int64          `json:"total_cents"`
+	CreatedAt    time.Time      `json:"created_at"`
+	UpdatedAt    time.Time      `json:"updated_at"`
+}
+
+func newResponse(o *order.Order) orderResponse {
+	items := make([]itemResponse, len(o.Items))
+	for i, item := range o.Items {
+		items[i] = itemResponse(item)
+	}
+	return orderResponse{
+		ID:           o.ID,
+		RestaurantID: o.RestaurantID,
+		Status:       string(o.Status),
+		CancelReason: string(o.CancelReason),
+		Items:        items,
+		TotalCents:   o.TotalCents,
+		CreatedAt:    o.CreatedAt,
+		UpdatedAt:    o.UpdatedAt,
+	}
+}
+
+func fail(ctx context.Context, w http.ResponseWriter, err error) {
+	var invalid *order.ValidationError
+	switch {
+	case errors.Is(err, order.ErrNotFound):
+		writeError(w, http.StatusNotFound, "not_found", "order not found")
+	case errors.Is(err, order.ErrNotCancellable):
+		writeError(w, http.StatusConflict, "not_cancellable", err.Error())
+	case errors.Is(err, app.ErrKeyReused):
+		writeError(w, http.StatusConflict, "idempotency_key_reused", err.Error())
+	case errors.As(err, &invalid):
+		writeError(w, http.StatusUnprocessableEntity, "invalid_order", invalid.Error())
+	case errors.Is(err, catalog.ErrUnknownRestaurant),
+		errors.Is(err, catalog.ErrUnknownItem),
+		errors.Is(err, catalog.ErrItemUnavailable):
+		writeError(w, http.StatusUnprocessableEntity, "not_on_the_menu", err.Error())
+	default:
+		slog.ErrorContext(ctx, "request failed", "error", err)
+		writeError(w, http.StatusInternalServerError, "internal", "internal error")
+	}
+}
+
+func writeError(w http.ResponseWriter, status int, code, message string) {
+	writeJSON(w, status, map[string]any{"error": map[string]string{"code": code, "message": message}})
+}
+
+func writeJSON(w http.ResponseWriter, status int, body any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(body) // the client is gone, nothing to do
+}
