@@ -1,5 +1,7 @@
 package order
 
+import "time"
+
 // Event is something the Order service tells the others. The adapters give it
 // an ID and turn it into the Kafka contract.
 type Event interface{ event() }
@@ -18,6 +20,20 @@ type PaymentRequested struct {
 	AmountCents int64
 }
 
+// ApprovalRequested asks Restaurant to accept the order.
+type ApprovalRequested struct {
+	RestaurantID string
+	Items        []Item
+	ExpiresAt    time.Time
+}
+
+// DeliveryRequested asks Delivery for a driver.
+type DeliveryRequested struct {
+	RestaurantID string
+	Pickup       Location
+	Dropoff      Address
+}
+
 // RefundRequested asks Payment to return the money.
 type RefundRequested struct {
 	PaymentID   string
@@ -25,6 +41,8 @@ type RefundRequested struct {
 	Reason      CancelReason
 }
 
-func (StatusChanged) event()    {}
-func (PaymentRequested) event() {}
-func (RefundRequested) event()  {}
+func (StatusChanged) event()     {}
+func (PaymentRequested) event()  {}
+func (ApprovalRequested) event() {}
+func (DeliveryRequested) event() {}
+func (RefundRequested) event()   {}

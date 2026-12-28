@@ -44,6 +44,21 @@ func Encode(eventID, orderID uuid.UUID, at time.Time, event order.Event) (outbox
 			CustomerId: e.CustomerID,
 			Amount:     money(e.AmountCents),
 		}}
+	case order.ApprovalRequested:
+		envelope.Metadata.Type = "restaurant.approval_requested"
+		envelope.Payload = &ordersv1.OrderEvent_RestaurantApprovalRequested{RestaurantApprovalRequested: &ordersv1.RestaurantApprovalRequested{
+			RestaurantId: e.RestaurantID,
+			Items:        items(e.Items),
+			ExpiresAt:    timestamppb.New(e.ExpiresAt),
+		}}
+	case order.DeliveryRequested:
+		envelope.Metadata.Type = "delivery.requested"
+		envelope.Payload = &ordersv1.OrderEvent_DeliveryRequested{DeliveryRequested: &ordersv1.DeliveryRequested{
+			RestaurantId:   e.RestaurantID,
+			Pickup:         point(e.Pickup),
+			Dropoff:        point(e.Dropoff.Location),
+			DropoffAddress: e.Dropoff.Text,
+		}}
 	case order.RefundRequested:
 		envelope.Metadata.Type = "payment.refund_requested"
 		envelope.Payload = &ordersv1.OrderEvent_PaymentRefundRequested{PaymentRefundRequested: &ordersv1.PaymentRefundRequested{
@@ -64,6 +79,23 @@ func Encode(eventID, orderID uuid.UUID, at time.Time, event order.Event) (outbox
 
 func money(cents int64) *commonv1.Money {
 	return &commonv1.Money{AmountCents: cents, CurrencyCode: currency}
+}
+
+func point(l order.Location) *commonv1.GeoPoint {
+	return &commonv1.GeoPoint{Latitude: l.Latitude, Longitude: l.Longitude}
+}
+
+func items(all []order.Item) []*ordersv1.OrderItem {
+	converted := make([]*ordersv1.OrderItem, len(all))
+	for i, item := range all {
+		converted[i] = &ordersv1.OrderItem{
+			MenuItemId: item.MenuItemID,
+			Name:       item.Name,
+			Quantity:   uint32(item.Quantity), //nolint:gosec // the domain limits the quantity
+			UnitPrice:  money(item.UnitPriceCents),
+		}
+	}
+	return converted
 }
 
 func status(s order.Status) ordersv1.OrderStatus {
