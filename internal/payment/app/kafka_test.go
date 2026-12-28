@@ -104,10 +104,11 @@ func TestCrashAfterTheProviderAnswered(t *testing.T) {
 	t.Parallel()
 	broker := testenv.SharedKafka(t)
 	f := newFixture(t, simulator.Config{})
-	// The provider charges, and then the transaction cannot be finished.
-	_, err := f.pool.Exec(t.Context(), `
+	// The provider charges, and then the transaction cannot be finished. Only
+	// for this order: one from another test could block the partition.
+	_, err := f.pool.Exec(t.Context(), fmt.Sprintf(`
 		CREATE FUNCTION crash() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE 'crash'; END $$;
-		CREATE TRIGGER crash BEFORE INSERT ON outbox FOR EACH ROW EXECUTE FUNCTION crash()`)
+		CREATE TRIGGER crash BEFORE INSERT ON outbox FOR EACH ROW WHEN (NEW.key = '%s') EXECUTE FUNCTION crash()`, f.orderID))
 	if err != nil {
 		t.Fatal(err)
 	}
