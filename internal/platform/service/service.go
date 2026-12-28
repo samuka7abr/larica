@@ -21,9 +21,11 @@ import (
 const (
 	healthCheckTimeout = 2 * time.Second
 	readTimeout        = 10 * time.Second
-	shutdownTimeout    = 10 * time.Second
 	flushTimeout       = 3 * time.Second
 )
+
+// ShutdownTimeout limits how long a server waits for the requests in progress.
+const ShutdownTimeout = 10 * time.Second
 
 // Run is a service. It calls ready once, when it can do its work.
 type Run func(ctx context.Context, ready func()) error
@@ -130,7 +132,7 @@ func ServeHTTP(ctx context.Context, address string, handler http.Handler, ready 
 		return fmt.Errorf("serve HTTP: %w", err)
 	case <-ctx.Done():
 	}
-	shutdown, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
+	shutdown, cancel := context.WithTimeout(context.WithoutCancel(ctx), ShutdownTimeout)
 	defer cancel()
 	if err := server.Shutdown(shutdown); err != nil {
 		return fmt.Errorf("shut down HTTP: %w", err)

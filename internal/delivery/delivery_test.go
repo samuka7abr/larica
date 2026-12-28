@@ -104,3 +104,34 @@ func TestLocationOutOfTheMap(t *testing.T) {
 		t.Error("São Paulo is invalid")
 	}
 }
+
+func TestTheWholeDelivery(t *testing.T) {
+	d := assigned(t, "ana")
+	step := func(name string, action func(string, time.Time) (delivery.Event, error), want delivery.Event) {
+		t.Helper()
+		if event, err := action("ana", start); err != nil || event != want {
+			t.Errorf("%s: got %#v, %v, want %#v", name, event, err, want)
+		}
+	}
+	arrive := func(string, time.Time) (delivery.Event, error) { return d.Arrive(start) }
+
+	if _, err := arrive("", start); !errors.Is(err, delivery.ErrWrongStatus) {
+		t.Errorf("arrived without the order: %v", err)
+	}
+	if _, err := d.ConfirmDelivery("ana", start); !errors.Is(err, delivery.ErrWrongStatus) {
+		t.Errorf("delivered without the order: %v", err)
+	}
+	step("pickup", d.ConfirmPickup, delivery.PickedUp{})
+	step("repeated pickup", d.ConfirmPickup, nil)
+	step("arrival", arrive, delivery.DriverNearby{})
+	step("repeated arrival", arrive, nil)
+	if _, err := d.TakeBack(start.Add(24 * time.Hour)); !errors.Is(err, delivery.ErrWrongStatus) {
+		t.Errorf("replaced a driver who has the order: %v", err)
+	}
+	step("delivery", d.ConfirmDelivery, delivery.Completed{})
+	step("repeated delivery", d.ConfirmDelivery, nil)
+	step("late pickup", d.ConfirmPickup, nil)
+	if d.Status != delivery.StatusCompleted || d.Active() {
+		t.Errorf("got %+v", d)
+	}
+}

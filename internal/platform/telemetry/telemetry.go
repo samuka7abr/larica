@@ -9,6 +9,7 @@ import (
 	"os"
 	"slices"
 
+	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
@@ -18,6 +19,7 @@ import (
 	"go.opentelemetry.io/otel/sdk/resource"
 	"go.opentelemetry.io/otel/sdk/trace"
 	oteltrace "go.opentelemetry.io/otel/trace"
+	"google.golang.org/grpc/stats"
 
 	commonv1 "github.com/samuka7abr/larica/gen/larica/common/v1"
 )
@@ -91,6 +93,16 @@ func HTTPHandler(next http.Handler) http.Handler {
 		otelhttp.WithFilter(func(r *http.Request) bool {
 			return !slices.Contains([]string{"/healthz", "/readyz", "/metrics"}, r.URL.Path)
 		}),
+	)
+}
+
+// GRPCHandler starts a trace for each call of the traced methods. As in
+// HTTPHandler, the trace sent by the client is only linked.
+func GRPCHandler(traced func(method string) bool) stats.Handler {
+	return otelgrpc.NewServerHandler(
+		otelgrpc.WithPropagators(propagator),
+		otelgrpc.WithPublicEndpoint(),
+		otelgrpc.WithFilter(func(info *stats.RPCTagInfo) bool { return traced(info.FullMethodName) }),
 	)
 }
 

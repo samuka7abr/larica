@@ -84,14 +84,47 @@ func (s *Service) Assign(ctx context.Context, deliveryID uuid.UUID, driverID str
 	})
 }
 
+// ConfirmPickup records that the driver has the order. It returns
+// delivery.ErrNotFound if the delivery was never theirs, and
+// delivery.ErrWrongStatus if they have lost it.
+func (s *Service) ConfirmPickup(ctx context.Context, driverID string, deliveryID uuid.UUID) error {
+	return s.change(ctx, deliveryID, func(d *delivery.Delivery, now time.Time) (delivery.Event, error) {
+		return d.ConfirmPickup(driverID, now)
+	})
+}
+
+// ConfirmDelivery records that the customer has the order, and frees the
+// driver. The errors are those of ConfirmPickup.
+func (s *Service) ConfirmDelivery(ctx context.Context, driverID string, deliveryID uuid.UUID) error {
+	return s.change(ctx, deliveryID, func(d *delivery.Delivery, now time.Time) (delivery.Event, error) {
+		return d.ConfirmDelivery(driverID, now)
+	})
+}
+
+// change locks a delivery and applies the transition in a transaction of its
+// own.
+func (s *Service) change(ctx context.Context, id uuid.UUID, transition transition) error {
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		d, err := postgres.Lock(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		return s.apply(ctx, tx, d, transition)
+	})
+}
+
 // transition is a method of the domain.
 type transition func(d *delivery.Delivery, now time.Time) (delivery.Event, error)
 
 // apply changes a delivery locked by tx, and stores it with its event.
 func (s *Service) apply(ctx context.Context, tx pgx.Tx, d delivery.Delivery, transition transition) error {
+	previous := d.Status
 	event, err := transition(&d, s.timestamp())
 	if err != nil {
 		return err
+	}
+	if event == nil && d.Status == previous {
+		return nil // repeated
 	}
 	if err := postgres.Update(ctx, tx, d); err != nil {
 		return err
