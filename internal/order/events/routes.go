@@ -34,13 +34,18 @@ func Routes(apply Apply) []consumer.Route {
 }
 
 func route[E consumer.Envelope](topic string, apply Apply, convert func(E) (order.Reply, error)) consumer.Route {
-	return consumer.NewRoute(topic, func(ctx context.Context, tx pgx.Tx, meta consumer.Metadata, event E) error {
+	return consumer.NewRoute(topic, handler(apply, convert))
+}
+
+// handler skips the events that convert to no reply.
+func handler[E consumer.Envelope](apply Apply, convert func(E) (order.Reply, error)) consumer.Handler[E] {
+	return func(ctx context.Context, tx pgx.Tx, meta consumer.Metadata, event E) error {
 		reply, err := convert(event)
-		if err != nil {
+		if err != nil || reply == nil {
 			return err
 		}
 		return apply(ctx, tx, meta.OrderID, reply)
-	})
+	}
 }
 
 func paymentReply(event *paymentsv1.PaymentEvent) (order.Reply, error) {
@@ -81,6 +86,8 @@ func deliveryReply(event *deliveriesv1.DeliveryEvent) (order.Reply, error) {
 		return order.OrderPickedUp{}, nil
 	case *deliveriesv1.DeliveryEvent_DeliveryCompleted:
 		return order.OrderDelivered{}, nil
+	case *deliveriesv1.DeliveryEvent_DeliveryDriverNearby:
+		return nil, nil // only for the real-time gateway
 	default:
 		return nil, unexpected(payload)
 	}

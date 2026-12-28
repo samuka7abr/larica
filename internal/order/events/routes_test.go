@@ -1,8 +1,12 @@
 package events
 
 import (
+	"context"
 	"errors"
 	"testing"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	deliveriesv1 "github.com/samuka7abr/larica/gen/larica/events/deliveries/v1"
 	paymentsv1 "github.com/samuka7abr/larica/gen/larica/events/payments/v1"
@@ -42,4 +46,17 @@ func TestReplies(t *testing.T) {
 	check(t, deliveryReply, &deliveriesv1.DeliveryEvent{Payload: &deliveriesv1.DeliveryEvent_DeliveryPickedUp{}}, order.OrderPickedUp{})
 	check(t, deliveryReply, &deliveriesv1.DeliveryEvent{Payload: &deliveriesv1.DeliveryEvent_DeliveryCompleted{}}, order.OrderDelivered{})
 	check(t, deliveryReply, &deliveriesv1.DeliveryEvent{}, nil)
+}
+
+func TestDriverNearbyDoesNotReachTheOrder(t *testing.T) {
+	handle := handler(func(_ context.Context, _ pgx.Tx, _ uuid.UUID, reply order.Reply) error {
+		t.Errorf("applied %#v", reply)
+		return nil
+	}, deliveryReply)
+	nearby := &deliveriesv1.DeliveryEvent{Payload: &deliveriesv1.DeliveryEvent_DeliveryDriverNearby{
+		DeliveryDriverNearby: &deliveriesv1.DeliveryDriverNearby{DeliveryId: "d"},
+	}}
+	if err := handle(t.Context(), nil, consumer.Metadata{}, nearby); err != nil {
+		t.Errorf("got %v, want it ignored", err)
+	}
 }

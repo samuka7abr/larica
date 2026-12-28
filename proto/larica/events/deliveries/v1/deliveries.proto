@@ -5,7 +5,7 @@ package larica.events.deliveries.v1;
 import "larica/common/v1/common.proto";
 
 // DeliveryEvent is the only message in the "deliveries" topic.
-// Producer: Delivery (a stub until M3, when DriverNearby is added).
+// Producer: Delivery (a stub until the real service of M3).
 message DeliveryEvent {
   larica.common.v1.EventMetadata metadata = 1;
   oneof payload {
@@ -13,6 +13,7 @@ message DeliveryEvent {
     DeliveryFailed delivery_failed = 11;
     DeliveryPickedUp delivery_picked_up = 12;
     DeliveryCompleted delivery_completed = 13;
+    DeliveryDriverNearby delivery_driver_nearby = 14;
   }
 }
 
@@ -35,5 +36,10 @@ message DeliveryPickedUp {
 }
 
 message DeliveryCompleted {
+  string delivery_id = 1;
+}
+
+// DeliveryDriverNearby is sent at most once per delivery, after the pickup.
+message DeliveryDriverNearby {
   string delivery_id = 1;
 }
