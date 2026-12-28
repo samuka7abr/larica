@@ -9,10 +9,11 @@ import (
 	"github.com/samuka7abr/larica/internal/order"
 )
 
-func TestOnlyPaymentAndRestaurantHaveDeadlines(t *testing.T) {
+func TestOnlyPaymentRestaurantAndDeliveryHaveDeadlines(t *testing.T) {
 	want := map[order.Status]time.Time{
 		order.StatusPendingPayment:     now.Add(timeouts.Payment),
 		order.StatusAwaitingRestaurant: now.Add(timeouts.Restaurant),
+		order.StatusPreparing:          now.Add(timeouts.Delivery),
 	}
 	for _, status := range order.Statuses() {
 		if got := inStatus(t, status).Deadline; !got.Equal(want[status]) {
@@ -29,6 +30,7 @@ func TestExpire(t *testing.T) {
 	}{
 		order.StatusPendingPayment:     {order.StatusCancelled, order.ReasonPaymentTimeout, false},
 		order.StatusAwaitingRestaurant: {order.StatusRefunding, order.ReasonRestaurantTimeout, true},
+		order.StatusPreparing:          {order.StatusRefunding, order.ReasonNoDriverAvailable, true},
 	}
 	for _, status := range order.Statuses() {
 		t.Run(string(status), func(t *testing.T) {
@@ -93,5 +95,17 @@ func TestAcceptanceAfterTheDeadlineIsIgnored(t *testing.T) {
 	}
 	if _, err := o.Handle(order.RestaurantAccepted{}, timeouts, o.Deadline.Add(-time.Microsecond)); err != nil {
 		t.Fatalf("refused in time: %v", err)
+	}
+}
+
+// Unlike the restaurant, Delivery is not told this deadline. Until the order is
+// expired, a driver is still better than a refund.
+func TestDriverAssignedAfterTheDeadlineIsAccepted(t *testing.T) {
+	o := inStatus(t, order.StatusPreparing)
+	if _, err := o.Handle(order.DriverAssigned{}, timeouts, o.Deadline.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if o.Status != order.StatusDriverAssigned || !o.Deadline.IsZero() {
+		t.Fatalf("order is %s, deadline %s", o.Status, o.Deadline)
 	}
 }
