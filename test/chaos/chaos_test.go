@@ -1,9 +1,8 @@
-//go:build chaos || kindchaos
+//go:build chaos
 
 // Package chaos_test breaks the system on purpose, one failure per test, while
 // orders are being created, and then judges the whole system with the verifier
-// of the invariants (docs/M4.md). "make chaos" does it to the Compose
-// environment, and "make kind-chaos" to a kind cluster, in the kind_* files.
+// of the invariants (docs/M4.md). Run it with "make chaos".
 package chaos_test
 
 import (
@@ -28,19 +27,12 @@ import (
 	"github.com/samuka7abr/larica/internal/platform/testenv"
 )
 
-// Where the system under test listens. The defaults are those of Compose.
-var (
-	api      = fromEnv("CHAOS_API", "http://localhost:8080")
-	broker   = fromEnv("CHAOS_BROKER", "localhost:9092")
-	postgres = fromEnv("CHAOS_POSTGRES", "localhost:5432")
+// Where Compose publishes the system under test.
+const (
+	api      = "http://localhost:8080"
+	broker   = "localhost:9092"
+	postgres = "localhost:5432"
 )
-
-func fromEnv(name, otherwise string) string {
-	if value := os.Getenv(name); value != "" {
-		return value
-	}
-	return otherwise
-}
 
 const (
 	// Orders created per second while the system is being broken.

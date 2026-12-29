@@ -1,16 +1,15 @@
 # larica
 
-Event-driven food delivery platform in Go. Kafka, saga orchestration, real-time tracking, GitOps with Helm and Argo CD.
+Event-driven food delivery platform in Go. Kafka, saga orchestration, real-time tracking.
 
-> Work in progress. The main flow runs end to end with no stub (M5). What is still open in the plans of M2 to M4 needs the cloud or the cluster.
+> Work in progress. The main flow runs end to end with no stub (M5). What is still open is listed in the plans.
 
 - [Product requirements](docs/PRD.md) (Portuguese)
 - [Decisions made along the way](docs/DECISOES.md) (Portuguese)
-- [What the cluster must provide](docs/PLATAFORMA.md) (Portuguese)
 - [Load test report](docs/CARGA.md) and [postmortem of a failure found by the chaos tests](docs/POSTMORTEM.md) (Portuguese)
 - Plans of each milestone: [M1](docs/M1.md), [M2](docs/M2.md), [M3](docs/M3.md), [M4](docs/M4.md) and [M5](docs/M5.md) (Portuguese)
 
-Study project. All payments are simulated. The infrastructure lives in another repository: larica is the workload that validates it.
+Study project. All payments are simulated. This repository holds only the software: its infrastructure lives elsewhere.
 
 ## Running it
 
@@ -143,19 +142,14 @@ SIM_DRIVERS=0 make up               # there is never a driver
 docker compose stop payment         # orders wait, then go on or expire
 ```
 
-`make e2e` starts everything and runs scenarios like these, including one minute without Payment, every event delivered twice and a cancellation while the restaurant has not answered. It also follows orders on the page in a browser, restarting services during the delivery. `make kind-scenarios` runs the same scenarios on Kubernetes, in a kind cluster installed from Git by Argo CD, behind Envoy Gateway.
+`make e2e` starts everything and runs scenarios like these, including one minute without Payment, every event delivered twice and a cancellation while the restaurant has not answered. It also follows orders on the page in a browser, restarting services during the delivery.
 
 ## Development
 
 ```sh
 make lint test   # linters and tests, against real containers
 make e2e         # end-to-end scenarios, about 6 minutes; also needs Node and the Chromium of Playwright
-make kind-e2e    # the same system on Kubernetes, in a disposable kind cluster
-make kind-scenarios  # the scenarios of e2e on that system, about 30 minutes
 make proto       # validates the contracts and regenerates gen/
-make charts      # lints, renders and checks the Helm charts
 make sqlc        # regenerates the code of the SQL queries
 make help        # everything else
 ```
-
-`make kind` only starts the cluster, with the API on the same port as Compose, so stop one before starting the other. `make kind-down` deletes it. Nothing else has to be installed: kind and Helm run through Go, and the cluster never touches your own kubeconfig.

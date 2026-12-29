@@ -1,4 +1,0 @@
-# Values of the four services.
-common:
-  kafka:
-    brokers: larica-kafka-bootstrap:9092

@@ -1,5 +1,0 @@
-apiVersion: v2
-name: common
-description: Everything that the charts of the services share
-type: library
-version: 0.1.0
