@@ -1,4 +1,0 @@
-apiVersion: v2
-name: postgres
-description: Postgres for disposable clusters. A real environment brings its own
-version: 0.1.0

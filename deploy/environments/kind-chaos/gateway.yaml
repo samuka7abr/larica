@@ -1,4 +1,0 @@
-# The port of the machine reaches the node of the control plane, and the proxy of
-# the gateway runs on a worker: any node has to forward to it.
-envoyService:
-  externalTrafficPolicy: Cluster

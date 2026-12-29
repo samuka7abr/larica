@@ -1,7 +1,0 @@
-common:
-  replicas: 2
-  env:
-    # The page orders through the gateway, which serves it too: one origin, so
-    # the browser sends no preflight, which the gateway would refuse.
-    ORDER_API_URL: http://localhost:8080
-    RESTAURANT_API_URL: http://localhost:8080
