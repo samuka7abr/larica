@@ -8,6 +8,8 @@ image:
   tag: "" # required: the SHA of the commit
 
 kafka:
+  # Off for a service that does not use Kafka.
+  enabled: true
   brokers: "" # required: host:port, separated by commas
 
 tracing:

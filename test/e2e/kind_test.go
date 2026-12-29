@@ -3,8 +3,10 @@
 package e2e_test
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"maps"
 	"net/http"
 	"os"
@@ -15,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/samuka7abr/larica/internal/platform/auth"
 	"github.com/samuka7abr/larica/internal/platform/testenv"
 )
 
@@ -80,6 +83,14 @@ func slowPayments(t *testing.T) {
 	}
 	release("upgrade", "payment", "charts/payment", "--reuse-values", "--set", "common.env.PAYMENT_LATENCY=1s")
 	t.Cleanup(func() { release("rollback", "payment") })
+	// Helm returns when the new pod is ready. The old one may still be
+	// charging, without the latency, until it is gone.
+	testenv.Eventually(t, patience, func() error {
+		if got := len(pods(t, "--namespace", "larica", "--selector", "app.kubernetes.io/name=payment")); got != 1 {
+			return fmt.Errorf("%d pods of payment", got)
+		}
+		return nil
+	})
 }
 
 // replacePod deletes the pod of a service without waiting for it to stop, and
@@ -123,6 +134,18 @@ func TestOrderIsDeliveredInTheCluster(t *testing.T) {
 // highest memory, in MiB.
 type usage struct{ cpu, peakCPU, memory float64 }
 
+// highestReplica keeps, for each container, the highest values of its replicas,
+// because the limits are per replica.
+func highestReplica(replicas map[string]usage) map[string]usage {
+	highest := map[string]usage{}
+	for key, u := range replicas {
+		name, _, _ := strings.Cut(key, "@")
+		h := highest[name]
+		highest[name] = usage{max(h.cpu, u.cpu), max(h.peakCPU, u.peakCPU), max(h.memory, u.memory)}
+	}
+	return highest
+}
+
 // watchUsage samples the containers of the platform until stop is called.
 func watchUsage(t *testing.T) (stop func() map[string]usage) {
 	t.Helper()
@@ -151,7 +174,8 @@ func watchUsage(t *testing.T) (stop func() map[string]usage) {
 		for _, s := range all.Stats {
 			switch labels := s.Attributes.Labels; labels["io.kubernetes.pod.namespace"] {
 			case "larica", "strimzi":
-				samples[labels["io.kubernetes.container.name"]] = s
+				// Replicas are sampled apart, as container@pod.
+				samples[labels["io.kubernetes.container.name"]+"@"+labels["io.kubernetes.pod.name"]] = s
 			}
 		}
 		return samples, err
@@ -181,7 +205,7 @@ func watchUsage(t *testing.T) (stop func() map[string]usage) {
 			select {
 			case <-tick.C:
 			case <-stopping:
-				result <- measured
+				result <- highestReplica(measured)
 				return
 			}
 		}
@@ -253,5 +277,52 @@ func TestNoOrderIsStuckAfterAPodRestarts(t *testing.T) {
 			replacePod(t, service)
 			t.Logf("orders by status: %v, %s after the restart", waitFinal(t, 5*time.Minute, ids), time.Since(started))
 		})
+	}
+}
+
+// The two replicas of Delivery and of realtime share the drivers, the positions
+// and the events, so an order is followed whichever of them answers.
+func TestOrderIsTrackedInTheCluster(t *testing.T) {
+	for _, service := range []string{"delivery", "realtime"} {
+		if got := len(pods(t, "--namespace", "larica", "--selector", "app.kubernetes.io/name="+service)); got != 2 {
+			t.Fatalf("got %d pods of %s, want 2", got, service)
+		}
+	}
+	tokens, err := auth.NewTokens(os.Getenv("JWT_SECRET"), auth.Customer, time.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, err := tokens.Issue(customer, 5*time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := createOrders(t, 1)[0]
+	ctx, cancel := context.WithTimeout(t.Context(), patience)
+	defer cancel()
+	var response *http.Response
+	testenv.Eventually(t, patience, func() error { // realtime may not know the order yet
+		r, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://localhost:8082/tracking/orders/"+id, nil)
+		if err != nil {
+			return err
+		}
+		r.Header.Set("Authorization", "Bearer "+token)
+		if response, err = http.DefaultClient.Do(r); err != nil { //nolint:bodyclose // closed below
+			return err
+		}
+		if response.StatusCode != http.StatusOK {
+			_ = response.Body.Close()
+			return fmt.Errorf("got %s", response.Status)
+		}
+		return nil
+	})
+	defer func() { _ = response.Body.Close() }()
+	stream, err := io.ReadAll(response.Body) // ends with the order
+	if err != nil {
+		t.Fatalf("read the stream: %v\n%s", err, stream)
+	}
+	for _, want := range []string{"event: location\n", "id: delivered\n"} {
+		if !strings.Contains(string(stream), want) {
+			t.Errorf("no %q in the stream:\n%s", want, stream)
+		}
 	}
 }

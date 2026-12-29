@@ -27,16 +27,23 @@ const (
 	patience = 60 * time.Second
 )
 
-func request(t *testing.T, method, path, body string) (id, status string) {
+// customerToken signs a token of the customer of the tests.
+func customerToken(t *testing.T, ttl time.Duration) string {
 	t.Helper()
 	tokens, err := auth.NewTokens(os.Getenv("JWT_SECRET"), auth.Customer, time.Now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	token, err := tokens.Issue(customer, time.Minute)
+	token, err := tokens.Issue(customer, ttl)
 	if err != nil {
 		t.Fatal(err)
 	}
+	return token
+}
+
+func request(t *testing.T, method, path, body string) (id, status string) {
+	t.Helper()
+	token := customerToken(t, time.Minute)
 	r, err := http.NewRequestWithContext(t.Context(), method, api+path, bytes.NewBufferString(body))
 	if err != nil {
 		t.Fatal(err)

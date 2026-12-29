@@ -48,8 +48,14 @@ web-test: ## Testa a página de acompanhamento (precisa do Node e de um Chromium
 	cd test/web && npm ci --no-audit --no-fund && npx playwright test $(PLAYWRIGHT_FLAGS)
 
 .PHONY: e2e
-e2e: up ## Sobe tudo e roda os cenários de ponta a ponta (cerca de 2 minutos)
+e2e: up ## Sobe tudo e roda os cenários de ponta a ponta (cerca de 6 minutos; precisa do Node e de um Chromium)
 	@set -a; . ./.env; set +a; go test -tags e2e -count 1 -timeout 15m -v ./test/e2e
+	cd test/web && npm ci --no-audit --no-fund && npx playwright test --config live.config.js $(PLAYWRIGHT_FLAGS)
+
+.PHONY: demo
+demo: export SIM_SPEEDUP ?= 4
+demo: up ## Cria um pedido e imprime o link da página que o acompanha
+	@./scripts/demo.sh
 
 .PHONY: load-smoke
 load-smoke: up ## Cria 5 pedidos por segundo por 30 s e falha por erro ou pedido sem estado final
@@ -70,7 +76,7 @@ routes: ## Grava as rotas do simulador (servidor OSRM em OSRM_URL)
 
 .PHONY: charts
 charts: ## Valida os charts (sem Docker e sem cluster)
-	@set -e; for chart in order payment restaurant delivery; do \
+	@set -e; for chart in order payment restaurant delivery realtime simulator; do \
 		$(HELM) dependency build charts/$$chart; \
 		$(HELM) lint --strict charts/$$chart --values test/charts/values.yaml; \
 		$(HELM) template $$chart charts/$$chart --values test/charts/values.yaml --set common.podMonitor.enabled=true --set common.replicas=2 | \

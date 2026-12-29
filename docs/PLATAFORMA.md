@@ -11,15 +11,15 @@ Um teste (`make charts`) falha quando um serviço, variável, segredo ou tópico
 | GitOps com Argo CD | 6 | Sem manifestos de instalação para um ambiente real |
 | Entrada com Envoy Gateway | 8 | Sem acesso de fora ao Order |
 
-O [M3](M3.md) (Redis, posição dos entregadores, tempo real) já roda no compose, mas o `realtime` e o `simulator` ainda não têm chart nem imagem publicada. Veja [M3](#m3-realtime-simulator-e-redis).
+O [M3](M3.md) (Redis, posição dos entregadores, tempo real) já tem chart e imagem de todos os serviços. Falta a entrada pelo Envoy (tarefa 13 do M3, junto com a 8 do M2). Veja [M3](#m3-realtime-simulator-e-redis).
 
 ## O que o larica entrega
 
 | Item | Onde está |
 | --- | --- |
-| Imagens | `ghcr.io/samuka7abr/larica-order`, `ghcr.io/samuka7abr/larica-payment`, `ghcr.io/samuka7abr/larica-restaurant`, `ghcr.io/samuka7abr/larica-delivery` |
-| Charts | `charts/order`, `charts/payment`, `charts/restaurant`, `charts/delivery`, sobre a biblioteca `charts/common` |
-| Painéis do Grafana | `deploy/dashboards/larica.json` e `deploy/dashboards/traces.json` |
+| Imagens | `ghcr.io/samuka7abr/larica-order`, `ghcr.io/samuka7abr/larica-payment`, `ghcr.io/samuka7abr/larica-restaurant`, `ghcr.io/samuka7abr/larica-delivery`, `ghcr.io/samuka7abr/larica-realtime`, `ghcr.io/samuka7abr/larica-simulator` |
+| Charts | `charts/order`, `charts/payment`, `charts/restaurant`, `charts/delivery`, `charts/realtime`, `charts/simulator`, sobre a biblioteca `charts/common` |
+| Painéis do Grafana | `deploy/dashboards/larica.json`, `deploy/dashboards/realtime.json` e `deploy/dashboards/traces.json` |
 | Cluster local | `deploy/kafka`, `deploy/postgres`, `deploy/strimzi` e `deploy/environments/kind` (`make kind`) |
 | Manifestos de GitOps | Pendente, veja [GitOps](#gitops-pendente) |
 
@@ -109,7 +109,7 @@ As conexões contam os CPUs do nó, e não o limite do pod. Confira o `max_conne
 | --- | --- |
 | Endpoint | `/metrics` na porta 9100 (`metrics`) de cada pod. Não está em nenhum `Service` |
 | Coleta | `PodMonitor`, ou descoberta de pods. O chart não põe rótulos extras no `PodMonitor`: o Prometheus precisa selecioná-lo mesmo assim |
-| Métricas próprias | `larica_consumer_lag`, `larica_dead_letters_total`, `larica_order_transitions_total`, `larica_saga_duration_seconds`, `larica_order_oldest_seconds`, `larica_cleanup_deleted_rows_total` |
+| Métricas próprias | `larica_consumer_lag`, `larica_dead_letters_total`, `larica_order_transitions_total`, `larica_saga_duration_seconds`, `larica_order_oldest_seconds`, `larica_cleanup_deleted_rows_total`; do tempo real, `larica_location_latency_seconds`, `larica_connected_drivers`, `larica_tracking_clients`, `larica_pings_total`, `larica_assignment_duration_seconds` |
 | Painéis | Esperam fontes de dados do Grafana com uid `prometheus` e `tempo` (modelo em `compose/grafana/datasources.yml`) |
 
 Cada réplica informa o lag do grupo inteiro: agregue com `max`, não com `sum`.
@@ -126,7 +126,7 @@ Como o gateway recebe a chave e quais rotas ele cria será escrito na tarefa 8.
 
 ### M3: realtime, simulator e Redis
 
-Não há chart nem imagem publicada para o `realtime` e o `simulator` (tarefa 13 do M3). No kind, o Redis e o `simulator` sobem por manifestos simples de `deploy/environments/kind`. Dos charts, só o `delivery` usa Redis. O que o cluster vai precisar:
+O `realtime` e o `simulator` têm chart. O Redis no kind é um manifesto simples de `deploy/environments/kind`, com a imagem oficial. O `simulator` é para ambiente de teste e roda com uma só réplica: duas teriam entregadores com o mesmo nome.
 
 | Redis | Valor |
 | --- | --- |
@@ -134,6 +134,7 @@ Não há chart nem imagem publicada para o `realtime` e o `simulator` (tarefa 13
 | Modo | Uma instância, **sem modo cluster** (um script usa chaves que não declara) |
 | Persistência | Nenhuma. Só guarda a última posição de cada entregador, por 60 s |
 | Autenticação | Com senha, na URL (`redis://:<senha>@<host>:6379`) |
+| RAM | Medida no kind com 2000 pedidos: 6 MiB parado, 7 MiB no pico |
 
 | Variável | Serviço | Padrão no código | Para quê |
 | --- | --- | --- | --- |
@@ -163,6 +164,9 @@ Os charts não criam `Secret`: eles precisam existir antes, no mesmo namespace. 
 | `delivery` | `DATABASE_URL` | Idem, `delivery` |
 | `delivery` | `JWT_SECRET` | A mesma chave do `order` |
 | `delivery` | `REDIS_URL` | `redis://:<senha>@<host>:6379` |
+| `realtime` | `JWT_SECRET` | A mesma chave do `order` |
+| `realtime` | `REDIS_URL` | Como a do `delivery` |
+| `simulator` | `JWT_SECRET` | A mesma chave do `order` |
 
 - A senha na URL precisa estar codificada para URL (hexadecimal dispensa isso).
 - Nome e chave mudam em `common.secrets.<VARIAVEL>.name` e `.key`.
@@ -178,6 +182,8 @@ Os charts não criam `Secret`: eles precisam existir antes, no mesmo namespace. 
 | `payment` | 9100 | nenhum |
 | `restaurant` | 9100 | nenhum |
 | `delivery` | 9090 (gRPC), 9100 | `delivery-grpc:9090` (só no kind, fora do chart) |
+| `realtime` | 8080 (`http`), 9100 | `realtime:8080` |
+| `simulator` | 9100 | nenhum |
 
 Liveness em `/healthz` e readiness em `/readyz`, ambos na porta 9100. Nenhum dos dois olha Postgres, Kafka ou coletor.
 
@@ -187,12 +193,12 @@ Liveness em `/healthz` e readiness em `/readyz`, ambos na porta 9100. Nenhum dos
 
 | Variável | Serviços | Padrão no chart | Valor |
 | --- | --- | --- | --- |
-| `KAFKA_BROKERS` | todos | obrigatório | `common.kafka.brokers` |
-| `DATABASE_URL` | todos | `Secret` | `common.secrets.DATABASE_URL` |
+| `KAFKA_BROKERS` | todos menos o `simulator` | obrigatório | `common.kafka.brokers` |
+| `DATABASE_URL` | order, payment, restaurant, delivery | `Secret` | `common.secrets.DATABASE_URL` |
 | `METRICS_ADDR` | todos | `:9100` | fixo |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | todos | vazio | `common.tracing.endpoint` |
-| `HTTP_ADDR` | order | `:8080` | `common.api.enabled` |
-| `JWT_SECRET` | order, delivery | `Secret` | `common.secrets.JWT_SECRET` |
+| `HTTP_ADDR` | order, realtime | `:8080` | `common.api.enabled` |
+| `JWT_SECRET` | order, delivery, realtime, simulator | `Secret` | `common.secrets.JWT_SECRET` |
 | `PAYMENT_TIMEOUT` | order | `2m` | `common.env.PAYMENT_TIMEOUT` |
 | `RESTAURANT_TIMEOUT` | order | `5m` | `common.env.RESTAURANT_TIMEOUT` |
 | `DELIVERY_TIMEOUT` | order | `10m` | `common.env.DELIVERY_TIMEOUT` |
@@ -200,17 +206,17 @@ Liveness em `/healthz` e readiness em `/readyz`, ambos na porta 9100. Nenhum dos
 | `PAYMENT_ERROR_RATE` | payment | `0` | `common.env.PAYMENT_ERROR_RATE` |
 | `PAYMENT_LATENCY` | payment | `0s` | `common.env.PAYMENT_LATENCY` |
 | `RESTAURANT_REJECT_RATE` | restaurant | `0` | `common.env.RESTAURANT_REJECT_RATE` |
-| `REDIS_URL` | delivery | `Secret` | `common.secrets.REDIS_URL` |
+| `REDIS_URL` | delivery, realtime | `Secret` | `common.secrets.REDIS_URL` |
 | `GRPC_ADDR` | delivery | `:9090` | `common.env.GRPC_ADDR` |
 | `MAX_DRIVER_SPEED_KMH` | delivery | `150` | `common.env.MAX_DRIVER_SPEED_KMH` |
 | `DRIVER_SEARCH_TIMEOUT` | delivery | `2m` | `common.env.DRIVER_SEARCH_TIMEOUT` |
 | `PICKUP_TIMEOUT` | delivery | `15m` | `common.env.PICKUP_TIMEOUT` |
 
-Outros valores: `common.image.tag` (obrigatório), `common.image.repository`, `common.replicas` (1), `common.resources`, `common.podMonitor.enabled` (desligado). Valor com nome errado faz o Helm recusar. Um mesmo arquivo de valores serve para os quatro charts.
+Outros valores: `common.image.tag` (obrigatório), `common.image.repository`, `common.replicas` (1), `common.resources`, `common.podMonitor.enabled` (desligado). Valor com nome errado faz o Helm recusar. Um mesmo arquivo de valores serve para todos os charts.
 
 ### Recursos
 
-Iguais nos quatro, escolhidos a partir da [medição do kind](#consumo-medido-no-kind).
+Iguais em todos, escolhidos a partir da [medição do kind](#consumo-medido-no-kind).
 
 | | CPU | RAM |
 | --- | --- | --- |
@@ -252,12 +258,12 @@ O mínimo supõe tópicos com 7 dias de retenção: um evento relido depois que 
 
 ## Rede
 
-Os quatro serviços não se chamam entre si: só falam com Postgres, Kafka e o coletor. Com o M3, o `simulator` chama o `delivery` por gRPC, e o `delivery` e o `realtime` falam com o Redis (6379).
+Os serviços só falam com Postgres, Kafka e o coletor, com duas exceções do M3: o `simulator` chama o `delivery` por gRPC, e o `delivery` e o `realtime` falam com o Redis (6379).
 
 | De | Para | Porta |
 | --- | --- | --- |
 | Gateway (tarefa 8) | `order` | 8080 |
-| Prometheus | os quatro serviços | 9100 |
+| Prometheus | todos os serviços | 9100 |
 | Kubelet (probes) | os quatro serviços | 9100 |
 | Os quatro serviços | Postgres | 5432 |
 | Os quatro serviços | Kafka, todos os brokers | a do listener (9092 no usual) |
@@ -302,7 +308,7 @@ curl -i localhost:8080/orders \
 curl localhost:8080/orders/<id> -H "Authorization: Bearer $TOKEN"
 ```
 
-O esperado é `202` e, em poucos segundos, o status `delivered`. Depois, o pedido aparece nos painéis `/d/larica` e `/d/larica-traces`.
+O esperado é `202` e, em poucos segundos, o status `delivered`. Depois, o pedido aparece nos painéis `/d/larica`, `/d/larica-realtime` e `/d/larica-traces`.
 
 ## O que fica com a plataforma
 

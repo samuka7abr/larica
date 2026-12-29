@@ -38,8 +38,10 @@ spec:
         - name: {{ .Chart.Name }}
           image: "{{ $values.image.repository }}:{{ $values.image.tag }}"
           env:
+            {{- if $values.kafka.enabled }}
             - name: KAFKA_BROKERS
               value: {{ $values.kafka.brokers | quote }}
+            {{- end }}
             - name: METRICS_ADDR
               value: ":9100"
             {{- if $values.api.enabled }}

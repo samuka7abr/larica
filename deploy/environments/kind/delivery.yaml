@@ -1,0 +1,3 @@
+# Two of them, so that an order is followed across instances.
+common:
+  replicas: 2

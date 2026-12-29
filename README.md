@@ -37,10 +37,21 @@ curl localhost:8080/orders/<id> -H "Authorization: Bearer $TOKEN"
 ```
 
 The dashboard at <http://localhost:3000/d/larica> shows consumer lag, saga duration, compensation rate and dead letters.
+The one at <http://localhost:3000/d/larica-realtime> shows the latency from a driver's ping to the customer, who is connected, the pings by result, the time to assign a driver and the orders that are stuck.
 
 To see the trace of an order, open <http://localhost:3000/d/larica-traces>, type its ID, click the trace ID and choose *Show the trace below*. Traces reach Grafana Tempo about 10 seconds after the fact.
 
 `make token` also takes `CUSTOMER=name`, `DRIVER=name` or `RESTAURANT=id`.
+
+### Watch the driver
+
+```sh
+make demo
+```
+
+It starts everything, with slower drivers than usual, creates an order and prints the link of its page. Open it in a browser: the driver goes to the restaurant, then to the customer, and the page warns once when they are arriving. The link has a token in the part after `#`, which never reaches the server.
+
+`SIM_SPEEDUP=1 make demo` drives at the speed of a real motorcycle.
 
 `POST /orders/<id>/cancel` cancels it until the restaurant accepts. `make down` stops everything and `make clean` also deletes the data.
 
@@ -89,13 +100,13 @@ SIM_DRIVERS=0 make up               # there is never a driver
 docker compose stop payment         # orders wait, then go on or expire
 ```
 
-`make e2e` starts everything and runs scenarios like these, including one minute without Payment and every event delivered twice.
+`make e2e` starts everything and runs scenarios like these, including one minute without Payment and every event delivered twice. It also follows orders on the page in a browser, restarting services during the delivery.
 
 ## Development
 
 ```sh
 make lint test   # linters and tests, against real containers
-make e2e         # end-to-end scenarios, about 2 minutes
+make e2e         # end-to-end scenarios, about 6 minutes; also needs Node and the Chromium of Playwright
 make kind-e2e    # the same system on Kubernetes, in a disposable kind cluster
 make proto       # validates the contracts and regenerates gen/
 make charts      # lints, renders and checks the Helm charts

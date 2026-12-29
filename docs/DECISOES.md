@@ -74,6 +74,8 @@ Registro curto do que foi decidido sem estar no PRD, para o autor auditar. Não 
 | 29/12/2026 | `GET /restaurants` devolve um objeto `{"restaurants": [...]}`, e os `PUT` devolvem 200 com o que foi salvo | Lista solta e 204 | A resposta pode ganhar campos sem quebrar quem lê |
 | 29/12/2026 | O teste do `PLATAFORMA.md` ignora `cmd/invariants`, `cmd/routes` e `cmd/token` | Documentar os três | Só rodam na máquina ou no teste, nunca no cluster |
 | 29/12/2026 | O contrato já descreve o `realtime`, o `simulator` e o Redis, ainda sem chart | Esperar os charts (M3, tarefa 13) | O teste exige os nomes do que o código usa, e quem monta o cluster precisa saber antes |
+| 29/12/2026 | Sem cardápio, o Order pede `Retry-After: 5` e tenta reconectar ao restaurante com espera de no máximo 5 s | O backoff padrão do gRPC, de até 120 s | O pedido volta a ser aceito logo depois que o restaurante volta |
+| 29/12/2026 | Cotação fora do contrato (sem posição, ou preço que não está em BRL) vira 500 | Responder 503 ou gravar o que veio | É defeito, e tentar de novo não resolve |
 | 29/12/2026 | O script do k6 é testado em `go test`, rodando o k6 em um container contra uma API falsa | Só rodar o smoke | Prova que cada limite violado faz o comando falhar, o que um ambiente saudável não mostra |
 | 29/12/2026 | A carga espera até 240 s pelo estado final de cada pedido, e `cancelled` conta como final | Exigir `delivered` | Sob carga pode faltar entregador, e o pedido estornado não ficou preso. O prazo cobre a busca (2 min) e a entrega |
 | 29/12/2026 | No teste de carga, o acompanhamento é uma opção do `orders.js` (`TRACKING_URL`) | Um script separado | A criação, o JWT e os limites não se duplicam |
@@ -81,3 +83,10 @@ Registro curto do que foi decidido sem estar no PRD, para o autor auditar. Não 
 | 29/12/2026 | Degraus de pedidos com 30 entregadores por pedido/s, e os de entregadores a 3 pedidos/s, com ping a cada 4 s | A frota de 30 do compose | Sem entregadores de sobra, a escada de pedidos mediria a falta deles |
 | 29/12/2026 | Um degrau também é violado se o gerador deixar de criar mais de 1% dos pedidos, se nenhum ping for medido ou se faltar entregador conectado | Só os limites do k6 | O degrau passaria sem ter aplicado a carga |
 | 29/12/2026 | `make load` usa o projeto `larica-load` do compose e apaga os volumes dele entre os degraus | Reusar o projeto do `make up` | Os dados do ambiente local não são tocados |
+| 29/12/2026 | A biblioteca de charts ganha `kafka.enabled`, desligado no `simulator` | Chart do `simulator` sem a biblioteca | Ele não usa Kafka, e o resto (segurança, probes, recursos) é igual |
+| 29/12/2026 | No kind, o `realtime` abre em `localhost:8082` por NodePort | Esperar o Envoy (M2, tarefa 8) | O teste acompanha um pedido no cluster sem depender da entrada |
+| 29/12/2026 | A tag fica em um só arquivo, `deploy/environments/image.yaml`, escrito na `main` pelo job `release` depois da publicação; uma execução atrasada não volta a versão | Uma tag por serviço ou por ambiente | Os quatro serviços saem do mesmo commit, e todos os ambientes seguem a `main` |
+| 29/12/2026 | O dono do pedido é gravado mesmo quando o evento é velho demais para gerar aviso | Descartar o evento inteiro | Um `delivery.driver_nearby` recente ficaria esperando para sempre por um dono |
+| 29/12/2026 | O Playwright com o sistema no ar tem config própria (`live.config.js`) e reinicia os serviços de dentro do teste | Misturar com os testes da página, que usam um gateway falso | `make web-test` continua rápido e sem Docker |
+| 29/12/2026 | `make demo` deixa os entregadores a 4 vezes a velocidade real, e o teste da página a 6 | Os 40 vezes do compose | A 40 vezes, a corrida acaba antes de alguém abrir o link ou de um serviço reiniciar |
+| 29/12/2026 | O link do `make demo` é o mesmo que o Playwright abre | O teste montar o próprio link | Se o `make demo` quebrar, o CI acusa |
