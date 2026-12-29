@@ -144,6 +144,14 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: test/web/package-lock.json
+      - name: Install the browser
+        run: npm ci && npx playwright install --with-deps chromium
+        working-directory: test/web
       - run: make kind-scenarios
         env:
           REVISION: ${{ github.event.pull_request.head.sha || github.sha }}
