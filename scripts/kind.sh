@@ -119,7 +119,6 @@ up() {
 		# shellcheck disable=SC2046,SC2086
 		install "$service" "charts/$service" $(values $files) --set-string "common.image.tag=$tag"
 	done
-	kubectl apply -f - <"$environment/api.yaml"
 	# The proxy of the gateway has one replica, so with two workers it also goes to
 	# the first one, which is not drained.
 	[ -z "$second" ] || kubectl cordon "$second"
@@ -159,8 +158,6 @@ gitops() {
 		secret grafana-admin
 		printf '  admin-user: admin\n  admin-password: "%s"\n' "$GRAFANA_ADMIN_PASSWORD"
 	} | kubectl --namespace monitoring apply -f -
-	# The ways in that are not in a chart yet.
-	kubectl apply -f - <"$environment/api.yaml"
 
 	# The Redis of Argo CD comes from Docker Hub: the registry that the chart
 	# uses by default refused pulls from CI for too many requests.

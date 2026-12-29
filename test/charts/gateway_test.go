@@ -5,6 +5,7 @@ package charts_test
 import (
 	"fmt"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"testing"
 
@@ -17,16 +18,22 @@ type gatewayObject struct {
 	Spec     struct {
 		Rules []struct {
 			Matches []struct {
-				Method string
+				Method any // a verb of HTTP, or the service and method of gRPC
 				Path   struct{ Type, Value string }
 			}
+			Timeouts    struct{ Request string }
 			BackendRefs []struct {
 				Name string
 				Port int
 			} `yaml:"backendRefs"`
 		}
 		TargetRefs []struct{ Kind, Name string } `yaml:"targetRefs"`
-		JWT        struct {
+		Timeout    struct {
+			HTTP struct {
+				RequestTimeout string `yaml:"requestTimeout"`
+			} `yaml:"http"`
+		}
+		JWT struct {
 			Optional  bool
 			Providers []struct {
 				Issuer    string
@@ -52,9 +59,12 @@ var wantRoutes = map[string]struct {
 	"order":           {[]string{" PathPrefix /orders"}, "order:8080", auth.Customer},
 	"restaurant":      {[]string{" PathPrefix /restaurants"}, "restaurant:8080", auth.Restaurant},
 	"restaurant-menu": {[]string{"GET Exact /restaurants", "GET RegularExpression /restaurants/[a-z0-9-]+/menu"}, "restaurant:8080", ""},
+	// The page is public: the token of the link is in its fragment.
+	"tracking-page": {[]string{"GET PathPrefix /tracking"}, "realtime:8080", ""},
+	"tracking":      {[]string{"GET PathPrefix /tracking/orders"}, "realtime:8080", auth.Customer},
 }
 
-// Only the two APIs are routed: what else listens on their ports, or on the one
+// Only the APIs are routed: what else listens on their ports, or on the one
 // of the metrics, has no way in.
 func TestGatewayRoutesOnlyTheAPIs(t *testing.T) {
 	routes := gatewayObjects(t, "HTTPRoute")
@@ -69,7 +79,8 @@ func TestGatewayRoutesOnlyTheAPIs(t *testing.T) {
 		rule := route.Spec.Rules[0]
 		var matches []string
 		for _, m := range rule.Matches {
-			matches = append(matches, m.Method+" "+m.Path.Type+" "+m.Path.Value)
+			method, _ := m.Method.(string)
+			matches = append(matches, method+" "+m.Path.Type+" "+m.Path.Value)
 		}
 		if !slices.Equal(matches, want.matches) {
 			t.Errorf("%s matches %q, want %q", route.Metadata.Name, matches, want.matches)
@@ -101,4 +112,39 @@ func TestEveryRouteButTheMenusRequiresAToken(t *testing.T) {
 			t.Errorf("the route %s requires a token of %q, want %q", name, got, want)
 		}
 	}
+	if got := audiences["delivery"]; got != auth.Driver {
+		t.Errorf("the route of the drivers requires a token of %q, want %q", got, auth.Driver)
+	}
+}
+
+func TestGatewayRoutesTheDrivers(t *testing.T) {
+	routes := gatewayObjects(t, "GRPCRoute")
+	if len(routes) != 1 || len(routes[0].Spec.Rules) != 1 {
+		t.Fatalf("got %+v, want one gRPC route", routes)
+	}
+	rule := routes[0].Spec.Rules[0]
+	want := map[string]any{"service": "larica.delivery.v1.DriverService"}
+	if len(rule.Matches) != 1 || !reflect.DeepEqual(rule.Matches[0].Method, want) {
+		t.Errorf("matches %+v, want only the service of the drivers", rule.Matches)
+	}
+	if len(rule.BackendRefs) != 1 || rule.BackendRefs[0].Name != "delivery" || rule.BackendRefs[0].Port != 9090 {
+		t.Errorf("goes to %+v, want delivery:9090", rule.BackendRefs)
+	}
+}
+
+// The streams of a customer and of a driver last as long as the order and the
+// shift, far beyond the limit that Envoy gives to a request.
+func TestGatewayDoesNotLimitTheStreams(t *testing.T) {
+	for _, route := range gatewayObjects(t, "HTTPRoute") {
+		if route.Metadata.Name == "tracking" && route.Spec.Rules[0].Timeouts.Request != "0s" {
+			t.Errorf("the stream has a limit of %q", route.Spec.Rules[0].Timeouts.Request)
+		}
+	}
+	for _, policy := range gatewayObjects(t, "BackendTrafficPolicy") {
+		targets := policy.Spec.TargetRefs
+		if len(targets) == 1 && targets[0].Name == "delivery" && policy.Spec.Timeout.HTTP.RequestTimeout == "0s" {
+			return
+		}
+	}
+	t.Error("the stream of the drivers has the default limit")
 }

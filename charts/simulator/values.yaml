@@ -6,7 +6,7 @@ common:
   kafka:
     enabled: false
   env:
-    DELIVERY_GRPC_ADDR: delivery-grpc:9090
+    DELIVERY_GRPC_ADDR: delivery:9090
     SIM_DRIVERS: 10
     SIM_SPEEDUP: 1
     SIM_PING_INTERVAL: 4s

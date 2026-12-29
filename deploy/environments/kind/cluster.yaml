@@ -4,11 +4,7 @@ nodes:
   - role: control-plane
     image: kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
     extraPortMappings:
-      # The API of order, by the Service in api.yaml.
+      # The gateway, on the NodePort of gateway.yaml.
       - listenAddress: 127.0.0.1
         hostPort: 8080
         containerPort: 30080
-      # The API of realtime.
-      - listenAddress: 127.0.0.1
-        hostPort: 8082
-        containerPort: 30082

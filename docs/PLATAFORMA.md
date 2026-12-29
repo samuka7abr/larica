@@ -4,7 +4,7 @@ O que o `larica` precisa que o cluster ofereça e o que ele entrega. É para que
 
 Um teste (`make charts`) falha quando um serviço, variável, segredo ou tópico do código ou dos charts não aparece aqui. Ele confere só os nomes: versões, portas e recursos são revisados à mão.
 
-O [M3](M3.md) (Redis, posição dos entregadores, tempo real) já tem chart e imagem de todos os serviços. O Envoy já dá entrada ao Order; falta a rota do `realtime` e do gRPC (tarefa 13 do M3). Veja [M3](#m3-realtime-simulator-e-redis).
+O [M3](M3.md) (Redis, posição dos entregadores, tempo real) já tem chart e imagem de todos os serviços. O Envoy dá entrada ao Order, ao Restaurant, ao `realtime` e ao gRPC dos entregadores. Veja [M3](#m3-realtime-simulator-e-redis).
 
 ## O que o larica entrega
 
@@ -112,14 +112,15 @@ Cada réplica informa o lag do grupo inteiro: agregue com `max`, não com `sum`.
 
 ### Entrada
 
-`deploy/gateway` põe o Envoy Gateway na frente do Order e do Restaurant.
+`deploy/gateway` põe o Envoy Gateway na frente do Order, do Restaurant, do `realtime` e do Delivery, todos na porta 80.
 
 | Ponto | Valor |
 | --- | --- |
-| Rotas | `/orders` para o `Service` `order` (`POST /orders`, `GET /orders/{id}`, `POST /orders/{id}/cancel`) e `/restaurants` para o `Service` `restaurant`, ambos na porta 8080. `/healthz`, `/readyz` e `/metrics` não têm rota |
-| Token | O gateway exige um JWT HS256 com `iss` = `larica-dev`: `aud` = `larica` em `/orders` e `larica-restaurant` em `/restaurants`. `GET /restaurants` e `GET /restaurants/{id}/menu` são públicos. Cada serviço valida de novo |
+| Rotas | `/orders` para o `Service` `order` (`POST /orders`, `GET /orders/{id}`, `POST /orders/{id}/cancel`) e `/restaurants` para o `Service` `restaurant`, ambos na porta 8080. `GET /tracking` (a página) e `GET /tracking/orders/{id}` (SSE) para o `Service` `realtime`, porta 8080. O serviço gRPC `larica.delivery.v1.DriverService` para o `Service` `delivery`, porta 9090. `/healthz`, `/readyz` e `/metrics` não têm rota |
+| Token | O gateway exige um JWT HS256 com `iss` = `larica-dev`: `aud` = `larica` em `/orders` e `/tracking/orders`, `larica-restaurant` em `/restaurants` e `larica-driver` no gRPC. `GET /restaurants`, `GET /restaurants/{id}/menu` e a página `/tracking/` são públicos. Cada serviço valida de novo |
+| Tempo limite | O SSE (`HTTPRoute` `tracking`, `timeouts.request: 0s`) e o stream dos entregadores (`BackendTrafficPolicy` `delivery`, `requestTimeout: 0s`) não têm limite |
 | Chave | `ConfigMap` `larica-jwks`, chave `jwks`: um JWKS com uma chave `oct`, que é o `JWT_SECRET` em base64url. Criado pela plataforma (no kind, `scripts/kind.sh`) |
-| `Service` do proxy | `LoadBalancer` no EKS; `NodePort` em `localhost:8080` no kind (`deploy/environments/kind/gateway.yaml`) |
+| `Service` do proxy | `LoadBalancer` no EKS; `NodePort` em `localhost:8080` no kind (`deploy/environments/kind/gateway.yaml`), por HTTP e por gRPC sem TLS |
 | TLS e nome público | Da plataforma: o listener é HTTP na porta 80 |
 
 O Envoy Gateway só lê o JWKS de um `ConfigMap`, então a chave fica fora de um `Secret`: quem lê `ConfigMap` no namespace consegue assinar um token de teste. Restrinja esse acesso.
@@ -152,7 +153,7 @@ O `realtime` e o `simulator` têm chart. O Redis no kind é um manifesto simples
 | `SIM_PING_INTERVAL` | simulator | `4s` | Intervalo entre posições |
 | `SIM_SEED` | simulator | `1` | Semente dos sorteios |
 
-- A entrada ainda precisa expor `/tracking/` e deixar o SSE passar sem buffer nem prazo curto (tarefa 13 do M3).
+- A entrada expõe `/tracking/` e deixa o SSE passar sem prazo. Veja [Entrada](#entrada).
 
 ## Segredos
 
@@ -188,7 +189,7 @@ Os charts não criam `Secret`: eles precisam existir antes, no mesmo namespace. 
 | `payment` | 9100 | nenhum |
 | `restaurant` | 8080 (`http`), 9090 (`grpc`), 9100 | `restaurant:8080` e `restaurant:9090` |
 | `notification` | 9100 | nenhum |
-| `delivery` | 9090 (gRPC), 9100 | `delivery-grpc:9090` (só no kind, fora do chart) |
+| `delivery` | 9090 (`grpc`), 9100 | `delivery:9090` |
 | `realtime` | 8080 (`http`), 9100 | `realtime:8080` |
 | `simulator` | 9100 | nenhum |
 
@@ -276,7 +277,8 @@ Os serviços só falam com Postgres, Kafka e o coletor, com três exceções: o 
 
 | De | Para | Porta |
 | --- | --- | --- |
-| Gateway (Envoy) | `order` e `restaurant` | 8080 |
+| Gateway (Envoy) | `order`, `restaurant` e `realtime` | 8080 |
+| Gateway (Envoy) | `delivery` | 9090 |
 | `order` | `restaurant` | 9090 |
 | Prometheus | todos os serviços | 9100 |
 | Kubelet (probes) | todos os serviços | 9100 |
@@ -386,5 +388,4 @@ Depois: `kubectl apply -n argocd -f deploy/environments/eks/root.yaml`.
 - **Ordem:** não há. Cada aplicação repete até o que ela precisa existir.
 - **Mudança manual:** o Argo CD desfaz (`selfHeal` e `prune`).
 - **Medido no kind (CI):** 112 s de um cluster vazio, com o Argo CD já instalado, até todas as aplicações saudáveis.
-- **Ainda não roda no EKS:** o `simulator` chama `delivery-grpc:9090`, um `Service` que só o kind cria (`deploy/environments/kind/api.yaml`).
 - **kind:** `make gitops-e2e` cria os `Secret` a partir do `.env`, inclusive o `postgres` (`POSTGRES_PASSWORD` e `<SERVIÇO>_DB_PASSWORD`), no papel do gerenciador de segredos.
