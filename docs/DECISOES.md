@@ -125,3 +125,4 @@ Registro curto do que foi decidido sem estar no PRD, para o autor auditar. Não 
 | 29/12/2026 | O gRPC dos entregadores entra pela mesma porta 80 do gateway, com `GRPCRoute` | Um listener só para gRPC, em outra porta | Um balanceador e um endereço; o Envoy distingue HTTP/2 sozinho |
 | 29/12/2026 | A página `/tracking/` é pública e só o stream `/tracking/orders/{id}` exige token no gateway | Token também na página | O navegador não manda cabeçalho ao abrir um link, e o token fica no fragmento |
 | 29/12/2026 | O `Service` `delivery` (porta 9090) vem do chart, e o `delivery-grpc` e o `realtime-node` do kind saem | Manter os `Service` aplicados à mão | O `simulator` passa a funcionar em qualquer ambiente, e o kind entra pelo gateway como um cliente |
+| 29/12/2026 | O job `e2e` pode levar até 45 min | Dividir o job em dois | Ele já leva 22 min; dividir só o smoke de carga tiraria cerca de 2 min e subiria o ambiente duas vezes |
