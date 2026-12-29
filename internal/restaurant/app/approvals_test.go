@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/twmb/franz-go/pkg/kadm"
 	"github.com/twmb/franz-go/pkg/kgo"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -39,6 +40,7 @@ type fixture struct {
 	pool      *pgxpool.Pool
 	approvals *app.Approvals
 	producer  *kgo.Client
+	group     string
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -53,6 +55,7 @@ func newFixture(t *testing.T) *fixture {
 		approvals: app.NewApprovals(pool, uuid.New, func() time.Time { return now }),
 	}
 	group := "restaurant-" + uuid.NewString()
+	f.group = group
 	broker.CreateTopics(t, events.OrdersTopic, consumer.DeadLetterTopic(events.OrdersTopic, group))
 	c, err := consumer.New(broker.Broker, group, pool, events.Route(f.approvals))
 	if err != nil {
@@ -102,29 +105,35 @@ func changed(orderID uuid.UUID, current ordersv1.OrderStatus) *ordersv1.OrderEve
 	}
 }
 
-// send produces the events and waits for all of them to be consumed.
+// send produces the events and waits for all of them to be consumed, including
+// those that the restaurant does not read and leaves no record of.
 func (f *fixture) send(sent ...*ordersv1.OrderEvent) {
 	f.t.Helper()
-	ids := make([]string, len(sent))
-	for i, event := range sent {
+	last := map[int32]int64{} // the offset after what was sent, by partition
+	for _, event := range sent {
 		value, err := proto.Marshal(event)
 		if err != nil {
 			f.t.Fatal(err)
 		}
 		record := &kgo.Record{Topic: events.OrdersTopic, Key: []byte(event.GetMetadata().GetOrderId()), Value: value}
-		if err := f.producer.ProduceSync(f.t.Context(), record).FirstErr(); err != nil {
+		produced, err := f.producer.ProduceSync(f.t.Context(), record).First()
+		if err != nil {
 			f.t.Fatal(err)
 		}
-		ids[i] = event.GetMetadata().GetEventId()
+		last[produced.Partition] = produced.Offset + 1
 	}
 	testenv.Eventually(f.t, patience, func() error {
-		var missing int
-		err := f.pool.QueryRow(f.t.Context(), `SELECT count(*) FROM unnest($1::uuid[]) AS sent(id)
-			WHERE NOT EXISTS (SELECT 1 FROM processed_events WHERE event_id = sent.id)`, ids).Scan(&missing)
-		if err == nil && missing != 0 {
-			err = fmt.Errorf("%d events not processed", missing)
+		committed, err := kadm.NewClient(f.producer).FetchOffsets(f.t.Context(), f.group)
+		if err != nil {
+			return err
 		}
-		return err
+		for partition, end := range last {
+			at, ok := committed.Lookup(events.OrdersTopic, partition)
+			if !ok || at.At < end {
+				return fmt.Errorf("partition %d is consumed up to %d, want %d", partition, at.At, end)
+			}
+		}
+		return nil
 	})
 }
 

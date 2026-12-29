@@ -390,3 +390,24 @@ func TestRunAssignsUntilStopped(t *testing.T) {
 		t.Error("the assignment was not counted once")
 	}
 }
+
+// The searches of a round run side by side, over the same drivers.
+func TestOneRoundGivesEveryDeliveryItsOwnDriver(t *testing.T) {
+	f := newAssignment(t, testenv.SharedRedis(t))
+	const n = 20
+	deliveries := make([]delivery.Delivery, n)
+	for i := range n {
+		deliveries[i] = f.create()
+		f.ping(fmt.Sprintf("driver-%02d", i), 1+float64(i)/100)
+	}
+	f.round()
+
+	drivers := map[string]bool{}
+	for _, d := range deliveries {
+		got := f.byOrder(d.OrderID)
+		if got.Status != delivery.StatusAssigned || drivers[got.DriverID] {
+			t.Fatalf("delivery is %s with driver %q, taken %t", got.Status, got.DriverID, drivers[got.DriverID])
+		}
+		drivers[got.DriverID] = true
+	}
+}

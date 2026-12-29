@@ -250,3 +250,23 @@ func TestAnUnknownOwnerWaits(t *testing.T) {
 	drain(t, sender)
 	equal(t, out.of(id), notification.Arriving)
 }
+
+// The claim goes by the age of the notice, so that no order waits behind newer
+// ones.
+func TestTheOldestPendingNoticeGoesFirst(t *testing.T) {
+	t.Parallel()
+	pool, out, older, newer := database(t), newOutbox(), uuid.New(), uuid.New()
+	record(t, pool, newer, "bob", approved)
+	record(t, pool, older, "alice", approved)
+	_, err := pool.Exec(t.Context(), "UPDATE notifications SET created_at = $1 WHERE order_id = $2",
+		now.Add(-time.Minute), older)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sender := app.NewSender(pool, out, (&clock{at: now}).now)
+	if found, err := sender.SendNext(t.Context()); err != nil || !found {
+		t.Fatalf("found %t, %v", found, err)
+	}
+	equal(t, out.of(older), notification.PaymentApproved)
+	equal(t, out.of(newer))
+}

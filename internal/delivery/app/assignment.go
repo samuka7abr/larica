@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -20,6 +22,9 @@ const (
 	// indexTimeout is generous for Redis, and short enough for a round to go on
 	// without it.
 	indexTimeout = time.Second
+	// searchers is how many deliveries a round searches for at once. One at a
+	// time, each waits for two commits of the ones before it.
+	searchers = 8
 )
 
 // Assigner finds drivers for the deliveries. Every instance of the service runs
@@ -51,17 +56,37 @@ func (a *Assigner) Run(ctx context.Context, interval time.Duration) error {
 }
 
 // Round takes back the deliveries that were not picked up in time, and then
-// searches once for each delivery that is due. It is not safe for concurrent
-// use, except by different Assigners.
+// searches once for each delivery that is due, several at a time. It is not
+// safe for concurrent use, except by different Assigners.
 func (a *Assigner) Round(ctx context.Context) error {
 	if err := a.takeBackLate(ctx); err != nil {
 		return err
 	}
 	// What becomes due from here on is left for the next round.
-	started := a.service.timestamp()
-	answering := true
+	round := &round{started: a.service.timestamp()}
+	var searching sync.WaitGroup
+	failures := make([]error, searchers)
+	for i := range searchers {
+		searching.Go(func() { failures[i] = a.search(ctx, round) })
+	}
+	searching.Wait()
+	return errors.Join(failures...)
+}
+
+// round is what the searches of a round share.
+type round struct {
+	started time.Time
+	// silent is set when Redis stops answering.
+	silent atomic.Bool
+	// trying has the drivers that a search is offering a delivery to. The others
+	// pass them over, instead of waiting in Postgres for the same row.
+	trying sync.Map
+}
+
+// search takes one due delivery after another until there is none.
+func (a *Assigner) search(ctx context.Context, round *round) error {
 	for {
-		d, err := postgres.ReserveSearch(ctx, a.service.pool, started, a.service.timestamp().Add(attemptInterval))
+		d, err := postgres.ReserveSearch(ctx, a.service.pool, round.started, a.service.timestamp().Add(attemptInterval))
 		if errors.Is(err, delivery.ErrNotFound) {
 			return nil
 		}
@@ -70,12 +95,12 @@ func (a *Assigner) Round(ctx context.Context) error {
 		}
 		// Without Redis, each search may take the whole timeout. Only those that
 		// are about to give up still insist in this round.
-		if !answering && !expired(d, started) {
+		if round.silent.Load() && !expired(d, round.started) {
 			continue
 		}
-		var drivers []string
-		drivers, answering = a.nearest(ctx, d)
-		if err := a.offer(ctx, d, drivers); err != nil {
+		drivers, answered := a.nearest(ctx, d)
+		round.silent.Store(!answered)
+		if err := a.offer(ctx, round, d, drivers); err != nil {
 			return err
 		}
 	}
@@ -83,10 +108,18 @@ func (a *Assigner) Round(ctx context.Context) error {
 
 // offer gives the delivery to the first driver who is really free. If there is
 // none, it gives up when the time is over.
-func (a *Assigner) offer(ctx context.Context, d delivery.Delivery, drivers []string) error {
-	for i, driver := range drivers {
+func (a *Assigner) offer(ctx context.Context, round *round, d delivery.Delivery, drivers []string) error {
+	var refused []string
+	passedOver := false
+	for _, driver := range drivers {
+		if _, taken := round.trying.LoadOrStore(driver, true); taken {
+			passedOver = true
+			continue
+		}
 		err := a.service.Assign(ctx, d.ID, driver)
+		round.trying.Delete(driver)
 		if errors.Is(err, delivery.ErrDriverUnavailable) {
+			refused = append(refused, driver)
 			continue
 		}
 		if errors.Is(err, delivery.ErrWrongStatus) {
@@ -96,10 +129,14 @@ func (a *Assigner) offer(ctx context.Context, d delivery.Delivery, drivers []str
 			return err
 		}
 		observeAssigned(d, a.service.timestamp())
-		a.remove(ctx, drivers[:i+1])
+		a.remove(ctx, append(refused, driver))
 		return nil
 	}
-	a.remove(ctx, drivers)
+	a.remove(ctx, refused)
+	// A driver who was passed over may still be free in the next round.
+	if passedOver {
+		return nil
+	}
 
 	err := a.service.change(ctx, d.ID, (*delivery.Delivery).GiveUp)
 	if errors.Is(err, delivery.ErrNotExpired) || errors.Is(err, delivery.ErrWrongStatus) {

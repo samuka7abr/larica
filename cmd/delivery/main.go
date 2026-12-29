@@ -30,6 +30,8 @@ const (
 	// connectionAge makes the drivers connect again, to any instance, so that
 	// a new one gets its share of them.
 	connectionAge = 5 * time.Minute
+	// connections is the least the pool of the database can grow to.
+	connections = 12
 )
 
 func main() { service.Main("delivery", run) }
@@ -92,7 +94,9 @@ func run(ctx context.Context, ready func()) error {
 		return err
 	}
 	defer func() { _ = client.Close() }()
-	pool, err := postgres.Open(ctx, c.database)
+	// The consumer, the assigner, the tracker and the confirmations of the
+	// drivers ask at once: with the default of 4 connections they queue.
+	pool, err := postgres.Open(ctx, c.database, postgres.AtLeast(connections))
 	if err != nil {
 		return err
 	}

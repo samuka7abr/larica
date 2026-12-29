@@ -3,16 +3,21 @@ package app
 import (
 	"context"
 	"log/slog"
+	"sync"
 )
 
-// outage logs only when something stops or starts answering. It is not safe for
+// outage logs only when something stops or starts answering. It is safe for
 // concurrent use.
 type outage struct {
 	lost, back string
-	down       bool
+
+	mu   sync.Mutex
+	down bool
 }
 
 func (o *outage) report(ctx context.Context, err error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
 	if ctx.Err() != nil || o.down == (err != nil) {
 		return
 	}
