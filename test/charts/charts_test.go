@@ -134,8 +134,11 @@ func TestSecretsAreOnlyReferences(t *testing.T) {
 			t.Error("the chart creates a Secret")
 		}
 		want := map[string][2]string{"DATABASE_URL": {"other", "url"}}
-		if service == "order" {
-			want["JWT_SECRET"] = [2]string{"order", "JWT_SECRET"}
+		if service == "order" || service == "delivery" {
+			want["JWT_SECRET"] = [2]string{service, "JWT_SECRET"}
+		}
+		if service == "delivery" {
+			want["REDIS_URL"] = [2]string{service, "REDIS_URL"}
 		}
 		got := map[string][2]string{}
 		_, c := deployed(t, manifests)

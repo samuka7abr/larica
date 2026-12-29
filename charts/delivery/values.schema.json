@@ -5,8 +5,11 @@
     "global": {},
     "common": {
       "properties": {
-        "env": { "propertyNames": { "enum": ["DELIVERY_FAILURE_RATE"] } },
-        "secrets": { "required": ["DATABASE_URL"], "propertyNames": { "enum": ["DATABASE_URL"] } }
+        "env": { "propertyNames": { "enum": ["GRPC_ADDR", "DRIVER_SEARCH_TIMEOUT", "PICKUP_TIMEOUT", "MAX_DRIVER_SPEED_KMH"] } },
+        "secrets": {
+          "required": ["DATABASE_URL", "REDIS_URL", "JWT_SECRET"],
+          "propertyNames": { "enum": ["DATABASE_URL", "REDIS_URL", "JWT_SECRET"] }
+        }
       }
     }
   }

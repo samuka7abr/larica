@@ -1,5 +1,4 @@
-// Package delivery holds the domain of the Delivery service. It has no I/O,
-// except in the stub, which leaves in task 10 of M3.
+// Package delivery holds the domain of the Delivery service. It has no I/O.
 package delivery
 
 import (

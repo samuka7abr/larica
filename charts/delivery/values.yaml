@@ -2,7 +2,12 @@ common:
   image:
     repository: ghcr.io/samuka7abr/larica-delivery
   env:
-    # Share of orders without an available driver, from 0 to 1.
-    DELIVERY_FAILURE_RATE: 0
+    # The drivers call it. The Kubernetes Service comes with M3 task 13.
+    GRPC_ADDR: ":9000"
+    DRIVER_SEARCH_TIMEOUT: 2m
+    PICKUP_TIMEOUT: 15m
+    MAX_DRIVER_SPEED_KMH: 150
   secrets:
     DATABASE_URL: {name: delivery, key: DATABASE_URL}
+    REDIS_URL: {name: delivery, key: REDIS_URL}
+    JWT_SECRET: {name: delivery, key: JWT_SECRET}

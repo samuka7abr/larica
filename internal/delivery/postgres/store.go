@@ -21,8 +21,8 @@ import (
 //go:embed migrations/*.sql
 var migrations embed.FS
 
-// Migrate creates every table used by the Delivery service. The stub has only
-// those of the worker, in the same database.
+// Migrate creates every table used by the Delivery service. A database from the
+// time of the stub has only those of the worker.
 func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
 	if err := worker.Migrate(ctx, pool); err != nil {
 		return err

@@ -34,7 +34,8 @@ const (
 	patience = 60 * time.Second
 )
 
-// groups has the topics read by each service.
+// groups has the topics read by each consumer group. The realtime gateway reads
+// without one, so waitIdle asks its own metrics.
 var groups = map[string][]string{
 	"order":      {"payments", "restaurants", "deliveries"},
 	"payment":    {"orders"},
@@ -189,8 +190,29 @@ func waitIdle(t *testing.T) {
 				return lag
 			}
 		}
-		return nil
+		return realtimeLag(t)
 	})
+}
+
+// realtimeLag is an error until the gateway has read all of its two topics.
+func realtimeLag(t *testing.T) error {
+	t.Helper()
+	var answer struct {
+		Data struct{ Result []struct{ Value [2]any } }
+	}
+	query := url.QueryEscape(`larica_consumer_lag{group="realtime",topic=~"orders|deliveries"}`)
+	if err := getJSON(t, prometheus+"/api/v1/query?query="+query, &answer); err != nil {
+		return err
+	}
+	if n := len(answer.Data.Result); n != 2 {
+		return fmt.Errorf("realtime reports the lag of %d topics, want 2", n)
+	}
+	for _, series := range answer.Data.Result {
+		if series.Value[1] != "0" {
+			return fmt.Errorf("realtime has not read %v messages", series.Value[1])
+		}
+	}
+	return nil
 }
 
 func assertNoDeadLetters(t *testing.T) {
@@ -231,6 +253,24 @@ func TestDeclinedPaymentIsCancelled(t *testing.T) {
 	}
 	if charges, refunds := money(t, ids); len(charges) != 0 || len(refunds) != 0 {
 		t.Fatalf("charges %v, refunds %v", charges, refunds)
+	}
+}
+
+func TestNoDriverIsRefunded(t *testing.T) {
+	configure(t, "delivery", "DRIVER_SEARCH_TIMEOUT=5s")
+	configure(t, "simulator", "SIM_DRIVERS=0")
+	// The last positions of the drivers who left would still be found.
+	compose(t, nil, "exec", "-T", "redis", "redis-cli", "-e", "flushall")
+	ids := createOrders(t, 3)
+	if got := waitFinal(t, patience, ids); got["cancelled"] != 3 {
+		t.Fatalf("got %v", got)
+	}
+	// The order is cancelled once the refund is done.
+	charges, refunds := money(t, ids)
+	for _, id := range ids {
+		if charges[id] != 1 || refunds[id] != 1 {
+			t.Errorf("order %s: %d charges and %d refunds", id, charges[id], refunds[id])
+		}
 	}
 }
 

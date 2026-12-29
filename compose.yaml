@@ -137,7 +137,7 @@ services:
       kafka-init:
         condition: service_completed_successfully
 
-  # Stubs until M5 and M3.
+  # Stub until M5.
   restaurant:
     build:
       context: .
@@ -163,16 +163,72 @@ services:
         SERVICE: delivery
     environment:
       <<: *telemetry
+      # The drivers call it. Not published on the host.
+      GRPC_ADDR: :9000
       DATABASE_URL: postgres://delivery:${DELIVERY_DB_PASSWORD}@postgres:5432/delivery?sslmode=disable
       KAFKA_BROKERS: kafka:19092
-      # Share of orders without an available driver, from 0 to 1.
-      DELIVERY_FAILURE_RATE: ${DELIVERY_FAILURE_RATE:-0}
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
+      JWT_SECRET: ${JWT_SECRET:?run make env}
+      # How long it looks for a driver before the order is refunded, and how long
+      # the driver has to pick up before being replaced.
+      DRIVER_SEARCH_TIMEOUT: ${DRIVER_SEARCH_TIMEOUT:-2m}
+      PICKUP_TIMEOUT: ${PICKUP_TIMEOUT:-15m}
+      # Faster pings are discarded. The service default is 150. It is higher here
+      # because the simulated drivers ride at 30 km/h times SIM_SPEEDUP.
+      MAX_DRIVER_SPEED_KMH: ${MAX_DRIVER_SPEED_KMH:-1000}
     restart: unless-stopped
     depends_on:
       postgres:
         condition: service_healthy
       kafka-init:
         condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+  # Shows customers their orders: GET /tracking/orders/<id>.
+  realtime:
+    build:
+      context: .
+      args:
+        SERVICE: realtime
+    environment:
+      <<: *telemetry
+      HTTP_ADDR: :8080
+      KAFKA_BROKERS: kafka:19092
+      JWT_SECRET: ${JWT_SECRET:?run make env}
+    ports:
+      - 127.0.0.1:8081:8080
+    healthcheck:
+      test: ["CMD", "/service", "healthcheck"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+
+  # The drivers. Only one replica: each one would play the same drivers.
+  simulator:
+    build:
+      context: .
+      args:
+        SERVICE: simulator
+    environment:
+      <<: *telemetry
+      DELIVERY_GRPC_ADDR: delivery:9000
+      JWT_SECRET: ${JWT_SECRET:?run make env}
+      # With none, every order is refunded after DRIVER_SEARCH_TIMEOUT.
+      SIM_DRIVERS: ${SIM_DRIVERS:-20}
+      # 20 takes most orders to delivered in under 30 seconds. Above 33,
+      # MAX_DRIVER_SPEED_KMH has to go up too: at least 30 times this.
+      SIM_SPEEDUP: ${SIM_SPEEDUP:-20}
+      SIM_PING_INTERVAL: ${SIM_PING_INTERVAL:-1s}
+      SIM_SEED: ${SIM_SEED:-1}
+    restart: unless-stopped
+    depends_on:
+      delivery:
+        condition: service_started
 
   prometheus:
     image: prom/prometheus:v3.17.0

@@ -33,7 +33,10 @@ curl -i localhost:8080/orders \
   }'
 
 curl localhost:8080/orders/<id> -H "Authorization: Bearer $TOKEN"
+curl -N localhost:8081/tracking/orders/<id> -H "Authorization: Bearer $TOKEN"  # follows it (SSE)
 ```
+
+A simulated driver takes the order in well under a minute. There are 20 of them, riding 20 times faster than real ones (`SIM_DRIVERS`, `SIM_SPEEDUP`).
 
 The dashboard at <http://localhost:3000/d/larica> shows consumer lag, saga duration, compensation rate and dead letters.
 
@@ -50,7 +53,11 @@ flowchart LR
     kafka -->|payments, restaurants, deliveries| order
     kafka <--> payment[Payment]
     kafka <--> restaurant["Restaurant (stub)"]
-    kafka <--> delivery["Delivery (stub)"]
+    kafka <--> delivery[Delivery]
+    drivers["Drivers (simulator)"] <-->|gRPC| delivery
+    delivery -->|positions| redis[(Redis)]
+    kafka --> realtime[Real-time gateway]
+    realtime -->|SSE| client
 ```
 
 - **Outbox:** a change and its events are written in one transaction, and a relay publishes them in order. Nothing is lost while Kafka is down.
@@ -66,8 +73,8 @@ flowchart LR
 | Order | Done for M1: HTTP API, saga, deadlines and compensation. The menu is fixed in memory until M5 |
 | Payment | Done: at most one charge and one refund per order, against a simulated provider |
 | Restaurant | Stub: accepts every order, or rejects a configurable share. Real in M5 |
-| Delivery | Stub: assigns, picks up and delivers at once. Real in M3 |
-| Real-time gateway | Streams the status of an order (SSE). Not in `make up` yet (M3) |
+| Delivery | Gives each order to the nearest free driver, follows them over gRPC and announces the arrival. The drivers are simulated |
+| Real-time gateway | Streams the status of an order (SSE) |
 | Notification | Not started (M5) |
 
 ## Breaking it
@@ -75,7 +82,7 @@ flowchart LR
 ```sh
 PAYMENT_DECLINE_RATE=1 make up      # every payment is declined
 RESTAURANT_REJECT_RATE=0.5 make up  # half of the orders are refunded
-DELIVERY_FAILURE_RATE=1 make up     # there is never a driver
+SIM_DRIVERS=0 DRIVER_SEARCH_TIMEOUT=5s make up  # no driver: orders are refunded
 docker compose stop payment         # orders wait, then go on or expire
 ```
 
