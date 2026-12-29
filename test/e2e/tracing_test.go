@@ -36,7 +36,7 @@ func TestOrderIsOneTrace(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		for _, want := range []string{"order", "payment", "restaurant", "delivery"} {
+		for _, want := range []string{"order", "payment", "restaurant", "delivery", "notification"} {
 			if !slices.Contains(services, want) {
 				return fmt.Errorf("trace has spans of %v, none of %s", services, want)
 			}

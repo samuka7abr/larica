@@ -21,7 +21,7 @@ import (
 
 const charts = "../../charts"
 
-var services = []string{"order", "payment", "restaurant", "delivery", "realtime", "simulator"}
+var services = []string{"order", "payment", "restaurant", "delivery", "notification", "realtime", "simulator"}
 
 type manifest struct {
 	APIVersion string `yaml:"apiVersion"`
@@ -151,12 +151,13 @@ func forEachService(t *testing.T, test func(t *testing.T, service string)) {
 func TestSecretsAreOnlyReferences(t *testing.T) {
 	// The secrets of each service, the first of which the test renames.
 	secrets := map[string][]string{
-		"order":      {"DATABASE_URL", "JWT_SECRET"},
-		"payment":    {"DATABASE_URL"},
-		"restaurant": {"DATABASE_URL", "JWT_SECRET"},
-		"delivery":   {"DATABASE_URL", "JWT_SECRET", "REDIS_URL"},
-		"realtime":   {"JWT_SECRET", "REDIS_URL"},
-		"simulator":  {"JWT_SECRET"},
+		"order":        {"DATABASE_URL", "JWT_SECRET"},
+		"payment":      {"DATABASE_URL"},
+		"restaurant":   {"DATABASE_URL", "JWT_SECRET"},
+		"notification": {"DATABASE_URL"},
+		"delivery":     {"DATABASE_URL", "JWT_SECRET", "REDIS_URL"},
+		"realtime":     {"JWT_SECRET", "REDIS_URL"},
+		"simulator":    {"JWT_SECRET"},
 	}
 	forEachService(t, func(t *testing.T, service string) {
 		renamed := secrets[service][0]

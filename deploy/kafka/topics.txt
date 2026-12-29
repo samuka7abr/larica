@@ -8,3 +8,5 @@ restaurants.order.dlq
 deliveries.order.dlq
 orders.restaurant.dlq
 orders.delivery.dlq
+orders.notification.dlq
+deliveries.notification.dlq
