@@ -75,7 +75,7 @@ func (RejectionReason) EnumDescriptor() ([]byte, []int) {
 }
 
 // RestaurantEvent is the only message in the "restaurants" topic.
-// Producer: Restaurant (a stub until M5).
+// Producer: Restaurant.
 type RestaurantEvent struct {
 	state    protoimpl.MessageState `protogen:"open.v1"`
 	Metadata *v1.EventMetadata      `protobuf:"bytes,1,opt,name=metadata,proto3" json:"metadata,omitempty"`

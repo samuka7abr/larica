@@ -153,7 +153,7 @@ func TestSecretsAreOnlyReferences(t *testing.T) {
 	secrets := map[string][]string{
 		"order":      {"DATABASE_URL", "JWT_SECRET"},
 		"payment":    {"DATABASE_URL"},
-		"restaurant": {"DATABASE_URL"},
+		"restaurant": {"DATABASE_URL", "JWT_SECRET"},
 		"delivery":   {"DATABASE_URL", "JWT_SECRET", "REDIS_URL"},
 		"realtime":   {"JWT_SECRET", "REDIS_URL"},
 		"simulator":  {"JWT_SECRET"},
@@ -218,7 +218,7 @@ func TestProbesUseTheMetricsPort(t *testing.T) {
 	})
 }
 
-// Only the APIs of order and realtime are reachable by name, and /metrics never is.
+// Only the APIs are reachable by name, and /metrics never is.
 func TestNoServiceExposesTheMetrics(t *testing.T) {
 	forEachService(t, func(t *testing.T, service string) {
 		var exposed []string
@@ -227,10 +227,9 @@ func TestNoServiceExposesTheMetrics(t *testing.T) {
 				exposed = append(exposed, port.TargetPort)
 			}
 		}
-		var want []string
-		if service == "order" || service == "realtime" {
-			want = []string{"http"}
-		}
+		want := map[string][]string{
+			"order": {"http"}, "realtime": {"http"}, "restaurant": {"http", "grpc"},
+		}[service]
 		if !slices.Equal(exposed, want) {
 			t.Errorf("got ports %v, want %v", exposed, want)
 		}
