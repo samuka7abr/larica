@@ -7,9 +7,36 @@ package sqlcgen
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 )
+
+const deletePublished = `-- name: DeletePublished :execrows
+DELETE FROM outbox
+WHERE id = ANY(ARRAY(
+    SELECT expired.id FROM outbox AS expired
+    WHERE expired.published_at < $1::timestamptz
+    ORDER BY expired.published_at
+    LIMIT $2::int
+    FOR UPDATE SKIP LOCKED
+))
+`
+
+type DeletePublishedParams struct {
+	Before time.Time
+	Batch  int32
+}
+
+// Rows another instance is deleting are left to it. The relay only updates rows
+// that are still pending, so the two never wait for each other.
+func (q *Queries) DeletePublished(ctx context.Context, arg DeletePublishedParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deletePublished, arg.Before, arg.Batch)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
 
 const insertMessage = `-- name: InsertMessage :exec
 INSERT INTO outbox (event_id, topic, key, payload)
