@@ -45,8 +45,8 @@ func TestMarkdownWithoutAViolation(t *testing.T) {
 	}
 }
 
-// The section of the cluster is written by hand, and a new run keeps it.
-func TestMarkdownKeepsTheClusterSection(t *testing.T) {
+// The section of the server is written by hand, and a new run keeps it.
+func TestMarkdownKeepsTheServerSection(t *testing.T) {
 	before := report.Markdown(machine, nil, "")
 	written := before + "\nmedido à mão: 5000 entregadores\n"
 	after := report.Markdown(machine, nil, written)
