@@ -126,3 +126,10 @@ type Message struct {
 type Provider interface {
 	Send(ctx context.Context, message Message) error
 }
+
+// Overtaken tells whether a pending notice is no longer news: a later one was
+// already sent, or it announces the arrival of an order that is over. sent is
+// the highest step sent, and recorded the highest one known.
+func Overtaken(n Notice, sent, recorded int) bool {
+	return n.Step < sent || n.Kind == Arriving && recorded > DriverNearby().Step
+}
