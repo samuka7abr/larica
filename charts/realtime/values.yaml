@@ -6,6 +6,10 @@ common:
   env:
     # The background of the map, downloaded by the browser. Empty leaves it out.
     MAP_TILE_URL: https://tile.openstreetmap.org/{z}/{x}/{y}.png
+    # Where the browser lists the menus and makes the orders. With them empty,
+    # the page only follows orders.
+    ORDER_API_URL: ""
+    RESTAURANT_API_URL: ""
   secrets:
     JWT_SECRET: {name: realtime, key: JWT_SECRET}
     REDIS_URL: {name: realtime, key: REDIS_URL}

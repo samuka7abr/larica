@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"errors"
+	"os"
 	"strconv"
 	"sync/atomic"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/samuka7abr/larica/internal/platform/auth"
+	"github.com/samuka7abr/larica/internal/platform/cors"
 	"github.com/samuka7abr/larica/internal/platform/postgres"
 	"github.com/samuka7abr/larica/internal/platform/rpc"
 	"github.com/samuka7abr/larica/internal/platform/service"
@@ -75,6 +77,11 @@ func run(ctx context.Context, ready func()) error {
 	if err != nil {
 		return err
 	}
+	// The page reads the menus from another origin.
+	allowPage, err := cors.New(os.Getenv("WEB_ORIGIN"))
+	if err != nil {
+		return err
+	}
 	pool, err := postgres.Open(ctx, c.database)
 	if err != nil {
 		return err
@@ -102,7 +109,7 @@ func run(ctx context.Context, ready func()) error {
 			return rpc.Serve(ctx, c.grpcAddress, services, grpcapi.Register(menu), listens)
 		},
 		func(ctx context.Context) error {
-			return service.ServeHTTP(ctx, c.httpAddress, httpapi.New(menu, approvals, owners), listens)
+			return service.ServeHTTP(ctx, c.httpAddress, allowPage(httpapi.New(menu, approvals, owners)), listens)
 		},
 	}
 	if c.autoAnswer {
