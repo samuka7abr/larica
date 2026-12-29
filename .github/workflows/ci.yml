@@ -53,7 +53,18 @@ jobs:
       - name: Install the browser
         run: npm ci && npx playwright install --with-deps chromium
         working-directory: test/web
-      - run: make web-test
+      - run: make web-test PLAYWRIGHT_FLAGS=--reporter=line,github
+      # Pictures of the page, to look at in the run. No map background: CI must
+      # not load the tile server of OpenStreetMap.
+      - run: npx playwright test --config screenshots.config.js
+        working-directory: test/web
+        env:
+          TILES: ''
+          SCREENSHOTS: screenshots-out
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: web-screenshots
+          path: test/web/screenshots-out
 
   contracts:
     runs-on: ubuntu-latest
