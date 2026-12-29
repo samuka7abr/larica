@@ -85,7 +85,9 @@ func (a *answering) pending() []uuid.UUID {
 
 func TestAnsweringTwiceIsOneEvent(t *testing.T) {
 	a := newAnswering(t)
-	accepted, rejected := a.ask(), a.ask()
+	accepted := a.ask()
+	a.clock = now.Add(time.Millisecond) // the list is the oldest first
+	rejected := a.ask()
 	if got := a.pending(); !slices.Equal(got, []uuid.UUID{accepted, rejected}) {
 		t.Fatalf("got pending %v", got)
 	}
