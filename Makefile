@@ -37,7 +37,7 @@ sqlc: ## Gera o código Go das consultas SQL
 .PHONY: lint
 lint: ## Roda os linters
 	go vet ./...
-	$(GOLANGCI_LINT) run --build-tags e2e,charts,kind,chaos
+	$(GOLANGCI_LINT) run --build-tags e2e,charts,kind,gitops,chaos
 
 .PHONY: test
 test: ## Roda todos os testes (precisa do Docker)
@@ -92,6 +92,17 @@ charts: ## Valida os charts (sem Docker e sem cluster)
 		$(HELM) template deploy/$$chart | $(KUBECONFORM) -strict -summary -kubernetes-version $(KUBERNETES_VERSION) \
 			-schema-location default -schema-location '$(CRD_SCHEMAS)'; \
 	done
+	@set -e; for chart in dashboards; do \
+		$(HELM) lint --strict deploy/$$chart; \
+		$(HELM) template deploy/$$chart | $(KUBECONFORM) -strict -summary -kubernetes-version $(KUBERNETES_VERSION) \
+			-schema-location default -schema-location '$(CRD_SCHEMAS)'; \
+	done
+	@set -e; for environment in kind; do \
+		values=deploy/environments/$$environment/gitops.yaml; \
+		$(HELM) lint --strict deploy/argocd --values $$values; \
+		$(HELM) template deploy/argocd --values $$values | $(KUBECONFORM) -strict -summary -kubernetes-version $(KUBERNETES_VERSION) \
+			-schema-location default -schema-location '$(CRD_SCHEMAS)'; \
+	done
 	HELM='$(HELM)' go test -tags charts -count 1 ./test/charts
 
 RUN_KIND = @set -a; . ./.env; KIND='$(KIND)'; HELM='$(HELM)'; set +a; ./scripts/kind.sh
@@ -103,6 +114,11 @@ kind: env ## Sobe tudo em um cluster kind descartável
 .PHONY: kind-e2e
 kind-e2e: kind ## Sobe tudo no kind e roda os testes do cluster
 	$(RUN_KIND) e2e
+
+.PHONY: gitops-e2e
+gitops-e2e: env ## Sobe um kind só com o Git, pelo Argo CD, e testa (REVISION=<branch ou SHA enviado>)
+	$(RUN_KIND) gitops
+	$(RUN_KIND) gitops-e2e
 
 .PHONY: kind-logs
 kind-logs: env ## Imprime o estado, os eventos e os logs do cluster kind

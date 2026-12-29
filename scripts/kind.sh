@@ -13,6 +13,7 @@ strimzi=1.4.0
 services="order payment restaurant delivery"
 # No database. The simulator plays the drivers.
 others="realtime simulator"
+argocd=10.20.14
 environment=deploy/environments/kind
 
 kubectl() {
@@ -50,10 +51,14 @@ secret() {
 	printf -- '---\napiVersion: v1\nkind: Secret\nmetadata:\n  name: %s\nstringData:\n' "$1"
 }
 
-up() {
+cluster() {
 	$KIND get clusters | grep -qx "$name" ||
 		$KIND create cluster --name "$name" --config "$environment/cluster.yaml" --wait 2m
 	$KIND export kubeconfig --name "$name"
+}
+
+up() {
+	cluster
 
 	$HELM upgrade --install strimzi oci://quay.io/strimzi-helm/strimzi-kafka-operator --version "$strimzi" \
 		--namespace strimzi --create-namespace --values deploy/strimzi/values.yaml
@@ -93,12 +98,66 @@ load() {
 	echo "$tag"
 }
 
+# The other way to the same cluster: only Argo CD is installed by hand, and it
+# brings the rest from Git, at REVISION.
+gitops() {
+	cluster
+	for namespace in larica monitoring; do
+		printf 'apiVersion: v1\nkind: Namespace\nmetadata:\n  name: %s\n' "$namespace" | kubectl apply -f -
+	done
+	# What the secret manager of a real environment would hold.
+	secrets | kubectl apply -f -
+	{
+		secret grafana-admin
+		printf '  admin-user: admin\n  admin-password: "%s"\n' "$GRAFANA_ADMIN_PASSWORD"
+	} | kubectl --namespace monitoring apply -f -
+	# The ways in that are not in a chart yet.
+	kubectl apply -f - <"$environment/api.yaml"
+
+	$HELM upgrade --install argocd argo-cd --repo https://argoproj.github.io/argo-helm --version "$argocd" \
+		--namespace argocd --create-namespace --wait --timeout 5m \
+		--set dex.enabled=false --set notifications.enabled=false --set applicationSet.replicas=0
+
+	started=$(date +%s)
+	sed "s/\(targetRevision\|revision\): main$/\1: ${REVISION:-main}/" "$environment/root.yaml" | kubectl --namespace argocd apply -f -
+	converge
+	elapsed=$(($(date +%s) - started))
+	echo "From an empty cluster to every application healthy: ${elapsed}s" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
+}
+
+# Waits until the root application created the others and all are in sync and
+# healthy.
+converge() {
+	deadline=$(($(date +%s) + 900))
+	while :; do
+		state=$(kubectl --namespace argocd get applications --output \
+			jsonpath='{range .items[*]}{.metadata.name}={.status.sync.status}/{.status.health.status}{"\n"}{end}')
+		pending=$(echo "$state" | grep -v '=Synced/Healthy$' || true)
+		# The root is in sync only after all the others were created.
+		if [ -z "$pending" ] && echo "$state" | grep -qx 'larica=Synced/Healthy'; then
+			echo "$state"
+			return
+		fi
+		if [ "$(date +%s)" -ge "$deadline" ]; then
+			echo "not converged:" "$pending" >&2
+			return 1
+		fi
+		echo "waiting for:" $pending
+		sleep 10
+	done
+}
+
+gitops_e2e() {
+	go test -tags kind,gitops -count 1 -timeout 10m -v -run 'TestGitOps|TestOrderIsDelivered' ./test/e2e
+}
+
 e2e() {
 	go test -tags kind -count 1 -timeout 15m -v ./test/e2e
 }
 
 logs() {
 	kubectl get pods,kafka,kafkatopic --all-namespaces -o wide || true
+	kubectl get applications --namespace argocd --output yaml || true
 	kubectl get events --all-namespaces --sort-by .lastTimestamp || true
 	for pod in $(kubectl get pods -o name); do
 		echo "== $pod"
@@ -112,4 +171,7 @@ down() {
 	$KIND delete cluster --name "$name"
 }
 
-"$1"
+case $1 in
+gitops-e2e) gitops_e2e ;;
+*) "$1" ;;
+esac
