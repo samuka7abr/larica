@@ -76,9 +76,12 @@ type Result struct {
 	// Unfinished orders had no final state in time.
 	Unfinished int `json:"unfinished"`
 	// PingP99 is in seconds, and negative if no position reached a customer.
-	PingP99     float64          `json:"ping_p99_s"`
-	Connected   int              `json:"drivers_connected"`
-	MaxLag      float64          `json:"max_consumer_lag"`
+	PingP99   float64 `json:"ping_p99_s"`
+	Connected int     `json:"drivers_connected"`
+	MaxLag    float64 `json:"max_consumer_lag"`
+	LagAt     string  `json:"max_consumer_lag_at"` // group and topic
+	// TotalCPU is the highest sum of the containers in one reading.
+	TotalCPU    float64          `json:"total_cpu"`
 	Connections int              `json:"postgres_connections"`
 	Containers  map[string]Usage `json:"containers"`
 	Invariants  []string         `json:"invariant_violations"`

@@ -117,7 +117,7 @@ func (r *runner) waitForDrivers(ctx context.Context, drivers int) error {
 	tick := time.NewTicker(r.sample)
 	defer tick.Stop()
 	for {
-		connected, err := r.instant(ctx, "sum(larica_connected_drivers)")
+		connected, _, err := r.instant(ctx, "sum(larica_connected_drivers)")
 		if err == nil && connected >= float64(drivers) {
 			return nil
 		}
@@ -153,6 +153,7 @@ func (r *runner) read(ctx context.Context, result *report.Result) error {
 	if err != nil {
 		return err
 	}
+	total := 0.0
 	for line := range strings.Lines(string(stats)) {
 		fields := strings.Split(strings.TrimSpace(line), ";")
 		if len(fields) != 3 || !strings.HasPrefix(fields[0], project+"-") {
@@ -167,9 +168,11 @@ func (r *runner) read(ctx context.Context, result *report.Result) error {
 		if strings.HasPrefix(name, "k6-run-") {
 			name = "k6" // the generator, named at random
 		}
+		total += cpu
 		peak := result.Containers[name]
 		result.Containers[name] = report.Usage{CPU: max(peak.CPU, cpu), MemoryMiB: max(peak.MemoryMiB, mebibytes(used))}
 	}
+	result.TotalCPU = max(result.TotalCPU, total)
 	out, err := must(r.compose(ctx, nil, "exec", "-T", "postgres", "psql", "-U", "postgres", "-tAc",
 		"select count(*) from pg_stat_activity where datname is not null"))
 	if err != nil {
@@ -225,13 +228,16 @@ func (r *runner) query(ctx context.Context, elapsed time.Duration, result *repor
 	queries := map[string]string{
 		"ping_p99_s":        "histogram_quantile(0.99, sum by (le) (increase(larica_location_latency_seconds_bucket" + window + ")))",
 		"drivers_connected": "sum(max_over_time(larica_connected_drivers" + window + "))",
-		"max_consumer_lag":  "max(max_over_time(larica_consumer_lag" + window + "))",
+		"max_consumer_lag":  "topk(1, max_over_time(larica_consumer_lag" + window + "))",
 	}
 	values := map[string]float64{}
 	for name, query := range queries {
-		value, err := r.instant(ctx, query)
+		value, labels, err := r.instant(ctx, query)
 		if err != nil {
 			return nil, err
+		}
+		if name == "max_consumer_lag" && labels["topic"] != "" {
+			result.LagAt = labels["group"] + " em " + labels["topic"]
 		}
 		values[name] = value
 	}
@@ -241,35 +247,39 @@ func (r *runner) query(ctx context.Context, elapsed time.Duration, result *repor
 	return queries, nil
 }
 
-// instant runs a query with one value, and returns -1 if there is none.
-func (r *runner) instant(ctx context.Context, query string) (float64, error) {
+// instant runs a query with one value, and returns it with its labels, or -1 if
+// there is none.
+func (r *runner) instant(ctx context.Context, query string) (float64, map[string]string, error) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, r.prometheus+"/api/v1/query?"+url.Values{"query": {query}}.Encode(), nil)
 	if err != nil {
-		return 0, err
+		return 0, nil, err
 	}
 	response, err := http.DefaultClient.Do(request)
 	if err != nil {
-		return 0, fmt.Errorf("prometheus: %w", err)
+		return 0, nil, fmt.Errorf("prometheus: %w", err)
 	}
 	defer func() { _ = response.Body.Close() }()
 	var answer struct {
 		Status string
 		Data   struct {
-			Result []struct{ Value []any }
+			Result []struct {
+				Metric map[string]string
+				Value  []any
+			}
 		}
 	}
 	if err := json.NewDecoder(response.Body).Decode(&answer); err != nil || answer.Status != "success" {
-		return 0, fmt.Errorf("prometheus: %s for %s, %w", response.Status, query, err)
+		return 0, nil, fmt.Errorf("prometheus: %s for %s, %w", response.Status, query, err)
 	}
 	if len(answer.Data.Result) == 0 || len(answer.Data.Result[0].Value) != 2 {
-		return -1, nil
+		return -1, nil, nil
 	}
 	text, _ := answer.Data.Result[0].Value[1].(string)
 	value, err := strconv.ParseFloat(text, 64)
 	if err != nil || math.IsNaN(value) {
-		return -1, err
+		return -1, nil, err
 	}
-	return value, nil
+	return value, answer.Data.Result[0].Metric, nil
 }
 
 // check runs the invariant checker over the orders created since start.

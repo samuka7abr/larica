@@ -64,14 +64,14 @@ func (f *fake) run(_ context.Context, env []string, args ...string) ([]byte, int
 }
 
 func (f *fake) prometheus(w http.ResponseWriter, r *http.Request) {
-	value := "100"
+	value, labels := "100", "{}"
 	switch query := r.FormValue("query"); {
 	case strings.Contains(query, "histogram_quantile"):
 		value = "0.25"
 	case strings.Contains(query, "lag"):
-		value = "12"
+		value, labels = "12", `{"group":"order","topic":"payment.events"}`
 	}
-	_, _ = w.Write([]byte(`{"status":"success","data":{"result":[{"value":[1,"` + value + `"]}]}}`))
+	_, _ = w.Write([]byte(`{"status":"success","data":{"result":[{"metric":` + labels + `,"value":[1,"` + value + `"]}]}}`))
 }
 
 func newRunner(t *testing.T, f *fake) *runner {
@@ -102,6 +102,10 @@ func TestMeasure(t *testing.T) {
 	}
 	if got.Containers["order-1"] != (report.Usage{CPU: 150.5, MemoryMiB: 90}) || got.Containers["kafka-1"].MemoryMiB != 1536 {
 		t.Errorf("containers: %v", got.Containers)
+	}
+	// The lag says where it was, and the CPU of all containers is added up.
+	if got.LagAt != "order em payment.events" || got.TotalCPU != 162.5 {
+		t.Errorf("bottleneck: %q, %v", got.LagAt, got.TotalCPU)
 	}
 	if !slices.Equal(got.Invariants, []string{"order-1: charged twice"}) {
 		t.Errorf("invariants: %q", got.Invariants)
