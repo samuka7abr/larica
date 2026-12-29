@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"os"
 	"time"
 
 	"github.com/samuka7abr/larica/internal/platform/auth"
@@ -19,6 +20,7 @@ func main() { service.Main(name, run) }
 
 type config struct {
 	address, brokers, secret string
+	mapTileURL               string // empty for a map without background
 }
 
 func run(ctx context.Context, ready func()) (err error) {
@@ -32,6 +34,10 @@ func run(ctx context.Context, ready func()) (err error) {
 	if c.secret, err = service.Env("JWT_SECRET"); err != nil {
 		return err
 	}
+	var set bool
+	if c.mapTileURL, set = os.LookupEnv("MAP_TILE_URL"); !set {
+		c.mapTileURL = httpapi.DefaultMapTileURL
+	}
 	return serve(ctx, c, ready)
 }
 
@@ -39,6 +45,10 @@ func run(ctx context.Context, ready func()) (err error) {
 // order that exists would look like one that does not.
 func serve(ctx context.Context, c config, ready func()) error {
 	tokens, err := auth.NewTokens(c.secret, auth.Customer, time.Now)
+	if err != nil {
+		return err
+	}
+	page, err := httpapi.Page(c.mapTileURL)
 	if err != nil {
 		return err
 	}
@@ -59,7 +69,7 @@ func serve(ctx context.Context, c config, ready func()) error {
 				return ctx.Err()
 			case <-caughtUp:
 			}
-			handler := httpapi.New(ctx, orders, tokens, time.Now, httpapi.DefaultTiming)
+			handler := httpapi.New(ctx, orders, tokens, time.Now, httpapi.DefaultTiming, httpapi.WithPage(page))
 			return service.ServeHTTP(ctx, c.address, handler, ready)
 		},
 	)

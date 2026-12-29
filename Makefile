@@ -40,6 +40,10 @@ lint: ## Roda os linters
 test: ## Roda todos os testes (precisa do Docker)
 	go test -race ./...
 
+.PHONY: web-test
+web-test: ## Testa a página de acompanhamento (precisa do Node e de um Chromium)
+	cd test/web && npm ci --no-audit --no-fund && npx playwright test $(PLAYWRIGHT_FLAGS)
+
 .PHONY: e2e
 e2e: up ## Sobe tudo e roda os cenários de ponta a ponta (cerca de 2 minutos)
 	@set -a; . ./.env; set +a; go test -tags e2e -count 1 -timeout 15m -v ./test/e2e
@@ -47,6 +51,10 @@ e2e: up ## Sobe tudo e roda os cenários de ponta a ponta (cerca de 2 minutos)
 # The schemas of Kubernetes and of the PodMonitor are fetched from GitHub.
 KUBERNETES_VERSION ?= 1.37.0
 CRD_SCHEMAS = https://raw.githubusercontent.com/datreeio/CRDs-catalog/b2fda0af6c83ddb67f0f3190d0170c5daac622e6/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json
+
+.PHONY: routes
+routes: ## Grava as rotas do simulador (servidor OSRM em OSRM_URL)
+	go run ./cmd/routes
 
 .PHONY: charts
 charts: ## Valida os charts (sem Docker e sem cluster)
