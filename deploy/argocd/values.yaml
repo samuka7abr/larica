@@ -80,6 +80,15 @@ apps:
     values:
       tempo:
         reportingEnabled: false
+  # Brings the CRDs of the Gateway API with it.
+  envoy-gateway:
+    namespace: envoy-gateway-system
+    repoURL: oci://docker.io/envoyproxy/gateway-helm
+    path: .
+    version: 1.10.1
+  gateway:
+    namespace: larica
+    path: deploy/gateway
   dashboards:
     namespace: monitoring
     path: deploy/dashboards

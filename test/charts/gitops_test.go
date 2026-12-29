@@ -20,11 +20,20 @@ import (
 
 var environments = []string{"kind", "eks"}
 
+// A chart whose image CI has not published yet: Argo CD gets it in a later
+// change, once the tag in image.yaml has that image.
+var unpublished = []string{"notification"}
+
+func installed() []string {
+	return slices.DeleteFunc(slices.Clone(services), func(s string) bool { return slices.Contains(unpublished, s) })
+}
+
 type application struct {
 	Metadata struct{ Name string }
 	Spec     struct {
 		Source struct {
 			Chart, Path    string
+			RepoURL        string `yaml:"repoURL"`
 			TargetRevision string `yaml:"targetRevision"`
 			Helm           struct {
 				ValueFiles []string `yaml:"valueFiles"`
@@ -76,8 +85,8 @@ func applications(t *testing.T, environment string) map[string]application {
 // Postgres and Redis are only for disposable clusters, and only a real
 // environment has a secret manager to read from.
 func TestEveryEnvironmentHasThePlatformAndTheServices(t *testing.T) {
-	common := []string{"dashboards", "external-secrets", "kafka", "monitoring", "strimzi", "tempo"}
-	common = append(common, services...)
+	common := []string{"dashboards", "envoy-gateway", "external-secrets", "gateway", "kafka", "monitoring", "strimzi", "tempo"}
+	common = append(common, installed()...)
 	for environment, own := range map[string][]string{"kind": {"postgres", "redis"}, "eks": {"secrets"}} {
 		got := slices.Sorted(maps.Keys(applications(t, environment)))
 		want := slices.Sorted(slices.Values(append(slices.Clone(common), own...)))
@@ -104,7 +113,7 @@ func TestApplicationSourcesAreExact(t *testing.T) {
 	for _, environment := range environments {
 		for name, a := range applications(t, environment) {
 			source := a.Spec.Source
-			if source.Chart != "" {
+			if source.Chart != "" || strings.HasPrefix(source.RepoURL, "oci://") {
 				if !exact.MatchString(source.TargetRevision) {
 					t.Errorf("%s/%s: version %q is not exact", environment, name, source.TargetRevision)
 				}
@@ -129,7 +138,7 @@ func TestServicesTakeTheTagFromGit(t *testing.T) {
 	const tag = "../../deploy/environments/image.yaml"
 	for _, environment := range environments {
 		found := applications(t, environment)
-		for _, service := range services {
+		for _, service := range installed() {
 			want := []string{tag}
 			own := "deploy/environments/" + environment + "/" + service + ".yaml"
 			if _, err := os.Stat(filepath.Join(root, own)); err == nil {
