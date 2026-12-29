@@ -1,6 +1,0 @@
-# Enough drivers for the orders of the load test to end in a few minutes.
-common:
-  env:
-    SIM_DRIVERS: 200
-    SIM_SPEEDUP: 40
-    SIM_PING_INTERVAL: 1s

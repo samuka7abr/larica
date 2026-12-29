@@ -22,7 +22,7 @@ services:
     ports:
       - 127.0.0.1:5432:5432
     volumes:
-      - ./deploy/postgres/init.sh:/docker-entrypoint-initdb.d/init.sh:ro
+      - ./compose/postgres/init.sh:/docker-entrypoint-initdb.d/init.sh:ro
       - postgres:/var/lib/postgresql/data
     healthcheck:
       # Over TCP: the server used during init listens only on the Unix socket.
@@ -68,7 +68,7 @@ services:
       TOPICS_FILE: /topics.txt
     volumes:
       - ./compose/kafka/init.sh:/init.sh:ro
-      - ./deploy/kafka/topics.txt:/topics.txt:ro
+      - ./compose/kafka/topics.txt:/topics.txt:ro
     depends_on:
       kafka:
         condition: service_healthy
@@ -322,7 +322,7 @@ services:
     volumes:
       - ./compose/grafana/datasources.yml:/etc/grafana/provisioning/datasources/larica.yml:ro
       - ./compose/grafana/dashboards.yml:/etc/grafana/provisioning/dashboards/larica.yml:ro
-      - ./deploy/dashboards:/var/lib/grafana/dashboards:ro
+      - ./compose/grafana/dashboards:/var/lib/grafana/dashboards:ro
     ports:
       - 127.0.0.1:3000:3000
     healthcheck:
