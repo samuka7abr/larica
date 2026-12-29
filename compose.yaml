@@ -13,11 +13,12 @@ services:
     image: postgres:17-alpine
     environment:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run make env}
-      SERVICES: order payment restaurant delivery
+      SERVICES: order payment restaurant delivery notification
       ORDER_DB_PASSWORD: ${ORDER_DB_PASSWORD:?run make env}
       PAYMENT_DB_PASSWORD: ${PAYMENT_DB_PASSWORD:?run make env}
       RESTAURANT_DB_PASSWORD: ${RESTAURANT_DB_PASSWORD:?run make env}
       DELIVERY_DB_PASSWORD: ${DELIVERY_DB_PASSWORD:?run make env}
+      NOTIFICATION_DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD:?run make env}
     ports:
       - 127.0.0.1:5432:5432
     volumes:
@@ -100,6 +101,8 @@ services:
       DATABASE_URL: postgres://order:${ORDER_DB_PASSWORD}@postgres:5432/order?sslmode=disable
       KAFKA_BROKERS: kafka:19092
       JWT_SECRET: ${JWT_SECRET:?run make env}
+      # Where the prices come from, over gRPC.
+      RESTAURANT_ADDR: restaurant:9090
       # How long each step waits before the order is cancelled.
       PAYMENT_TIMEOUT: ${PAYMENT_TIMEOUT:-2m}
       RESTAURANT_TIMEOUT: ${RESTAURANT_TIMEOUT:-5m}
@@ -117,6 +120,8 @@ services:
         condition: service_healthy
       kafka-init:
         condition: service_completed_successfully
+      restaurant:
+        condition: service_healthy
 
   payment:
     build:
@@ -198,6 +203,28 @@ services:
         condition: service_completed_successfully
       redis:
         condition: service_healthy
+
+  # Tells customers about their orders, in the log.
+  notification:
+    build:
+      context: .
+      args:
+        SERVICE: notification
+    environment:
+      <<: *telemetry
+      DATABASE_URL: postgres://notification:${NOTIFICATION_DB_PASSWORD}@postgres:5432/notification?sslmode=disable
+      KAFKA_BROKERS: kafka:19092
+      # Events older than this cause no notice.
+      NOTIFICATION_MAX_AGE: ${NOTIFICATION_MAX_AGE:-1h}
+      # How the simulated provider misbehaves. The rate goes from 0 to 1.
+      NOTIFICATION_ERROR_RATE: ${NOTIFICATION_ERROR_RATE:-0}
+      NOTIFICATION_LATENCY: ${NOTIFICATION_LATENCY:-0s}
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
 
   # Shows customers their orders, on http://localhost:8082/tracking/.
   realtime:
