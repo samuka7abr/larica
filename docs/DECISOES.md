@@ -129,3 +129,4 @@ Registro curto do que foi decidido sem estar no PRD, para o autor auditar. Não 
 | 29/12/2026 | No teste, a imagem da versão nova é a que já roda, com a tag do commit novo posta no nó | Voltar para a imagem de um commit anterior | Um serviço novo não tem imagem antiga, e o teste quebraria sem motivo |
 | 29/12/2026 | No kind, o Argo CD olha o Git a cada 15 s | Deixar o padrão de minutos | O teste esperaria o intervalo à toa; no EKS vale o padrão |
 | 29/12/2026 | O job `e2e` pode levar até 45 min | Dividir o job em dois | Ele já leva 22 min; dividir só o smoke de carga tiraria cerca de 2 min e subiria o ambiente duas vezes |
+| 29/12/2026 | Os Jobs do cluster são manifestos puros em `deploy/cluster-tests/`, e o teste do kind os aplica a cada PR | Um chart, ou aplicar uma vez à mão | Não há o que parametrizar além dos `Secret`, e o roteiro não envelhece sem o CI avisar |
