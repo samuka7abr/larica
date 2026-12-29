@@ -103,6 +103,7 @@ charts: ## Valida os charts (sem Docker e sem cluster)
 		$(HELM) template deploy/argocd --values $$values | $(KUBECONFORM) -strict -summary -kubernetes-version $(KUBERNETES_VERSION) \
 			-schema-location default -schema-location '$(CRD_SCHEMAS)'; \
 	done
+	$(KUBECONFORM) -strict -summary -kubernetes-version $(KUBERNETES_VERSION) deploy/cluster-tests
 	HELM='$(HELM)' go test -tags charts -count 1 ./test/charts
 
 RUN_KIND = @set -a; . ./.env; KIND='$(KIND)'; HELM='$(HELM)'; set +a; ./scripts/kind.sh

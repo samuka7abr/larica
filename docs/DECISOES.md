@@ -125,3 +125,4 @@ Registro curto do que foi decidido sem estar no PRD, para o autor auditar. Não 
 | 29/12/2026 | O job `e2e` pode levar até 45 min | Dividir o job em dois | Ele já leva 22 min; dividir só o smoke de carga tiraria cerca de 2 min e subiria o ambiente duas vezes |
 | 29/12/2026 | Na malha, `strimzi` e `envoy-gateway-system` entram junto com o `larica` | Exceção por porta no `PeerAuthentication` | Uma exceção deixaria texto aberto passar, que é o que o modo estrito fecha |
 | 29/12/2026 | A medição da malha roda no CI, só quando os arquivos dela mudam | Medir à mão e copiar os números | Fica um registro da execução, com os charts e o Strimzi reais |
+| 29/12/2026 | Os Jobs do cluster são manifestos puros em `deploy/cluster-tests/`, e o teste do kind os aplica a cada PR | Um chart, ou aplicar uma vez à mão | Não há o que parametrizar além dos `Secret`, e o roteiro não envelhece sem o CI avisar |
