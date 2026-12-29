@@ -66,3 +66,86 @@ func (q *Queries) InsertApproval(ctx context.Context, arg InsertApprovalParams) 
 	}
 	return result.RowsAffected(), nil
 }
+
+const listPendingApprovals = `-- name: ListPendingApprovals :many
+SELECT order_id, restaurant_id, items, expires_at, state, reason, traceparent, created_at, updated_at FROM approvals
+WHERE restaurant_id = $1 AND state = 'pending' AND expires_at > $2
+ORDER BY created_at, order_id
+`
+
+type ListPendingApprovalsParams struct {
+	RestaurantID string
+	Now          time.Time
+}
+
+func (q *Queries) ListPendingApprovals(ctx context.Context, arg ListPendingApprovalsParams) ([]Approval, error) {
+	rows, err := q.db.Query(ctx, listPendingApprovals, arg.RestaurantID, arg.Now)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Approval
+	for rows.Next() {
+		var i Approval
+		if err := rows.Scan(
+			&i.OrderID,
+			&i.RestaurantID,
+			&i.Items,
+			&i.ExpiresAt,
+			&i.State,
+			&i.Reason,
+			&i.Traceparent,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockApproval = `-- name: LockApproval :one
+SELECT order_id, restaurant_id, items, expires_at, state, reason, traceparent, created_at, updated_at FROM approvals WHERE order_id = $1 FOR UPDATE
+`
+
+func (q *Queries) LockApproval(ctx context.Context, orderID uuid.UUID) (Approval, error) {
+	row := q.db.QueryRow(ctx, lockApproval, orderID)
+	var i Approval
+	err := row.Scan(
+		&i.OrderID,
+		&i.RestaurantID,
+		&i.Items,
+		&i.ExpiresAt,
+		&i.State,
+		&i.Reason,
+		&i.Traceparent,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const saveAnswer = `-- name: SaveAnswer :exec
+UPDATE approvals SET state = $2, reason = $3, updated_at = $4 WHERE order_id = $1
+`
+
+type SaveAnswerParams struct {
+	OrderID   uuid.UUID
+	State     string
+	Reason    string
+	UpdatedAt time.Time
+}
+
+func (q *Queries) SaveAnswer(ctx context.Context, arg SaveAnswerParams) error {
+	_, err := q.db.Exec(ctx, saveAnswer,
+		arg.OrderID,
+		arg.State,
+		arg.Reason,
+		arg.UpdatedAt,
+	)
+	return err
+}

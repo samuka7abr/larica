@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -44,4 +45,64 @@ func CancelApproval(ctx context.Context, tx pgx.Tx, orderID uuid.UUID, now time.
 		return false, fmt.Errorf("cancel approval: %w", err)
 	}
 	return cancelled == 1, nil
+}
+
+// LockApproval returns restaurant.ErrOrderNotFound for an unknown order. The row
+// stays locked until tx ends.
+func LockApproval(ctx context.Context, tx pgx.Tx, orderID uuid.UUID) (restaurant.Approval, error) {
+	row, err := sqlcgen.New(tx).LockApproval(ctx, orderID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return restaurant.Approval{}, restaurant.ErrOrderNotFound
+	}
+	if err != nil {
+		return restaurant.Approval{}, fmt.Errorf("lock approval: %w", err)
+	}
+	return toApproval(row)
+}
+
+// SaveAnswer writes the state of an approval locked by tx.
+func SaveAnswer(ctx context.Context, tx pgx.Tx, approval restaurant.Approval) error {
+	err := sqlcgen.New(tx).SaveAnswer(ctx, sqlcgen.SaveAnswerParams{
+		OrderID:   approval.OrderID,
+		State:     string(approval.State),
+		Reason:    string(approval.Reason),
+		UpdatedAt: approval.UpdatedAt,
+	})
+	if err != nil {
+		return fmt.Errorf("save answer: %w", err)
+	}
+	return nil
+}
+
+// PendingApprovals returns the orders that the restaurant can still answer, the
+// oldest first.
+func (s *Store) PendingApprovals(ctx context.Context, restaurantID string, now time.Time) ([]restaurant.Approval, error) {
+	rows, err := s.queries.ListPendingApprovals(ctx, sqlcgen.ListPendingApprovalsParams{RestaurantID: restaurantID, Now: now})
+	if err != nil {
+		return nil, fmt.Errorf("list approvals: %w", err)
+	}
+	approvals := make([]restaurant.Approval, len(rows))
+	for i, row := range rows {
+		if approvals[i], err = toApproval(row); err != nil {
+			return nil, err
+		}
+	}
+	return approvals, nil
+}
+
+func toApproval(row sqlcgen.Approval) (restaurant.Approval, error) {
+	approval := restaurant.Approval{
+		OrderID:      row.OrderID,
+		RestaurantID: row.RestaurantID,
+		ExpiresAt:    row.ExpiresAt,
+		State:        restaurant.ApprovalState(row.State),
+		Reason:       restaurant.Reason(row.Reason),
+		Traceparent:  row.Traceparent,
+		CreatedAt:    row.CreatedAt,
+		UpdatedAt:    row.UpdatedAt,
+	}
+	if err := json.Unmarshal(row.Items, &approval.Items); err != nil {
+		return restaurant.Approval{}, fmt.Errorf("decode items of %s: %w", row.OrderID, err)
+	}
+	return approval, nil
 }

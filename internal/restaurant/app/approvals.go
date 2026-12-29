@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/samuka7abr/larica/internal/platform/outbox"
 	"github.com/samuka7abr/larica/internal/restaurant"
@@ -18,13 +19,78 @@ import (
 
 // Approvals keeps the orders that the restaurants have to answer.
 type Approvals struct {
+	pool  *pgxpool.Pool
+	store *postgres.Store
 	newID func() uuid.UUID
 	now   func() time.Time
 }
 
-// NewApprovals receives the generator of event IDs and the clock.
-func NewApprovals(newID func() uuid.UUID, now func() time.Time) *Approvals {
-	return &Approvals{newID: newID, now: now}
+// NewApprovals receives an already migrated database, the generator of event
+// IDs and the clock.
+func NewApprovals(pool *pgxpool.Pool, newID func() uuid.UUID, now func() time.Time) *Approvals {
+	return &Approvals{pool: pool, store: postgres.NewStore(pool), newID: newID, now: now}
+}
+
+// Pending returns the orders that the restaurant can still answer.
+func (a *Approvals) Pending(ctx context.Context, restaurantID string) ([]restaurant.Approval, error) {
+	return a.store.PendingApprovals(ctx, restaurantID, a.now())
+}
+
+// Accept accepts an order of the restaurant. If it can no longer prepare the
+// order, it is rejected and the error is restaurant.ErrCannotPrepare.
+func (a *Approvals) Accept(ctx context.Context, restaurantID string, orderID uuid.UUID) (restaurant.Approval, error) {
+	return a.answer(ctx, restaurantID, orderID, func(ctx context.Context, tx pgx.Tx, approval *restaurant.Approval) (bool, error) {
+		now := a.now()
+		if approval.Open(now) {
+			reason, err := refusal(ctx, tx, *approval)
+			if err != nil {
+				return false, err
+			}
+			if reason != "" {
+				return approval.Reject(reason, now)
+			}
+		}
+		return approval.Accept(now)
+	}, restaurant.Accepted)
+}
+
+// Reject rejects an order of the restaurant.
+func (a *Approvals) Reject(ctx context.Context, restaurantID string, orderID uuid.UUID, reason restaurant.Reason) (restaurant.Approval, error) {
+	return a.answer(ctx, restaurantID, orderID, func(_ context.Context, _ pgx.Tx, approval *restaurant.Approval) (bool, error) {
+		return approval.Reject(reason, a.now())
+	}, restaurant.Rejected)
+}
+
+type decision func(context.Context, pgx.Tx, *restaurant.Approval) (bool, error)
+
+// answer decides with the row locked, and writes the event in the same
+// transaction. An order of another restaurant does not exist.
+func (a *Approvals) answer(ctx context.Context, restaurantID string, orderID uuid.UUID, decide decision, want restaurant.ApprovalState) (restaurant.Approval, error) {
+	var approval restaurant.Approval
+	var changed bool
+	err := pgx.BeginFunc(ctx, a.pool, func(tx pgx.Tx) (err error) {
+		if approval, err = postgres.LockApproval(ctx, tx, orderID); err != nil {
+			return err
+		}
+		if approval.RestaurantID != restaurantID {
+			return restaurant.ErrOrderNotFound
+		}
+		if changed, err = decide(ctx, tx, &approval); err != nil || !changed {
+			return err
+		}
+		if err := postgres.SaveAnswer(ctx, tx, approval); err != nil {
+			return err
+		}
+		return a.publish(ctx, tx, approval)
+	})
+	if err != nil {
+		return restaurant.Approval{}, err
+	}
+	// The rejection is saved, and the caller still has to know.
+	if changed && approval.State != want {
+		return approval, restaurant.ErrCannotPrepare
+	}
+	return approval, nil
 }
 
 // Requested records an order to answer. It is rejected right away if the

@@ -7,3 +7,14 @@ ON CONFLICT (order_id) DO NOTHING;
 -- name: CancelApproval :execrows
 UPDATE approvals SET state = 'cancelled', updated_at = sqlc.arg(now)
 WHERE order_id = sqlc.arg(order_id) AND state IN ('pending', 'accepted');
+
+-- name: LockApproval :one
+SELECT * FROM approvals WHERE order_id = $1 FOR UPDATE;
+
+-- name: SaveAnswer :exec
+UPDATE approvals SET state = $2, reason = $3, updated_at = $4 WHERE order_id = $1;
+
+-- name: ListPendingApprovals :many
+SELECT * FROM approvals
+WHERE restaurant_id = sqlc.arg(restaurant_id) AND state = 'pending' AND expires_at > sqlc.arg(now)
+ORDER BY created_at, order_id;
