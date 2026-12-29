@@ -55,7 +55,12 @@ flowchart LR
     kafka -->|payments, restaurants, deliveries| order
     kafka <--> payment[Payment]
     kafka <--> restaurant["Restaurant (stub)"]
-    kafka <--> delivery["Delivery (stub)"]
+    kafka <--> delivery["Delivery"]
+    drivers["Drivers (simulator)"] <-->|gRPC| delivery
+    delivery -->|positions| redis[(Redis)]
+    redis --> realtime["Real-time gateway"]
+    kafka --> realtime
+    realtime -->|SSE| client
 ```
 
 - **Outbox:** a change and its events are written in one transaction, and a relay publishes them in order. Nothing is lost while Kafka is down.
@@ -71,8 +76,8 @@ flowchart LR
 | Order | Done for M1: HTTP API, saga, deadlines and compensation. The menu is fixed in memory until M5 |
 | Payment | Done: at most one charge and one refund per order, against a simulated provider |
 | Restaurant | Stub: accepts every order, or rejects a configurable share. Real in M5 |
-| Delivery | Stub: assigns, picks up and delivers at once. Real in M3 |
-| Real-time gateway | Streams the status of an order (SSE). Not in `make up` yet (M3) |
+| Delivery | Done: gives each order to the nearest free driver, and follows the pickup and the delivery |
+| Real-time gateway | Streams the status of an order and the position of its driver (SSE), and serves the tracking page |
 | Notification | Not started (M5) |
 
 ## Breaking it
@@ -80,7 +85,7 @@ flowchart LR
 ```sh
 PAYMENT_DECLINE_RATE=1 make up      # every payment is declined
 RESTAURANT_REJECT_RATE=0.5 make up  # half of the orders are refunded
-DELIVERY_FAILURE_RATE=1 make up     # there is never a driver
+SIM_DRIVERS=0 make up               # there is never a driver
 docker compose stop payment         # orders wait, then go on or expire
 ```
 

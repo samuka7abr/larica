@@ -1,6 +1,6 @@
 apiVersion: v2
 name: delivery
-description: Stub of the Delivery service
+description: Delivery service
 version: 0.1.0
 dependencies:
   - name: common

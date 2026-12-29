@@ -12,3 +12,16 @@ spec:
       port: 8080
       targetPort: http
       nodePort: 30080
+---
+# Where the drivers connect. The gateway of task 13 of M3 will route to it.
+apiVersion: v1
+kind: Service
+metadata:
+  name: delivery-grpc
+spec:
+  selector:
+    app.kubernetes.io/name: delivery
+  ports:
+    - name: grpc
+      port: 9090
+      targetPort: 9090

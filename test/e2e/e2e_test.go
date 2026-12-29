@@ -284,6 +284,25 @@ func TestPaymentDownForAMinute(t *testing.T) {
 	}
 }
 
+func TestWithoutDriversTheOrderIsRefunded(t *testing.T) {
+	configure(t, "delivery", "DRIVER_SEARCH_TIMEOUT=3s")
+	configure(t, "simulator", "SIM_DRIVERS=0")
+	// The last positions of the drivers who left would still be offered.
+	compose(t, nil, "exec", "-T", "redis", "redis-cli", "-e", "flushall")
+
+	ids := createOrders(t, 3)
+	if got := waitFinal(t, patience, ids); got["cancelled"] != 3 {
+		t.Fatalf("got %v", got)
+	}
+	testenv.Eventually(t, patience, func() error {
+		charges, refunds := money(t, ids)
+		if len(charges) != 3 || len(refunds) != 3 {
+			return fmt.Errorf("charges %v, refunds %v", charges, refunds)
+		}
+		return nil
+	})
+}
+
 func TestRedisRefusesClientsWithoutThePassword(t *testing.T) {
 	compose(t, nil, "exec", "-T", "redis", "redis-cli", "-e", "ping")
 	command := exec.CommandContext(t.Context(), "docker", "compose", "exec", "-T", "-e", "REDISCLI_AUTH=", "redis", "redis-cli", "-e", "ping")
