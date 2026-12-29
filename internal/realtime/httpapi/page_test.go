@@ -82,7 +82,7 @@ func TestPageRefusesAnInvalidTileURL(t *testing.T) {
 
 func TestPageIsServedNextToTheStream(t *testing.T) {
 	g := newGateway(t, httpapi.DefaultTiming)
-	handler := httpapi.New(t.Context(), g.orders, nil, nil, httpapi.DefaultTiming, httpapi.WithPage(page(t, "")))
+	handler := httpapi.New(t.Context(), g.orders, nil, nil, nil, httpapi.DefaultTiming, httpapi.WithPage(page(t, "")))
 	if response := get(handler, "/tracking/"); response.Code != http.StatusOK {
 		t.Errorf("page: got %d", response.Code)
 	}
