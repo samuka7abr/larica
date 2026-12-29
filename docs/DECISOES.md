@@ -67,3 +67,5 @@ Registro curto do que foi decidido sem estar no PRD, para o autor auditar. Não 
 | 28/12/2026 | `make token` com `DRIVER` e `RESTAURANT` juntos vale o `DRIVER` | Recusar a combinação | Segue a regra que já valia entre `DRIVER` e `CUSTOMER` |
 | 28/12/2026 | Espalhamento fixo no library chart, com `maxSkew: 1` | Configurar no `values.yaml` | Nenhum ambiente pede outra coisa |
 | 29/12/2026 | Antes do merge, o conjunto dos PRs revisados passa `make lint test charts` na máquina do agente; o e2e roda no CI de cada PR | Rodar o e2e na máquina do agente | O build das imagens não confia no proxy do ambiente do agente |
+| 29/12/2026 | O script do k6 é testado em `go test`, rodando o k6 em um container contra uma API falsa | Só rodar o smoke | Prova que cada limite violado faz o comando falhar, o que um ambiente saudável não mostra |
+| 29/12/2026 | A carga espera até 240 s pelo estado final de cada pedido, e `cancelled` conta como final | Exigir `delivered` | Sob carga pode faltar entregador, e o pedido estornado não ficou preso. O prazo cobre a busca (2 min) e a entrega |

@@ -1,0 +1,12 @@
+# Adds the k6 load generator to the local environment. It is used together with
+# the compose.yaml of the root: see "make load-smoke".
+services:
+  k6:
+    image: grafana/k6:2.4.0
+    command: run /scripts/orders.js
+    environment:
+      JWT_SECRET: ${JWT_SECRET:?run make env}
+      K6_NO_USAGE_REPORT: "true"
+    # Relative to the root of the repository, where the first compose file is.
+    volumes:
+      - ./test/load:/scripts:ro

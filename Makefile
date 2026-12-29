@@ -51,6 +51,11 @@ web-test: ## Testa a página de acompanhamento (precisa do Node e de um Chromium
 e2e: up ## Sobe tudo e roda os cenários de ponta a ponta (cerca de 2 minutos)
 	@set -a; . ./.env; set +a; go test -tags e2e -count 1 -timeout 15m -v ./test/e2e
 
+.PHONY: load-smoke
+load-smoke: up ## Cria 5 pedidos por segundo por 30 s e falha por erro ou pedido sem estado final
+	docker compose -f compose.yaml -f test/load/compose.yaml run --rm --no-deps \
+		--env RATE=5 --env DURATION=30s --env CHECK_LATENCY=false k6
+
 # The schemas of Kubernetes and of the PodMonitor are fetched from GitHub.
 KUBERNETES_VERSION ?= 1.37.0
 CRD_SCHEMAS = https://raw.githubusercontent.com/datreeio/CRDs-catalog/b2fda0af6c83ddb67f0f3190d0170c5daac622e6/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json
