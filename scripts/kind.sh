@@ -16,6 +16,7 @@ services="order payment restaurant delivery"
 # No database. The simulator plays the drivers.
 others="realtime simulator"
 argocd=10.20.14
+envoy_gateway=1.10.1
 environment=deploy/environments/kind
 
 kubectl() {
@@ -47,6 +48,14 @@ secrets() {
 	printf '  JWT_SECRET: "%s"\n' "$JWT_SECRET"
 	secret redis
 	printf '  REDISCLI_AUTH: "%s"\n' "$REDIS_PASSWORD"
+	jwks
+}
+
+# The same key for the gateway, which reads it only from a ConfigMap.
+jwks() {
+	key=$(printf '%s' "$JWT_SECRET" | base64 | tr '+/' '-_' | tr -d '=\n')
+	printf -- '---\napiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: larica-jwks\ndata:\n'
+	printf '  jwks: |\n    {"keys":[{"kty":"oct","alg":"HS256","k":"%s"}]}\n' "$key"
 }
 
 secret() {
@@ -81,6 +90,8 @@ up() {
 
 	$HELM upgrade --install strimzi oci://quay.io/strimzi-helm/strimzi-kafka-operator --version "$strimzi" \
 		--namespace strimzi --create-namespace --values deploy/strimzi/values.yaml
+	$HELM upgrade --install envoy-gateway oci://docker.io/envoyproxy/gateway-helm --version "$envoy_gateway" \
+		--namespace envoy-gateway-system --create-namespace --wait --timeout 5m
 	# shellcheck disable=SC2046
 	install kafka deploy/kafka $(values kafka)
 	secrets | kubectl apply -f -
@@ -108,10 +119,20 @@ up() {
 		install "$service" "charts/$service" $(values $files) --set-string "common.image.tag=$tag"
 	done
 	kubectl apply -f - <"$environment/api.yaml"
+	# The proxy of the gateway has one replica, so with two workers it also goes to
+	# the first one, which is not drained.
+	[ -z "$second" ] || kubectl cordon "$second"
+	# shellcheck disable=SC2046
+	install gateway deploy/gateway $(values gateway)
+	if [ -n "$second" ]; then
+		gateway_ready
+		kubectl uncordon "$second"
+	fi
 	[ -z "$overlay" ] || kubectl apply -f - <"$overlay/nodes.yaml"
 	for service in redis $services $others; do
 		kubectl rollout status "deployment/$service" --timeout 2m
 	done
+	gateway_ready
 }
 
 # Puts the image of a service in the cluster and prints its tag, which changes
@@ -140,8 +161,11 @@ gitops() {
 	# The ways in that are not in a chart yet.
 	kubectl apply -f - <"$environment/api.yaml"
 
+	# The Redis of Argo CD comes from Docker Hub: the registry that the chart
+	# uses by default refused pulls from CI for too many requests.
 	$HELM upgrade --install argocd argo-cd --repo https://argoproj.github.io/argo-helm --version "$argocd" \
 		--namespace argocd --create-namespace --wait --timeout 5m \
+		--set redis.image.repository=docker.io/library/redis \
 		--set dex.enabled=false --set notifications.enabled=false --set applicationSet.replicas=0
 
 	started=$(date +%s)
@@ -149,6 +173,11 @@ gitops() {
 	converge
 	elapsed=$(($(date +%s) - started))
 	echo "From an empty cluster to every application healthy: ${elapsed}s" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
+	gateway_ready
+}
+
+gateway_ready() {
+	kubectl wait gateway/larica --for condition=Programmed --timeout 5m
 }
 
 # Waits until the root application created the others and all are in sync and
@@ -174,7 +203,7 @@ converge() {
 }
 
 gitops_e2e() {
-	go test -tags kind,gitops -count 1 -timeout 10m -v -run 'TestGitOps|TestOrderIsDelivered' ./test/e2e
+	go test -tags kind,gitops -count 1 -timeout 10m -v -run 'TestGitOps|TestOrderIsDelivered|Gateway|Reachable' ./test/e2e
 }
 
 e2e() {

@@ -6,6 +6,8 @@ apps:
     valueFiles: [../environments/kind/kafka.yaml]
   postgres:
     enabled: true
+  gateway:
+    valueFiles: [../environments/kind/gateway.yaml]
 
 # The replicas and the drivers, the same files of "make kind".
 services:

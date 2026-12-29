@@ -18,13 +18,22 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-var environments = []string{"kind"}
+var environments = []string{"kind", "eks"}
+
+// A chart whose image CI has not published yet: Argo CD gets it in a later
+// change, once the tag in image.yaml has that image.
+var unpublished = []string{"notification"}
+
+func installed() []string {
+	return slices.DeleteFunc(slices.Clone(services), func(s string) bool { return slices.Contains(unpublished, s) })
+}
 
 type application struct {
 	Metadata struct{ Name string }
 	Spec     struct {
 		Source struct {
 			Chart, Path    string
+			RepoURL        string `yaml:"repoURL"`
 			TargetRevision string `yaml:"targetRevision"`
 			Helm           struct {
 				ValueFiles []string `yaml:"valueFiles"`
@@ -73,11 +82,17 @@ func applications(t *testing.T, environment string) map[string]application {
 	return found
 }
 
+// Postgres and Redis are only for disposable clusters, and only a real
+// environment has a secret manager to read from.
 func TestEveryEnvironmentHasThePlatformAndTheServices(t *testing.T) {
-	want := []string{"dashboards", "kafka", "monitoring", "postgres", "redis", "strimzi", "tempo"}
-	want = slices.Sorted(slices.Values(append(want, services...)))
-	if got := slices.Sorted(maps.Keys(applications(t, "kind"))); !slices.Equal(got, want) {
-		t.Errorf("kind has %v, want %v", got, want)
+	common := []string{"dashboards", "envoy-gateway", "external-secrets", "gateway", "kafka", "monitoring", "strimzi", "tempo"}
+	common = append(common, installed()...)
+	for environment, own := range map[string][]string{"kind": {"postgres", "redis"}, "eks": {"secrets"}} {
+		got := slices.Sorted(maps.Keys(applications(t, environment)))
+		want := slices.Sorted(slices.Values(append(slices.Clone(common), own...)))
+		if !slices.Equal(got, want) {
+			t.Errorf("%s has %v, want %v", environment, got, want)
+		}
 	}
 }
 
@@ -98,7 +113,7 @@ func TestApplicationSourcesAreExact(t *testing.T) {
 	for _, environment := range environments {
 		for name, a := range applications(t, environment) {
 			source := a.Spec.Source
-			if source.Chart != "" {
+			if source.Chart != "" || strings.HasPrefix(source.RepoURL, "oci://") {
 				if !exact.MatchString(source.TargetRevision) {
 					t.Errorf("%s/%s: version %q is not exact", environment, name, source.TargetRevision)
 				}
@@ -123,7 +138,7 @@ func TestServicesTakeTheTagFromGit(t *testing.T) {
 	const tag = "../../deploy/environments/image.yaml"
 	for _, environment := range environments {
 		found := applications(t, environment)
-		for _, service := range services {
+		for _, service := range installed() {
 			want := []string{tag}
 			own := "deploy/environments/" + environment + "/" + service + ".yaml"
 			if _, err := os.Stat(filepath.Join(root, own)); err == nil {
@@ -132,6 +147,38 @@ func TestServicesTakeTheTagFromGit(t *testing.T) {
 			if got := found[service].Spec.Source.Helm.ValueFiles; !slices.Equal(got, want) {
 				t.Errorf("%s/%s reads %v, want %v", environment, service, got, want)
 			}
+		}
+	}
+}
+
+// Every Secret that a chart refers to is made from the secret manager.
+func TestExternalSecretsMakeEverySecretOfTheServices(t *testing.T) {
+	type externalSecret struct {
+		Metadata struct{ Name string }
+		Spec     struct {
+			Data []struct {
+				SecretKey string `yaml:"secretKey"`
+			}
+		}
+	}
+	made := map[string]bool{}
+	for _, secret := range documents[externalSecret](t, "deploy/secrets") {
+		for _, data := range secret.Spec.Data {
+			made[secret.Metadata.Name+"/"+data.SecretKey] = true
+		}
+	}
+	for _, service := range services {
+		_, c := deployed(t, render(t, service))
+		for _, variable := range c.Env {
+			ref := variable.ValueFrom.SecretKeyRef
+			if ref.Name != "" && !made[ref.Name+"/"+ref.Key] {
+				t.Errorf("nothing makes the key %s of the Secret %s", ref.Key, ref.Name)
+			}
+		}
+	}
+	for _, name := range []string{"grafana-admin/admin-user", "grafana-admin/admin-password"} {
+		if !made[name] {
+			t.Errorf("nothing makes %s", name)
 		}
 	}
 }
