@@ -9,6 +9,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/samuka7abr/larica/internal/platform/auth"
 	"github.com/samuka7abr/larica/internal/platform/testenv"
 	"github.com/samuka7abr/larica/internal/restaurant/app"
@@ -27,6 +30,10 @@ type server struct {
 	handler http.Handler
 	secret  string
 	tokens  *auth.Tokens
+
+	pool      *pgxpool.Pool
+	catalog   *app.Menu
+	approvals *app.Approvals
 }
 
 type response struct {
@@ -60,7 +67,11 @@ func newServer(t *testing.T) *server {
 		t.Fatal(err)
 	}
 	menu := app.NewMenu(postgres.NewStore(pool))
-	return &server{t: t, handler: httpapi.New(menu, tokens), secret: secret, tokens: tokens}
+	approvals := app.NewApprovals(pool, uuid.New, time.Now)
+	return &server{
+		t: t, handler: httpapi.New(menu, approvals, tokens), secret: secret, tokens: tokens,
+		pool: pool, catalog: menu, approvals: approvals,
+	}
 }
 
 // token is for the given audience, signed with the secret of the server.

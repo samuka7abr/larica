@@ -165,7 +165,7 @@ func TestPriceChangedByHTTPIsInTheNextQuote(t *testing.T) {
 		strings.NewReader(`{"name":"New name","price_cents":12345,"available":true}`))
 	request.Header.Set("Authorization", "Bearer "+token)
 	response := httptest.NewRecorder()
-	httpapi.New(e.menu, owners).ServeHTTP(response, request)
+	httpapi.New(e.menu, nil, owners).ServeHTTP(response, request)
 	if response.Code != http.StatusOK {
 		t.Fatalf("got %d: %s", response.Code, response.Body)
 	}

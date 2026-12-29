@@ -29,6 +29,9 @@ const (
 	TooBusy         Reason = "too_busy"
 )
 
+// Valid tells whether the reason is one of the contract.
+func (r Reason) Valid() bool { return r == Closed || r == ItemUnavailable || r == TooBusy }
+
 // Errors of answering an order.
 var (
 	ErrOrderNotFound = errors.New("order not found")
