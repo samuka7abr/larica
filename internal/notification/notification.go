@@ -2,6 +2,7 @@
 package notification
 
 import (
+	"context"
 	"time"
 
 	"github.com/google/uuid"
@@ -111,3 +112,24 @@ func ForStatus(previous, current Status, reason Reason) (Notice, bool) {
 
 // DriverNearby is the notice of a driver that is about to arrive.
 func DriverNearby() Notice { return Notice{Arriving, "Your order is arriving.", 5} }
+
+// Message is a notice on its way to a customer.
+type Message struct {
+	OrderID    uuid.UUID
+	CustomerID string
+	Kind       Kind
+	Text       string
+}
+
+// Provider delivers messages. The order and the kind identify one: sending it
+// again must not reach the customer twice.
+type Provider interface {
+	Send(ctx context.Context, message Message) error
+}
+
+// Overtaken tells whether a pending notice is no longer news: a later one was
+// already sent, or it announces the arrival of an order that is over. sent is
+// the highest step sent, and recorded the highest one known.
+func Overtaken(n Notice, sent, recorded int) bool {
+	return n.Step < sent || n.Kind == Arriving && recorded > DriverNearby().Step
+}
