@@ -92,4 +92,6 @@ Registro curto do que foi decidido sem estar no PRD, para o autor auditar. Não 
 | 29/12/2026 | O link do `make demo` é o mesmo que o Playwright abre | O teste montar o próprio link | Se o `make demo` quebrar, o CI acusa |
 | 29/12/2026 | A cotação lê o cardápio inteiro do restaurante e filtra em memória; um item pedido duas vezes vem uma vez | Uma consulta só com os IDs pedidos | Reaproveita o caso de uso da leitura, e o cardápio é pequeno |
 | 29/12/2026 | A resposta entra no trace pelo span do consumidor, gravado no `approvals` | O `traceparent` do evento do Order | Mantém na cadeia a passagem pelo restaurante, como o stub fazia |
+| 29/12/2026 | Pedido de restaurante desconhecido é recusado com o motivo `closed` | `item_unavailable` | O contrato não tem um motivo próprio, e o problema não é um item |
+| 29/12/2026 | Aceite já recusado continua `rejected` quando o pedido vai para `REFUNDING` | Marcar como `cancelled`, como os demais | O estorno é causado pela recusa, e repetir a recusa continua respondendo 200 |
 | 29/12/2026 | O envio de avisos reserva o pedido por 30 s e envia em até 20 s; as tentativas ficam na coluna `orders.attempts` | Manter a espera em memória | A espera de 1 s a 1 min vale entre instâncias e sobrevive a um reinício, e a reserva vence sozinha se a instância cair |
