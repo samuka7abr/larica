@@ -25,7 +25,7 @@ Registro curto do que foi decidido sem estar no PRD, para o autor auditar. Não 
 | 28/12/2026 | O CI publica o mesmo arquivo de imagem que foi varrido, em `linux/amd64` e `linux/arm64` | Reconstruir no job de publicação | O digest publicado é o que passou na varredura, e o job com permissão de escrita não executa código de terceiros |
 | 28/12/2026 | O Prometheus acha os pods por `PodMonitor`, desligado por padrão | `ServiceMonitor` com um segundo `Service` | A porta de métricas não aparece em nenhum `Service` |
 | 28/12/2026 | Liveness e readiness não verificam Postgres nem Kafka | Falhar o probe quando a dependência cai | Reiniciar o pod não traz a dependência de volta, e todas as réplicas sairiam do ar juntas |
-| 28/12/2026 | Charts sem `PodDisruptionBudget` e sem regra de espalhamento | Incluir os dois desde já | Com uma réplica não têm efeito. Voltam com o teste de caos (M4) |
+| 28/12/2026 | Charts sem `PodDisruptionBudget` com uma réplica; com duas ou mais, PDB com `maxUnavailable: 1` e espalhamento por nó e zona | PDB sempre, ou só no teste de caos | Com uma réplica o PDB travaria o dreno do nó. Mudou no M4, tarefa 3 |
 | 28/12/2026 | kubeconform valida os manifestos contra os schemas do Kubernetes | Só `helm lint` | O lint não acusa um campo com nome errado |
 | 28/12/2026 | O `kubectl` usado é o que já vem dentro do nó do kind | Exigir o `kubectl` instalado | Nada a instalar, e a versão é sempre a do cluster |
 | 28/12/2026 | O cluster kind tem um kubeconfig próprio, em `bin/` | Usar o `~/.kube/config` | Nenhum comando alcança outro cluster por engano |
@@ -35,7 +35,7 @@ Registro curto do que foi decidido sem estar no PRD, para o autor auditar. Não 
 | 28/12/2026 | Requests e limites dos serviços vêm do consumo medido no kind: 32 MiB e 50m pedidos, 128 MiB e 1 CPU de limite | Manter o chute inicial (64 MiB, 500m) | O pico medido fica bem abaixo, e o limite de 500m seguraria o Order sob carga |
 | 28/12/2026 | Entregador atribuído depois do prazo do `preparing`, mas antes de o Order expirar o pedido, é aceito | Ignorar, como o aceite atrasado do restaurante | O Delivery não conhece esse prazo, e um entregador achado vale mais que um estorno |
 | 28/12/2026 | A migração dá 10 minutos aos pedidos que já estavam em `preparing` | Vencer na hora, como na migração dos primeiros prazos | Pedido em andamento durante a atualização não é estornado à toa |
-| 28/12/2026 | As decisões do M3 ficam na tabela de `docs/M3.md`; aqui entram só as que surgiram ao implementar | Repetir tudo aqui | Uma fonte só para cada decisão |
+| 28/12/2026 | As decisões de cada plano ficam na tabela de `docs/M3.md`, `docs/M4.md` e `docs/M5.md`; aqui entram só as que surgiram ao implementar | Repetir tudo aqui | Uma fonte só para cada decisão |
 | 28/12/2026 | Redis sem persistência e sem porta publicada na máquina | Volume e porta 6379 aberta | Só guarda a última posição, que pode ser perdida. `docker compose exec redis redis-cli` resolve a inspeção |
 | 28/12/2026 | O serviço sobe mesmo com o Redis fora | Exigir resposta ao iniciar, como no Postgres | A verdade fica no Postgres, e o Redis é só um índice |
 | 28/12/2026 | Entregador que perde o prazo da coleta vai para o fim da fila daquela entrega | Excluir para sempre | Se ele for o único por perto, o pedido ficaria preso |
@@ -43,3 +43,27 @@ Registro curto do que foi decidido sem estar no PRD, para o autor auditar. Não 
 | 28/12/2026 | Streams gRPC terminam assim que o serviço começa a parar | Esperar por eles | Gastariam os 10 s de parada em todo deploy. O entregador reconecta em outra instância |
 | 28/12/2026 | Sem health service do gRPC | Incluir o padrão | `/healthz` e `/readyz` já respondem na porta de métricas, e seria um método sem token |
 | 28/12/2026 | O trace é aberto por um painel próprio no Grafana (`/d/larica-traces`) | Explore, ou dar papel de Editor ao acesso anônimo | O visitante anônimo não tem Explore, e o acesso continua só de leitura |
+| 28/12/2026 | Busca por entregador que falha no Redis conta como tentativa, com 1 s de prazo por busca | Repetir na hora, sem limite | Com o Redis fora, o pedido espera a próxima rodada em vez de ocupar o laço |
+| 28/12/2026 | Entregador sem posição recente sai do índice quando a busca o encontra, e a busca se repete | Um laço só para limpar | Quem procura já sabe quem sumiu |
+| 28/12/2026 | O gateway só abre a porta pública depois de ler os tópicos até o fim | Atender durante a leitura | O cliente veria um status antigo |
+| 28/12/2026 | O gateway não cria spans na leitura nem em `/tracking/` | Um span por evento e por conexão | Uma conexão dura o pedido inteiro, e cada réplica lê tudo: o trace só ganharia ruído |
+| 28/12/2026 | Mensagem que o gateway não entende é pulada e contada em `larica_skipped_messages_total` | DLQ | Ele não tem grupo nem efeito a refazer, e cada réplica mandaria a sua cópia |
+| 28/12/2026 | O gateway esquece em 24 h o pedido que não terminou | Guardar para sempre | A memória cresceria sem limite |
+| 28/12/2026 | Posição mais de 5 s adiantada ou mais de 30 s atrasada é descartada | Só exigir ordem | Sem o segundo limite, um ping velho valeria depois que o Redis esquece o entregador |
+| 28/12/2026 | O filtro de velocidade aceita 100 m a mais, e uma posição só barra as próximas por 20 s | Limite exato e sem prazo | Celular parado parece andar, e uma posição errada não prende o entregador |
+| 28/12/2026 | A gravação da posição no Redis é um script Lua que confere qual era a última | Comparar só na memória de cada stream | O filtro vale entre conexões e instâncias do mesmo entregador |
+| 28/12/2026 | O cliente pode receber posição por até 1 s depois da entrega | Marcar o fim no Redis | A marca falharia com o Redis fora, e a página já ignora posição de pedido terminado |
+| 28/12/2026 | O stream do entregador termina quando o token vence | Esperar a troca de conexão, a cada 5 min | O acesso acaba na hora marcada |
+| 28/12/2026 | Com o Postgres fora, o stream não diz nada sobre a entrega | Responder "sem entrega" | O entregador largaria um pedido que ainda é dele |
+| 28/12/2026 | Rotas do simulador gravadas no repositório, hoje sintéticas, com `make routes` para gravar as reais | Consultar o OSRM durante a execução | A demo roda sem internet. O servidor do OSRM não é acessível no ambiente do agente |
+| 28/12/2026 | O simulador repete as coordenadas do catálogo, e um teste confere que são iguais | Importar o catálogo do Order | Um serviço não importa `internal/` de outro |
+| 28/12/2026 | O simulador abre no máximo 50 entregadores por conexão | 100, o limite usual de chamadas simultâneas | Com a conexão cheia de streams, a confirmação de coleta esperaria para sempre |
+| 28/12/2026 | Traces guardados por 14 dias no compose | Sem limite | O volume local não cresce para sempre |
+| 28/12/2026 | O `docs/PLATAFORMA.md` é conferido por teste contra o código e os charts | Revisão manual | O contrato com a infraestrutura não fica para trás |
+| 28/12/2026 | Os blocos do mapa são pedidos com `referrerPolicy: origin` | Nenhum `Referer` | A política de uso do OpenStreetMap exige `Referer`; só a origem é enviada |
+| 28/12/2026 | O teste da página roda o handler Go real atrás de um proxy em Node | Servir os arquivos pelo Node | A política e o template não divergem do serviço. O job precisa de Go e Node |
+| 28/12/2026 | Só o laço do hub do gateway fala com o Redis | Ler o Redis na requisição de cada cliente | O status não atrasa com o Redis fora, e a reconexão fica num lugar só |
+| 28/12/2026 | Posição lida da chave do Redis não entra na métrica de latência | Medir todo envio | Ela pode ter até 60 s e não mede a entrega de um ping |
+| 28/12/2026 | `make token` com `DRIVER` e `RESTAURANT` juntos vale o `DRIVER` | Recusar a combinação | Segue a regra que já valia entre `DRIVER` e `CUSTOMER` |
+| 28/12/2026 | Espalhamento fixo no library chart, com `maxSkew: 1` | Configurar no `values.yaml` | Nenhum ambiente pede outra coisa |
+| 29/12/2026 | Antes do merge, o conjunto dos PRs revisados passa `make lint test charts` na máquina do agente; o e2e roda no CI de cada PR | Rodar o e2e na máquina do agente | O build das imagens não confia no proxy do ambiente do agente |
