@@ -112,12 +112,12 @@ Cada réplica informa o lag do grupo inteiro: agregue com `max`, não com `sum`.
 
 ### Entrada
 
-`deploy/gateway` põe o Envoy Gateway na frente do Order.
+`deploy/gateway` põe o Envoy Gateway na frente do Order e do Restaurant.
 
 | Ponto | Valor |
 | --- | --- |
-| Rota | Só o prefixo `/orders` (`POST /orders`, `GET /orders/{id}`, `POST /orders/{id}/cancel`), para o `Service` `order`, porta 8080. `/healthz`, `/readyz` e `/metrics` não têm rota |
-| Token | O gateway exige um JWT HS256 com `iss` = `larica-dev` e `aud` = `larica`. O Order valida de novo, e também `sub` e `exp` |
+| Rotas | `/orders` para o `Service` `order` (`POST /orders`, `GET /orders/{id}`, `POST /orders/{id}/cancel`) e `/restaurants` para o `Service` `restaurant`, ambos na porta 8080. `/healthz`, `/readyz` e `/metrics` não têm rota |
+| Token | O gateway exige um JWT HS256 com `iss` = `larica-dev`: `aud` = `larica` em `/orders` e `larica-restaurant` em `/restaurants`. `GET /restaurants` e `GET /restaurants/{id}/menu` são públicos. Cada serviço valida de novo |
 | Chave | `ConfigMap` `larica-jwks`, chave `jwks`: um JWKS com uma chave `oct`, que é o `JWT_SECRET` em base64url. Criado pela plataforma (no kind, `scripts/kind.sh`) |
 | `Service` do proxy | `LoadBalancer` no EKS; `NodePort` em `localhost:8080` no kind (`deploy/environments/kind/gateway.yaml`) |
 | TLS e nome público | Da plataforma: o listener é HTTP na porta 80 |
@@ -276,7 +276,7 @@ Os serviços só falam com Postgres, Kafka e o coletor, com três exceções: o 
 
 | De | Para | Porta |
 | --- | --- | --- |
-| Gateway (Envoy) | `order` | 8080 |
+| Gateway (Envoy) | `order` e `restaurant` | 8080 |
 | `order` | `restaurant` | 9090 |
 | Prometheus | todos os serviços | 9100 |
 | Kubelet (probes) | todos os serviços | 9100 |
@@ -361,7 +361,7 @@ Uma réplica de cada componente e um broker, com 2.000 pedidos criados em sequê
 
 ## GitOps
 
-O Argo CD instala o resto a partir deste repositório, na `main`: Strimzi, External Secrets, Envoy Gateway, Prometheus, Grafana, Tempo, o Kafka com os tópicos, a entrada, os painéis e os seis serviços. A versão dos serviços é o SHA em `deploy/environments/image.yaml`, escrito pelo CI depois de publicar as imagens.
+O Argo CD instala o resto a partir deste repositório, na `main`: Strimzi, External Secrets, Envoy Gateway, Prometheus, Grafana, Tempo, o Kafka com os tópicos, a entrada, os painéis e os sete serviços. A versão dos serviços é o SHA em `deploy/environments/image.yaml`, escrito pelo CI depois de publicar as imagens.
 
 No EKS, antes de aplicar, a infraestrutura precisa ter:
 

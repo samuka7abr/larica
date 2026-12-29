@@ -20,14 +20,6 @@ import (
 
 var environments = []string{"kind", "eks"}
 
-// A chart whose image CI has not published yet: Argo CD gets it in a later
-// change, once the tag in image.yaml has that image.
-var unpublished = []string{"notification"}
-
-func installed() []string {
-	return slices.DeleteFunc(slices.Clone(services), func(s string) bool { return slices.Contains(unpublished, s) })
-}
-
 type application struct {
 	Metadata struct{ Name string }
 	Spec     struct {
@@ -86,7 +78,7 @@ func applications(t *testing.T, environment string) map[string]application {
 // environment has a secret manager to read from.
 func TestEveryEnvironmentHasThePlatformAndTheServices(t *testing.T) {
 	common := []string{"dashboards", "envoy-gateway", "external-secrets", "gateway", "kafka", "monitoring", "strimzi", "tempo"}
-	common = append(common, installed()...)
+	common = append(common, services...)
 	for environment, own := range map[string][]string{"kind": {"postgres", "redis"}, "eks": {"secrets"}} {
 		got := slices.Sorted(maps.Keys(applications(t, environment)))
 		want := slices.Sorted(slices.Values(append(slices.Clone(common), own...)))
@@ -138,7 +130,7 @@ func TestServicesTakeTheTagFromGit(t *testing.T) {
 	const tag = "../../deploy/environments/image.yaml"
 	for _, environment := range environments {
 		found := applications(t, environment)
-		for _, service := range installed() {
+		for _, service := range services {
 			want := []string{tag}
 			own := "deploy/environments/" + environment + "/" + service + ".yaml"
 			if _, err := os.Stat(filepath.Join(root, own)); err == nil {

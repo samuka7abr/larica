@@ -1,0 +1,21 @@
+# Run 1, make kind-chaos (local Kafka stand-in), before the fix. Excerpt.
+=== RUN   TestKindRelayPodKilled/restaurant
+    kind_outbox_test.go:66: restaurant-f5b5b6c7f-789j5 took the outbox of restaurant-f5b5b6c7f-hcz5m after 200ms
+    kind_outbox_test.go:69: 01a2c06b-7bbc-7ca8-bbe1-fb98648c6067: delivered without delivery.driver_nearby
+    kind_outbox_test.go:69: 01a2c06b-7db1-735e-9546-a77b09212257: delivered without delivery.driver_nearby
+    kind_outbox_test.go:69: 01a2c06b-7fa5-7572-8946-edc17432e297: delivered without delivery.driver_nearby
+    kind_outbox_test.go:69: 01a2c06b-8199-70f6-81ef-6ce59dfa9afe: delivered without delivery.driver_nearby
+    kind_outbox_test.go:69: 01a2c06b-838d-73dd-895d-ba7e029cb0f9: delivered without delivery.driver_nearby
+    kind_outbox_test.go:69: 01a2c06b-8581-7613-9560-0ae87b56b8fb: delivered without delivery.driver_nearby
+    kind_outbox_test.go:69: 01a2c06b-8774-7af0-9d75-89c04cbaa22c: delivered without delivery.driver_nearby
+    kind_outbox_test.go:69: 01a2c06b-8968-7d7c-976e-56445ba5ac52: delivered without delivery.driver_nearby
+    kind_outbox_test.go:69: 01a2c06b-8b5d-7257-bcfc-6fe553b32487: delivered without delivery.driver_nearby
+    kind_outbox_test.go:69: 01a2c06b-8d50-7f3a-ae2d-72ecd88ec3f9: delivered without delivery.driver_nearby
+    kind_outbox_test.go:69: 01a2c06b-8f46-723d-aadb-76d5f56bc81c: delivered without delivery.driver_nearby
+    kind_outbox_test.go:69: 01a2c06b-9139-7468-818a-85fa3aa2254a: delivered without delivery.driver_nearby
+    kind_outbox_test.go:69: 01a2c06b-932c-7c8c-963b-dec17bce2c14: delivered without delivery.driver_nearby
+    kind_outbox_test.go:69: 01a2c06b-9521-7224-8d1c-2f652f64c37d: delivered without delivery.driver_nearby
+    kind_outbox_test.go:69: 01a2c06b-9715-7502-a7c2-04b25e868fa0: delivered without delivery.driver_nearby
+    kind_outbox_test.go:69: 01a2c06b-9909-73fe-a05e-e0f603cb36c6: delivered without delivery.driver_nearby
+    kind_outbox_test.go:69: 01a2c06b-9afd-77ad-92cf-5b6c4fa62b32: delivered without delivery.driver_nearby
+    kind_outbox_test.go:69: 17 orders judged, 17 accepted, 0 requests failed, 17 violations, checked 5m0s after the load

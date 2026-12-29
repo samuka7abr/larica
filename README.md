@@ -2,11 +2,12 @@
 
 Event-driven food delivery platform in Go. Kafka, saga orchestration, real-time tracking, GitOps with Helm and Argo CD.
 
-> Work in progress. M1 (Order, Payment and Kafka on Docker Compose) is done. Current milestone: M2 (cloud).
+> Work in progress. The main flow runs end to end with no stub (M5). What is still open in the plans of M2 to M4 needs the cloud or the cluster.
 
 - [Product requirements](docs/PRD.md) (Portuguese)
 - [Decisions made along the way](docs/DECISOES.md) (Portuguese)
 - [What the cluster must provide](docs/PLATAFORMA.md) (Portuguese)
+- [Load test report](docs/CARGA.md) and [postmortem of a failure found by the chaos tests](docs/POSTMORTEM.md) (Portuguese)
 - Plans of each milestone: [M1](docs/M1.md), [M2](docs/M2.md), [M3](docs/M3.md), [M4](docs/M4.md) and [M5](docs/M5.md) (Portuguese)
 
 Study project. All payments are simulated. The infrastructure lives in another repository: larica is the workload that validates it.
@@ -55,13 +56,23 @@ curl "localhost:8081/restaurants/burger-house/orders?status=pending" -H "Authori
 curl -X POST localhost:8081/restaurants/burger-house/orders/<id>/accept -H "Authorization: Bearer $TOKEN"
 ```
 
+### Order on the page
+
+`make demo` also prints a link that ends in `#token=...`, without an order. It opens the menu: choose the restaurant and the items, tap the map to move the delivery address, and the same page follows the order. The same link can be built by hand, with `make -s token`:
+
+```
+http://localhost:8082/tracking/#token=<token>
+```
+
+The page calls Order and Restaurant from the browser, which only those two allow for the origin in `WEB_ORIGIN`. What the customer is told along the way is in `docker compose logs notification`: there is no e-mail, the provider is simulated.
+
 ### Watch the driver
 
 ```sh
 make demo
 ```
 
-It starts everything, with slower drivers than usual, creates an order and prints the link of its page. Open it in a browser: the driver goes to the restaurant, then to the customer, and the page warns once when they are arriving. The link has a token in the part after `#`, which never reaches the server.
+It starts everything, with slower drivers than usual, creates an order and prints the link of its page (and, after it, the link of the menu). Open it in a browser: the driver goes to the restaurant, then to the customer, and the page warns once when they are arriving. The link has a token in the part after `#`, which never reaches the server.
 
 `SIM_SPEEDUP=1 make demo` drives at the speed of a real motorcycle.
 
@@ -74,6 +85,7 @@ Order owns the saga. It publishes a command, waits for the reply and is the only
 ```mermaid
 flowchart LR
     client[Customer] -->|HTTP| order[Order]
+    client -->|HTTP: menus| restaurant
     order -->|gRPC: prices| restaurant
     order -->|orders| kafka[[Kafka]]
     kafka -->|payments, restaurants, deliveries| order
@@ -84,6 +96,7 @@ flowchart LR
     delivery -->|positions| redis[(Redis)]
     redis --> realtime["Real-time gateway"]
     kafka --> realtime
+    kafka --> notification[Notification]
     realtime -->|SSE| client
 ```
 
@@ -99,10 +112,10 @@ flowchart LR
 | --- | --- |
 | Order | Done for M1: HTTP API, saga, deadlines and compensation |
 | Payment | Done: at most one charge and one refund per order, against a simulated provider |
-| Restaurant | Keeps the menus and the orders to answer, over HTTP and gRPC |
+| Restaurant | Done: menus, prices over gRPC, and the answer to each order, by itself or over HTTP |
 | Delivery | Done: gives each order to the nearest free driver, and follows the pickup and the delivery |
 | Real-time gateway | Streams the status of an order and the position of its driver (SSE), and serves the tracking page |
-| Notification | One notice of each kind per order, written to the log by a simulated provider |
+| Notification | Done: one notice of each kind per order, written to the log by a simulated provider |
 
 ## Breaking it
 
@@ -113,7 +126,7 @@ SIM_DRIVERS=0 make up               # there is never a driver
 docker compose stop payment         # orders wait, then go on or expire
 ```
 
-`make e2e` starts everything and runs scenarios like these, including one minute without Payment and every event delivered twice. It also follows orders on the page in a browser, restarting services during the delivery.
+`make e2e` starts everything and runs scenarios like these, including one minute without Payment, every event delivered twice and a cancellation while the restaurant has not answered. It also follows orders on the page in a browser, restarting services during the delivery.
 
 ## Development
 
