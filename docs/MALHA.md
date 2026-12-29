@@ -1,6 +1,6 @@
 # Service mesh: o custo do Istio ambient
 
-**Recomendação: deixar o Istio fora**, como o PRD propõe. O único ganho hoje é o mTLS entre pods, e ele custou mais que o dobro do p95 do pedido e mais de meio núcleo de CPU. Vale medir de novo no EKS se cifrar o tráfego interno virar requisito. A decisão é do autor (ADR "Istio dentro ou fora").
+**Recomendação: deixar o Istio fora**, como o PRD propõe. O único ganho hoje é o mTLS entre pods, e ele custou mais que o dobro do p95 do pedido e mais de meio núcleo de CPU, nas duas execuções. Vale medir de novo no EKS se cifrar o tráfego interno virar requisito. A decisão é do autor (ADR "Istio dentro ou fora").
 
 ## Como foi medido
 
@@ -9,8 +9,8 @@
 | | |
 | --- | --- |
 | Data | 29/12/2026 |
-| Onde | [workflow Mesh do CI](https://github.com/samuka7abr/larica/actions/runs/52481624440/job/162357351405), kind de um nó, 4 CPUs |
-| Commit | `1027141` |
+| Onde | Workflow Mesh do CI, kind de um nó, 4 CPUs |
+| Execuções | [1](https://github.com/samuka7abr/larica/actions/runs/52481624440/job/162357351405), no commit `1027141`; [2](https://github.com/samuka7abr/larica/actions/runs/52486149422/job/162372532534), no `ded332c`, já com a `main` do M4/7 |
 | Istio | 1.32.2, modo ambient, charts de `oci://ghcr.io/istio/release/charts` |
 | Carga | 10 pedidos/s por 2 minutos (k6 pelo Envoy Gateway), mais os 200 entregadores do simulador a 1 ping/s |
 
@@ -18,24 +18,24 @@ Os números são **só uma referência**: tudo divide a mesma máquina, e não p
 
 ## Latência
 
-| Rodada | p95 de `POST /orders` (ms) | Pedidos | Entregues | Sem estado final |
-| --- | --- | --- | --- | --- |
-| Sem malha, 1 | 15,1 | 1201 | 1201 | 0 |
-| Com malha, 1 | 41,4 | 1201 | 1201 | 0 |
-| Sem malha, 2 | 17,5 | 1201 | 1201 | 0 |
-| Com malha, 2 | 41,1 | 1201 | 1201 | 0 |
+| p95 de `POST /orders` (ms) | Execução 1 | Execução 2 |
+| --- | --- | --- |
+| Sem malha, rodada 1 | 15,1 | 16,6 |
+| Com malha, rodada 1 | 41,4 | 55,0 |
+| Sem malha, rodada 2 | 17,5 | 30,0 |
+| Com malha, rodada 2 | 41,1 | 63,6 |
 
-A malha somou cerca de 25 ms ao p95, bem abaixo do limite de 300 ms. A variação da máquina sozinha foi de 2 ms.
+Em todas as rodadas os cerca de 1.200 pedidos chegaram a `delivered`, e nenhum limite foi violado. A malha somou de 25 a 40 ms ao p95, abaixo do limite de 300 ms. A máquina sozinha variou 2 ms em uma execução e 13 ms na outra, então o tamanho exato do custo é incerto, mas a direção não.
 
 ## Recursos
 
-Média de CPU e pico de RAM durante a carga, nas duas rodadas com malha.
+Média de CPU e pico de RAM durante a carga, nas quatro rodadas com malha.
 
 | Componente | CPU | RAM | Requests padrão do chart |
 | --- | --- | --- | --- |
-| `ztunnel` (um por nó) | 622m e 630m | 22 e 23 MiB | 200m, 512 MiB |
-| `istiod` | 2m | 48 e 51 MiB | 500m, 2 GiB |
-| `istio-cni` (um por nó) | menos de 1m | 23 e 25 MiB | 100m, 100 MiB |
+| `ztunnel` (um por nó) | 622m a 705m | 22 a 23 MiB | 200m, 512 MiB |
+| `istiod` | 2m | 47 a 51 MiB | 500m, 2 GiB |
+| `istio-cni` (um por nó) | menos de 1m | 23 a 25 MiB | 100m, 100 MiB |
 
 O `ztunnel` cifra todo o tráfego entre pods, inclusive Postgres, Kafka, Redis e os pings, e por isso gasta CPU mesmo com poucos pedidos. A RAM usada é pequena, mas os requests padrão reservam bem mais, o que pesa em nós pequenos.
 
