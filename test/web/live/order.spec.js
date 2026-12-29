@@ -14,8 +14,9 @@ test('chooses items, orders and sees the order move', async ({ page }) => {
   const token = await run('sh', ['-c', issue]);
   await page.goto(`${orderPage}#token=${token}`);
 
-  await page.getByLabel('Restaurante').selectOption('burger-house');
-  await page.getByRole('spinbutton', { name: /Classic burger/ }).fill('1');
+  await page.getByRole('list', { name: 'Restaurantes' }).getByRole('button', { name: /Burger House/ }).click();
+  await page.getByRole('button', { name: 'Adicionar um Classic burger' }).click();
+  await page.getByRole('button', { name: /Ver carrinho/ }).click();
   await page.getByRole('button', { name: 'Fazer pedido' }).click();
 
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Pedido entregue', { timeout: 4 * 60_000 });

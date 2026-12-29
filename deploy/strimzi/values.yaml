@@ -1,2 +1,0 @@
-# Values of the strimzi-kafka-operator chart. The operator has its own namespace.
-watchAnyNamespace: true
