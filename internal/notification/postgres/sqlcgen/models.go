@@ -28,4 +28,5 @@ type Order struct {
 	OrderID       uuid.UUID
 	CustomerID    pgtype.Text
 	NextAttemptAt time.Time
+	Attempts      int32
 }
