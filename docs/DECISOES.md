@@ -128,3 +128,4 @@ Registro curto do que foi decidido sem estar no PRD, para o autor auditar. Não 
 | 29/12/2026 | O "merge na `main` chega ao cluster" é testado num repositório Git de teste, servido por HTTP pelo próprio teste, que o Argo CD passa a seguir | Commitar na `main` de verdade, ou só conferir que a tag do cluster é a do Git | O PR não pode escrever na `main`, e conferir a tag não mostra a troca de versão |
 | 29/12/2026 | No teste, a imagem da versão nova é a que já roda, com a tag do commit novo posta no nó | Voltar para a imagem de um commit anterior | Um serviço novo não tem imagem antiga, e o teste quebraria sem motivo |
 | 29/12/2026 | No kind, o Argo CD olha o Git a cada 15 s | Deixar o padrão de minutos | O teste esperaria o intervalo à toa; no EKS vale o padrão |
+| 29/12/2026 | O job `e2e` pode levar até 45 min | Dividir o job em dois | Ele já leva 22 min; dividir só o smoke de carga tiraria cerca de 2 min e subiria o ambiente duas vezes |
