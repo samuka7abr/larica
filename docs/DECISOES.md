@@ -70,3 +70,5 @@ Registro curto do que foi decidido sem estar no PRD, para o autor auditar. Não 
 | 29/12/2026 | O kind ganha Redis, simulador e o gRPC do Delivery por manifestos simples já na troca do stub | Manter o stub no kind até a tarefa 13 | O `cmd/delivery` é um só, e sem eles o job `kind` pararia de entregar. A tarefa 13 troca por charts |
 | 29/12/2026 | `DRIVER_SEARCH_TIMEOUT` (2 min) e `PICKUP_TIMEOUT` (15 min) configuram os prazos do Delivery | Constantes no código | O e2e testa o pedido sem entregador sem esperar 2 minutos |
 | 29/12/2026 | No compose, 30 entregadores a 40 vezes a velocidade real, com ping a cada 1 s | Velocidade real | Um pedido chega em cerca de 20 s, dentro do prazo dos cenários que já existem |
+| 29/12/2026 | O teste do `PLATAFORMA.md` ignora `cmd/invariants`, `cmd/routes` e `cmd/token` | Documentar os três | Só rodam na máquina ou no teste, nunca no cluster |
+| 29/12/2026 | O contrato já descreve o `realtime`, o `simulator` e o Redis, ainda sem chart | Esperar os charts (M3, tarefa 13) | O teste exige os nomes do que o código usa, e quem monta o cluster precisa saber antes |
