@@ -61,6 +61,15 @@ func publish(t *testing.T, redis *goredis.Client, id uuid.UUID, value []byte) {
 	}
 }
 
+// send publishes without storing. The hub reads the stored position when the
+// subscription is confirmed, and that read would deliver it a second time.
+func send(t *testing.T, redis *goredis.Client, id uuid.UUID, value []byte) {
+	t.Helper()
+	if err := redis.Publish(t.Context(), "location:"+id.String(), value).Err(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func expect(t *testing.T, follower *positions.Follower, latitude float64) positions.Position {
 	t.Helper()
 	select {
@@ -93,13 +102,13 @@ func TestOneSubscriptionWhileThereAreFollowers(t *testing.T) {
 	subscribers(t, redis, id, 0)
 	first, second := hub.Follow(id), hub.Follow(id)
 	subscribers(t, redis, id, 1)
-	publish(t, redis, id, message(t, 1, 1))
+	send(t, redis, id, message(t, 1, 1))
 	if got := expect(t, first, 1); !got.Live || !got.RecordedAt.Equal(at.Add(time.Second)) || got.Longitude != 2 {
 		t.Errorf("got %+v", got)
 	}
 	expect(t, second, 1)
 	first.Close()
-	publish(t, redis, id, message(t, 3, 2))
+	send(t, redis, id, message(t, 3, 2))
 	expect(t, second, 3)
 	second.Close()
 	subscribers(t, redis, id, 0)
