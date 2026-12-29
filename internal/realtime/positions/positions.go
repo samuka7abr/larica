@@ -180,6 +180,11 @@ func (h *Hub) apply(ctx context.Context, pubsub *redis.PubSub) error {
 	}
 	values, err := h.redis.MGet(ctx, reads...).Result()
 	if err != nil {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		for _, channel := range reads {
+			h.reads[channel] = struct{}{} // for the retry
+		}
 		return err
 	}
 	for i, value := range values {
