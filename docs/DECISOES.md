@@ -74,5 +74,7 @@ Registro curto do que foi decidido sem estar no PRD, para o autor auditar. Não 
 | 29/12/2026 | `GET /restaurants` devolve um objeto `{"restaurants": [...]}`, e os `PUT` devolvem 200 com o que foi salvo | Lista solta e 204 | A resposta pode ganhar campos sem quebrar quem lê |
 | 29/12/2026 | O teste do `PLATAFORMA.md` ignora `cmd/invariants`, `cmd/routes` e `cmd/token` | Documentar os três | Só rodam na máquina ou no teste, nunca no cluster |
 | 29/12/2026 | O contrato já descreve o `realtime`, o `simulator` e o Redis, ainda sem chart | Esperar os charts (M3, tarefa 13) | O teste exige os nomes do que o código usa, e quem monta o cluster precisa saber antes |
+| 29/12/2026 | Sem cardápio, o Order pede `Retry-After: 5` e tenta reconectar ao restaurante com espera de no máximo 5 s | O backoff padrão do gRPC, de até 120 s | O pedido volta a ser aceito logo depois que o restaurante volta |
+| 29/12/2026 | Cotação fora do contrato (sem posição, ou preço que não está em BRL) vira 500 | Responder 503 ou gravar o que veio | É defeito, e tentar de novo não resolve |
 | 29/12/2026 | O script do k6 é testado em `go test`, rodando o k6 em um container contra uma API falsa | Só rodar o smoke | Prova que cada limite violado faz o comando falhar, o que um ambiente saudável não mostra |
 | 29/12/2026 | A carga espera até 240 s pelo estado final de cada pedido, e `cancelled` conta como final | Exigir `delivered` | Sob carga pode faltar entregador, e o pedido estornado não ficou preso. O prazo cobre a busca (2 min) e a entrega |
