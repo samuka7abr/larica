@@ -1,3 +1,5 @@
+// Package restaurant has the menus of the restaurants and the orders that they
+// have to answer.
 package restaurant
 
 import (

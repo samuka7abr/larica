@@ -47,7 +47,9 @@ import (
 	"github.com/samuka7abr/larica/internal/platform/telemetry"
 	"github.com/samuka7abr/larica/internal/platform/testenv"
 	"github.com/samuka7abr/larica/internal/platform/worker"
-	"github.com/samuka7abr/larica/internal/restaurant"
+	restaurantapp "github.com/samuka7abr/larica/internal/restaurant/app"
+	restaurantevents "github.com/samuka7abr/larica/internal/restaurant/events"
+	restaurantpg "github.com/samuka7abr/larica/internal/restaurant/postgres"
 	drivers "github.com/samuka7abr/larica/internal/simulator"
 	"github.com/samuka7abr/larica/internal/simulator/routes"
 )
@@ -101,9 +103,18 @@ func start(t *testing.T, c config) *system {
 	}
 	s.run("payment", s.paymentDB, paymentevents.Route(paymentapp.NewService(provider, uuid.New, time.Now)))
 
-	s.run("restaurant", s.database(worker.Migrate), restaurant.Route(c.rejectRate, uuid.New, time.Now))
+	s.restaurant(c)
 	s.delivery(c)
 	return s
+}
+
+// restaurant runs the service with the restaurants answering by themselves.
+func (s *system) restaurant(c config) {
+	s.t.Helper()
+	pool := s.database(restaurantpg.Migrate)
+	approvals := restaurantapp.NewApprovals(pool, uuid.New, time.Now)
+	s.run("restaurant", pool, restaurantevents.Route(approvals))
+	s.background(restaurantapp.NewAutoAnswer(approvals, 0, c.rejectRate).Run)
 }
 
 // delivery runs the service and the simulated drivers, which talk to it over

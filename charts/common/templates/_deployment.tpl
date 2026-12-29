@@ -48,6 +48,10 @@ spec:
             - name: HTTP_ADDR
               value: ":8080"
             {{- end }}
+            {{- if $values.grpc.enabled }}
+            - name: GRPC_ADDR
+              value: ":9090"
+            {{- end }}
             {{- with $values.tracing.endpoint }}
             - name: OTEL_EXPORTER_OTLP_ENDPOINT
               value: {{ . | quote }}
@@ -69,6 +73,10 @@ spec:
             {{- if $values.api.enabled }}
             - name: http
               containerPort: 8080
+            {{- end }}
+            {{- if $values.grpc.enabled }}
+            - name: grpc
+              containerPort: 9090
             {{- end }}
           # Only says that the process answers. Postgres and Kafka are left out
           # on purpose: a restart does not bring them back, and the service
