@@ -102,7 +102,7 @@ flowchart LR
 | Restaurant | Keeps the menus and the orders to answer, over HTTP and gRPC |
 | Delivery | Done: gives each order to the nearest free driver, and follows the pickup and the delivery |
 | Real-time gateway | Streams the status of an order and the position of its driver (SSE), and serves the tracking page |
-| Notification | Not started (M5) |
+| Notification | One notice of each kind per order, written to the log by a simulated provider |
 
 ## Breaking it
 

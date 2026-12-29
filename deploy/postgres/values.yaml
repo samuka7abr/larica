@@ -2,7 +2,7 @@ image: postgres:17-alpine
 
 # One database and one user for each. The Secret "postgres" has the passwords:
 # POSTGRES_PASSWORD and, for each service, ORDER_DB_PASSWORD and so on.
-services: [order, payment, restaurant, delivery]
+services: [order, payment, restaurant, delivery, notification]
 
 storage: 1Gi
 
