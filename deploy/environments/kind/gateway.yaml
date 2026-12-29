@@ -1,0 +1,12 @@
+# There is no load balancer in kind: the node port that cluster.yaml maps to
+# localhost:8080.
+envoyService:
+  type: NodePort
+  patch:
+    type: StrategicMerge
+    value:
+      spec:
+        ports:
+          - name: http-80
+            port: 80
+            nodePort: 30080

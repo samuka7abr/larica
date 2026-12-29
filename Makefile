@@ -92,12 +92,12 @@ charts: ## Valida os charts (sem Docker e sem cluster)
 		$(HELM) template deploy/$$chart | $(KUBECONFORM) -strict -summary -kubernetes-version $(KUBERNETES_VERSION) \
 			-schema-location default -schema-location '$(CRD_SCHEMAS)'; \
 	done
-	@set -e; for chart in dashboards; do \
+	@set -e; for chart in dashboards secrets gateway; do \
 		$(HELM) lint --strict deploy/$$chart; \
 		$(HELM) template deploy/$$chart | $(KUBECONFORM) -strict -summary -kubernetes-version $(KUBERNETES_VERSION) \
 			-schema-location default -schema-location '$(CRD_SCHEMAS)'; \
 	done
-	@set -e; for environment in kind; do \
+	@set -e; for environment in kind eks; do \
 		values=deploy/environments/$$environment/gitops.yaml; \
 		$(HELM) lint --strict deploy/argocd --values $$values; \
 		$(HELM) template deploy/argocd --values $$values | $(KUBECONFORM) -strict -summary -kubernetes-version $(KUBERNETES_VERSION) \
