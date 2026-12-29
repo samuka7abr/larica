@@ -3,6 +3,7 @@
 package charts_test
 
 import (
+	"fmt"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -16,7 +17,8 @@ type gatewayObject struct {
 	Spec     struct {
 		Rules []struct {
 			Matches []struct {
-				Path struct{ Type, Value string }
+				Method string
+				Path   struct{ Type, Value string }
 			}
 			BackendRefs []struct {
 				Name string
@@ -40,39 +42,63 @@ func gatewayObjects(t *testing.T, kind string) []gatewayObject {
 	return slices.DeleteFunc(all, func(o gatewayObject) bool { return o.Kind != kind })
 }
 
-// Only the API of order is routed: what else listens on its port, or on the one
+// The routes of the gateway: what each one matches, where it goes and whose
+// token it requires, empty for the public menus.
+var wantRoutes = map[string]struct {
+	matches  []string
+	backend  string
+	audience auth.Audience
+}{
+	"order":           {[]string{" PathPrefix /orders"}, "order:8080", auth.Customer},
+	"restaurant":      {[]string{" PathPrefix /restaurants"}, "restaurant:8080", auth.Restaurant},
+	"restaurant-menu": {[]string{"GET Exact /restaurants", "GET RegularExpression /restaurants/[a-z0-9-]+/menu"}, "restaurant:8080", ""},
+}
+
+// Only the two APIs are routed: what else listens on their ports, or on the one
 // of the metrics, has no way in.
-func TestGatewayRoutesOnlyTheOrders(t *testing.T) {
+func TestGatewayRoutesOnlyTheAPIs(t *testing.T) {
 	routes := gatewayObjects(t, "HTTPRoute")
-	if len(routes) != 1 || len(routes[0].Spec.Rules) != 1 {
-		t.Fatalf("got %+v, want one route with one rule", routes)
+	if len(routes) != len(wantRoutes) {
+		t.Fatalf("got %d routes, want %d", len(routes), len(wantRoutes))
 	}
-	rule := routes[0].Spec.Rules[0]
-	if len(rule.Matches) != 1 || rule.Matches[0].Path.Type != "PathPrefix" || rule.Matches[0].Path.Value != "/orders" {
-		t.Errorf("matches %+v, want only the prefix /orders", rule.Matches)
-	}
-	if len(rule.BackendRefs) != 1 || rule.BackendRefs[0].Name != "order" || rule.BackendRefs[0].Port != 8080 {
-		t.Errorf("goes to %+v, want order:8080", rule.BackendRefs)
+	for _, route := range routes {
+		want, known := wantRoutes[route.Metadata.Name]
+		if !known || len(route.Spec.Rules) != 1 {
+			t.Fatalf("unexpected route %+v", route)
+		}
+		rule := route.Spec.Rules[0]
+		var matches []string
+		for _, m := range rule.Matches {
+			matches = append(matches, m.Method+" "+m.Path.Type+" "+m.Path.Value)
+		}
+		if !slices.Equal(matches, want.matches) {
+			t.Errorf("%s matches %q, want %q", route.Metadata.Name, matches, want.matches)
+		}
+		if len(rule.BackendRefs) != 1 || fmt.Sprintf("%s:%d", rule.BackendRefs[0].Name, rule.BackendRefs[0].Port) != want.backend {
+			t.Errorf("%s goes to %+v, want %s", route.Metadata.Name, rule.BackendRefs, want.backend)
+		}
 	}
 }
 
-func TestEveryRouteRequiresATokenOfACustomer(t *testing.T) {
-	protected := map[string]bool{}
+func TestEveryRouteButTheMenusRequiresAToken(t *testing.T) {
+	audiences := map[string]auth.Audience{}
 	for _, policy := range gatewayObjects(t, "SecurityPolicy") {
 		jwt := policy.Spec.JWT
 		if jwt.Optional || len(jwt.Providers) != 1 {
 			t.Fatalf("%s: %+v, want a token to be required, of one provider", policy.Metadata.Name, jwt)
 		}
-		if p := jwt.Providers[0]; p.Issuer != "larica-dev" || !slices.Equal(p.Audiences, []string{string(auth.Customer)}) {
-			t.Errorf("%s accepts %+v", policy.Metadata.Name, p)
+		p := jwt.Providers[0]
+		if p.Issuer != "larica-dev" || len(p.Audiences) != 1 {
+			t.Fatalf("%s accepts %+v", policy.Metadata.Name, p)
 		}
 		for _, target := range policy.Spec.TargetRefs {
-			protected[target.Kind+"/"+target.Name] = true
+			audiences[target.Name] = auth.Audience(p.Audiences[0])
 		}
 	}
 	for _, route := range gatewayObjects(t, "HTTPRoute") {
-		if !protected["HTTPRoute/"+route.Metadata.Name] {
-			t.Errorf("the route %s is open", route.Metadata.Name)
+		name := route.Metadata.Name
+		if got, want := audiences[name], wantRoutes[name].audience; got != want {
+			t.Errorf("the route %s requires a token of %q, want %q", name, got, want)
 		}
 	}
 }
