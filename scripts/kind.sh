@@ -119,7 +119,6 @@ up() {
 		# shellcheck disable=SC2046,SC2086
 		install "$service" "charts/$service" $(values $files) --set-string "common.image.tag=$tag"
 	done
-	kubectl apply -f - <"$environment/api.yaml"
 	# The proxy of the gateway has one replica, so with two workers it also goes to
 	# the first one, which is not drained.
 	[ -z "$second" ] || kubectl cordon "$second"
@@ -159,15 +158,16 @@ gitops() {
 		secret grafana-admin
 		printf '  admin-user: admin\n  admin-password: "%s"\n' "$GRAFANA_ADMIN_PASSWORD"
 	} | kubectl --namespace monitoring apply -f -
-	# The ways in that are not in a chart yet.
-	kubectl apply -f - <"$environment/api.yaml"
 
+	# Argo CD looks at Git every 15 s, and not every few minutes, so that the
+	# test of a merge does not wait for long.
 	# The Redis of Argo CD comes from Docker Hub: the registry that the chart
 	# uses by default refused pulls from CI for too many requests.
 	$HELM upgrade --install argocd argo-cd --repo https://argoproj.github.io/argo-helm --version "$argocd" \
 		--namespace argocd --create-namespace --wait --timeout 5m \
 		--set redis.image.repository=docker.io/library/redis \
-		--set dex.enabled=false --set notifications.enabled=false --set applicationSet.replicas=0
+		--set dex.enabled=false --set notifications.enabled=false --set applicationSet.replicas=0 \
+		--set-string 'configs.cm.timeout\.reconciliation=15s' --set-string 'configs.cm.timeout\.reconciliation\.jitter=0s'
 
 	started=$(date +%s)
 	sed "s/\(targetRevision\|revision\): main$/\1: ${REVISION:-main}/" "$environment/root.yaml" | kubectl --namespace argocd apply -f -
@@ -203,8 +203,35 @@ converge() {
 	done
 }
 
+# Makes the cluster of "gitops" one where the scenarios of "make e2e" can run:
+# with the images of this code and with what they read from outside. REVISION
+# only says what Argo CD installs: the images that CI published for main are
+# replaced here.
+open() {
+	# The scenarios change the services by hand, so Argo CD stops putting back
+	# what they change. The root goes first: it would give the others their
+	# automatic sync back.
+	children=$(kubectl --namespace argocd get applications --output name | grep -v '/larica$')
+	for application in application/larica $children; do
+		kubectl --namespace argocd patch "$application" --type merge --patch '{"spec":{"syncPolicy":{"automated":null}}}'
+	done
+	docker exec -i "$name-control-plane" kubectl --kubeconfig /etc/kubernetes/admin.conf apply -f - <"$overlay/nodes.yaml"
+	kubectl patch kafka larica --type json --patch "$(cat "$overlay/kafka.json")"
+	kubectl wait kafka/larica --for 'jsonpath={.status.listeners[?(@.name=="node")].name}=node' --timeout 5m
+
+	# shellcheck disable=SC2086
+	BUILDX_NO_DEFAULT_ATTESTATIONS=1 docker compose build $services $others
+	for service in $services $others; do
+		tag=$(load "$service")
+		kubectl set image "deployment/$service" "$service=ghcr.io/samuka7abr/larica-$service:$tag"
+	done
+	for service in $services $others; do
+		kubectl rollout status "deployment/$service" --timeout 3m
+	done
+}
+
 gitops_e2e() {
-	go test -tags kind,gitops -count 1 -timeout 10m -v -run 'TestGitOps|TestOrderIsDelivered|Gateway|Reachable' ./test/e2e
+	go test -tags kind,gitops -count 1 -timeout 15m -v -run 'TestGitOps|TestOrderIsDelivered|Gateway|Reachable' ./test/e2e
 }
 
 e2e() {

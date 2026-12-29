@@ -6,13 +6,10 @@ nodes:
   - role: control-plane
     image: kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
     extraPortMappings:
-      # The same Services of the base environment, in api.yaml.
+      # The gateway, as in the base environment.
       - listenAddress: 127.0.0.1
         hostPort: 8180
         containerPort: 30080
-      - listenAddress: 127.0.0.1
-        hostPort: 8182
-        containerPort: 30082
       # Postgres and Kafka, which the verifier of the invariants reads.
       - listenAddress: 127.0.0.1
         hostPort: 5532

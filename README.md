@@ -78,6 +78,23 @@ It starts everything, with slower drivers than usual, creates an order and print
 
 `POST /orders/<id>/cancel` cancels it until the restaurant accepts. `make down` stops everything and `make clean` also deletes the data.
 
+## A real order, traced and measured
+
+The two screenshots of this section are still to be taken.
+
+<!-- Uncomment each line once its file exists.
+![The trace of one order across the services](docs/images/trace.png)
+![The dashboard of the platform with orders going through it](docs/images/dashboard.png)
+-->
+
+To take them, on a machine with a browser:
+
+1. `make demo` starts everything and creates an order. Its ID is the `order=` part of the link it prints.
+2. Wait for the page of the link to say the order was delivered. Open <http://localhost:3000/d/larica-traces>, type the ID, click the trace ID and choose *Show the trace below*. Save the screenshot as `docs/images/trace.png`.
+3. `RESTAURANT_REJECT_RATE=0.3 make load-smoke` sends 150 orders, some of them refused, so that the compensation panel has data. Open <http://localhost:3000/d/larica>, choose the last 15 minutes and save the screenshot as `docs/images/dashboard.png`.
+
+`make up` puts the restaurant back to accepting every order.
+
 ## How it works
 
 Order owns the saga. It publishes a command, waits for the reply and is the only service that changes the status of an order.
@@ -126,7 +143,7 @@ SIM_DRIVERS=0 make up               # there is never a driver
 docker compose stop payment         # orders wait, then go on or expire
 ```
 
-`make e2e` starts everything and runs scenarios like these, including one minute without Payment, every event delivered twice and a cancellation while the restaurant has not answered. It also follows orders on the page in a browser, restarting services during the delivery.
+`make e2e` starts everything and runs scenarios like these, including one minute without Payment, every event delivered twice and a cancellation while the restaurant has not answered. It also follows orders on the page in a browser, restarting services during the delivery. `make kind-scenarios` runs the same scenarios on Kubernetes, in a kind cluster installed from Git by Argo CD, behind Envoy Gateway.
 
 ## Development
 
@@ -134,6 +151,7 @@ docker compose stop payment         # orders wait, then go on or expire
 make lint test   # linters and tests, against real containers
 make e2e         # end-to-end scenarios, about 6 minutes; also needs Node and the Chromium of Playwright
 make kind-e2e    # the same system on Kubernetes, in a disposable kind cluster
+make kind-scenarios  # the scenarios of e2e on that system, about 30 minutes
 make proto       # validates the contracts and regenerates gen/
 make charts      # lints, renders and checks the Helm charts
 make sqlc        # regenerates the code of the SQL queries
