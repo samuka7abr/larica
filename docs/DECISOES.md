@@ -111,3 +111,5 @@ Registro curto do que foi decidido sem estar no PRD, para o autor auditar. Não 
 | 29/12/2026 | `WEB_ORIGIN` é uma origem só; o CORS libera `GET` e `POST`, sem credenciais, e vazio desliga | Lista de origens, ou `*` | A página é uma, e o token vai no cabeçalho, não em cookie |
 | 29/12/2026 | A página faz o pedido quando o link traz só o token (`/tracking/#token=...`), e o endereço de entrega começa na Praça da Sé e se ajusta tocando no mapa | Tela de login, ou campos de latitude e longitude | Login está fora do M5, e ninguém digita coordenada |
 | 29/12/2026 | A `Idempotency-Key` é guardada com o corpo do pedido e só muda quando o corpo muda | Uma chave nova a cada clique | Repetir depois de um erro ou de um reload não cria um segundo pedido |
+| 29/12/2026 | Na malha, `strimzi` e `envoy-gateway-system` entram junto com o `larica` | Exceção por porta no `PeerAuthentication` | Uma exceção deixaria texto aberto passar, que é o que o modo estrito fecha |
+| 29/12/2026 | A medição da malha roda no CI, só quando os arquivos dela mudam | Medir à mão e copiar os números | Fica um registro da execução, com os charts e o Strimzi reais |
