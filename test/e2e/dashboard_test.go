@@ -28,6 +28,7 @@ func getJSON(t *testing.T, address string, into any) error {
 	if err != nil {
 		return err
 	}
+	authorizeGrafana(request)
 	response, err := http.DefaultClient.Do(request)
 	if err != nil {
 		return err

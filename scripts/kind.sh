@@ -203,6 +203,33 @@ converge() {
 	done
 }
 
+# Makes the cluster of "gitops" one where the scenarios of "make e2e" can run:
+# with the images of this code and with what they read from outside. REVISION
+# only says what Argo CD installs: the images that CI published for main are
+# replaced here.
+open() {
+	# The scenarios change the services by hand, so Argo CD stops putting back
+	# what they change. The root goes first: it would give the others their
+	# automatic sync back.
+	children=$(kubectl --namespace argocd get applications --output name | grep -v '/larica$')
+	for application in application/larica $children; do
+		kubectl --namespace argocd patch "$application" --type merge --patch '{"spec":{"syncPolicy":{"automated":null}}}'
+	done
+	docker exec -i "$name-control-plane" kubectl --kubeconfig /etc/kubernetes/admin.conf apply -f - <"$overlay/nodes.yaml"
+	kubectl patch kafka larica --type json --patch "$(cat "$overlay/kafka.json")"
+	kubectl wait kafka/larica --for 'jsonpath={.status.listeners[?(@.name=="node")].name}=node' --timeout 5m
+
+	# shellcheck disable=SC2086
+	BUILDX_NO_DEFAULT_ATTESTATIONS=1 docker compose build $services $others
+	for service in $services $others; do
+		tag=$(load "$service")
+		kubectl set image "deployment/$service" "$service=ghcr.io/samuka7abr/larica-$service:$tag"
+	done
+	for service in $services $others; do
+		kubectl rollout status "deployment/$service" --timeout 3m
+	done
+}
+
 gitops_e2e() {
 	go test -tags kind,gitops -count 1 -timeout 15m -v -run 'TestGitOps|TestOrderIsDelivered|Gateway|Reachable' ./test/e2e
 }
