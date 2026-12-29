@@ -1,0 +1,9 @@
+# Only mutual TLS reaches a pod of larica: what is outside the mesh is refused.
+apiVersion: security.istio.io/v1
+kind: PeerAuthentication
+metadata:
+  name: default
+  namespace: larica
+spec:
+  mtls:
+    mode: STRICT
