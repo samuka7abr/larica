@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"os"
 	"time"
 
 	"github.com/samuka7abr/larica/internal/platform/auth"
@@ -21,6 +22,7 @@ func main() { service.Main(name, run) }
 
 type config struct {
 	address, brokers, secret, redis string
+	mapTileURL                      string // empty for a map without background
 }
 
 func run(ctx context.Context, ready func()) (err error) {
@@ -36,6 +38,10 @@ func run(ctx context.Context, ready func()) (err error) {
 	}
 	if c.redis, err = service.Env("REDIS_URL"); err != nil {
 		return err
+	}
+	var set bool
+	if c.mapTileURL, set = os.LookupEnv("MAP_TILE_URL"); !set {
+		c.mapTileURL = httpapi.DefaultMapTileURL
 	}
 	return serve(ctx, c, ready)
 }
@@ -54,6 +60,10 @@ func serve(ctx context.Context, c config, ready func()) error {
 	}
 	defer func() { _ = client.Close() }()
 	hub := positions.NewHub(client)
+	page, err := httpapi.Page(c.mapTileURL)
+	if err != nil {
+		return err
+	}
 	orders := realtime.NewOrders(time.Now)
 	reader, err := consumer.NewReader(c.brokers, name, time.Now().Add(-realtime.Window), events.Views(orders)...)
 	if err != nil {
@@ -72,7 +82,7 @@ func serve(ctx context.Context, c config, ready func()) error {
 				return ctx.Err()
 			case <-caughtUp:
 			}
-			handler := httpapi.New(ctx, orders, hub, tokens, time.Now, httpapi.DefaultTiming)
+			handler := httpapi.New(ctx, orders, hub, tokens, time.Now, httpapi.DefaultTiming, httpapi.WithPage(page))
 			return service.ServeHTTP(ctx, c.address, handler, ready)
 		},
 	)

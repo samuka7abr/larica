@@ -52,12 +52,23 @@ type api struct {
 	timing    Timing
 }
 
+// Option adds to what New serves.
+type Option func(*http.ServeMux)
+
+// WithPage serves the tracking page, made by Page.
+func WithPage(page http.Handler) Option {
+	return func(mux *http.ServeMux) { mux.Handle("GET /tracking/", page) }
+}
+
 // New returns the routes of the service. Every stream ends when stop is done.
-func New(stop context.Context, orders *realtime.Orders, hub *positions.Hub, tokens Verifier, now func() time.Time, timing Timing) http.Handler {
+func New(stop context.Context, orders *realtime.Orders, hub *positions.Hub, tokens Verifier, now func() time.Time, timing Timing, options ...Option) http.Handler {
 	api := &api{stop: stop, orders: orders, positions: hub, tokens: tokens, now: now, timing: timing}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 	mux.HandleFunc("GET /tracking/orders/{id}", api.track)
+	for _, option := range options {
+		option(mux)
+	}
 	return mux
 }
 
@@ -148,7 +159,8 @@ func (a *api) follow(ctx context.Context, stream *stream, watch *realtime.Watch,
 			}
 			lastPosition = position.RecordedAt
 			if err = stream.write(locationEvent(position)); err == nil && position.Live {
-				locationLatency.Observe(a.now().Sub(position.RecordedAt).Seconds())
+				// The clock of the driver may be ahead.
+				locationLatency.Observe(max(0, a.now().Sub(position.RecordedAt).Seconds()))
 			}
 		}
 		if err != nil {
