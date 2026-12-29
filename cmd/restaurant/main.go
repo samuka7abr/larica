@@ -1,24 +1,112 @@
-// Command restaurant runs the stub of the Restaurant service.
+// Command restaurant runs the Restaurant service: the menus over HTTP and gRPC,
+// and the orders that the restaurants have to answer.
 package main
 
 import (
 	"context"
+	"errors"
+	"strconv"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
 
+	"github.com/samuka7abr/larica/internal/platform/auth"
+	"github.com/samuka7abr/larica/internal/platform/postgres"
+	"github.com/samuka7abr/larica/internal/platform/rpc"
 	"github.com/samuka7abr/larica/internal/platform/service"
 	"github.com/samuka7abr/larica/internal/platform/worker"
-	"github.com/samuka7abr/larica/internal/restaurant"
+	"github.com/samuka7abr/larica/internal/restaurant/app"
+	"github.com/samuka7abr/larica/internal/restaurant/events"
+	"github.com/samuka7abr/larica/internal/restaurant/grpcapi"
+	"github.com/samuka7abr/larica/internal/restaurant/httpapi"
+	restaurantpg "github.com/samuka7abr/larica/internal/restaurant/postgres"
 )
 
 func main() { service.Main("restaurant", run) }
 
+type config struct {
+	httpAddress, grpcAddress, database, brokers, secret string
+
+	autoAnswer bool
+	autoDelay  time.Duration
+	rejectRate float64
+}
+
+func configure() (config, error) {
+	var c config
+	var err error
+	for name, value := range map[string]*string{
+		"HTTP_ADDR": &c.httpAddress, "GRPC_ADDR": &c.grpcAddress, "DATABASE_URL": &c.database,
+		"KAFKA_BROKERS": &c.brokers, "JWT_SECRET": &c.secret,
+	} {
+		if *value, err = service.Env(name); err != nil {
+			return c, err
+		}
+	}
+	if c.autoAnswer, err = service.EnvOr("RESTAURANT_AUTO_ANSWER", false, strconv.ParseBool); err != nil {
+		return c, err
+	}
+	if c.autoDelay, err = service.EnvOr("RESTAURANT_AUTO_DELAY", 0, delay); err != nil {
+		return c, err
+	}
+	c.rejectRate, err = service.EnvOr("RESTAURANT_REJECT_RATE", 0, service.Rate)
+	return c, err
+}
+
+func delay(text string) (time.Duration, error) {
+	value, err := time.ParseDuration(text)
+	if err == nil && value < 0 {
+		err = errors.New("must not be negative")
+	}
+	return value, err
+}
+
 func run(ctx context.Context, ready func()) error {
-	rejectRate, err := service.EnvOr("RESTAURANT_REJECT_RATE", 0, service.Rate)
+	c, err := configure()
 	if err != nil {
 		return err
 	}
+	owners, err := auth.NewTokens(c.secret, auth.Restaurant, time.Now)
+	if err != nil {
+		return err
+	}
+	services, err := auth.NewTokens(c.secret, auth.Service, time.Now)
+	if err != nil {
+		return err
+	}
+	pool, err := postgres.Open(ctx, c.database)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	if err := restaurantpg.Migrate(ctx, pool); err != nil {
+		return err
+	}
+
 	newID := func() uuid.UUID { return uuid.Must(uuid.NewV7()) }
-	return worker.RunFromEnv(ctx, ready, "restaurant", worker.Migrate, restaurant.Route(rejectRate, newID, time.Now))
+	menu := app.NewMenu(restaurantpg.NewStore(pool))
+	approvals := app.NewApprovals(pool, newID, time.Now)
+	// Ready once both APIs accept connections.
+	var listening atomic.Int32
+	listens := func() {
+		if listening.Add(1) == 2 {
+			ready()
+		}
+	}
+	tasks := []func(context.Context) error{
+		func(ctx context.Context) error {
+			return worker.Run(ctx, c.brokers, "restaurant", pool, events.Route(approvals))
+		},
+		func(ctx context.Context) error {
+			return rpc.Serve(ctx, c.grpcAddress, services, grpcapi.Register(menu), listens)
+		},
+		func(ctx context.Context) error {
+			return service.ServeHTTP(ctx, c.httpAddress, httpapi.New(menu, approvals, owners), listens)
+		},
+	}
+	if c.autoAnswer {
+		tasks = append(tasks, app.NewAutoAnswer(approvals, c.autoDelay, c.rejectRate).Run)
+	}
+	return service.RunAll(ctx, tasks...)
 }

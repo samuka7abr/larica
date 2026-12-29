@@ -20,6 +20,10 @@ api:
   # Whether the service has an HTTP API. Only then there is a Service.
   enabled: false
 
+grpc:
+  # Whether the service has a gRPC API reached by name. It listens on 9090.
+  enabled: false
+
 # Settings of the service, by variable name. Never a secret.
 env: {}
 

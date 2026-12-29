@@ -5,8 +5,8 @@
     "global": {},
     "common": {
       "properties": {
-        "env": { "propertyNames": { "enum": ["RESTAURANT_REJECT_RATE", "OUTBOX_RETENTION", "PROCESSED_EVENTS_RETENTION"] } },
-        "secrets": { "required": ["DATABASE_URL"], "propertyNames": { "enum": ["DATABASE_URL"] } }
+        "env": { "propertyNames": { "enum": ["RESTAURANT_AUTO_ANSWER", "RESTAURANT_AUTO_DELAY", "RESTAURANT_REJECT_RATE", "OUTBOX_RETENTION", "PROCESSED_EVENTS_RETENTION"] } },
+        "secrets": { "required": ["DATABASE_URL", "JWT_SECRET"], "propertyNames": { "enum": ["DATABASE_URL", "JWT_SECRET"] } }
       }
     }
   }

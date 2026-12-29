@@ -34,7 +34,7 @@ secrets() {
 		password=$(printenv "$(echo "$service" | tr '[:lower:]' '[:upper:]')_DB_PASSWORD")
 		secret "$service"
 		printf '  DATABASE_URL: "postgres://%s:%s@postgres:5432/%s?sslmode=disable"\n' "$service" "$password" "$service"
-		case $service in order | delivery) printf '  JWT_SECRET: "%s"\n' "$JWT_SECRET" ;; esac
+		case $service in order | restaurant | delivery) printf '  JWT_SECRET: "%s"\n' "$JWT_SECRET" ;; esac
 		[ "$service" != delivery ] || printf '  REDIS_URL: "redis://:%s@redis:6379"\n' "$REDIS_PASSWORD"
 	done
 	secret realtime

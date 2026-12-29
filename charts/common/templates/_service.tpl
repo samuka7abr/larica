@@ -6,7 +6,7 @@
 ---
 {{ include "common.disruptionBudget" . }}
 {{- end }}
-{{- if .Values.common.api.enabled }}
+{{- if or .Values.common.api.enabled .Values.common.grpc.enabled }}
 ---
 {{ include "common.api" . }}
 {{- end }}
@@ -29,7 +29,7 @@ labels:
   app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- end }}
 
-{{/* Has only the public port. The one of the metrics is in no Service. */}}
+{{/* Has the ports of the APIs. The one of the metrics is in no Service. */}}
 {{- define "common.api" -}}
 apiVersion: v1
 kind: Service
@@ -39,9 +39,16 @@ spec:
   selector:
     {{- include "common.selector" . | nindent 4 }}
   ports:
+    {{- if .Values.common.api.enabled }}
     - name: http
       port: 8080
       targetPort: http
+    {{- end }}
+    {{- if .Values.common.grpc.enabled }}
+    - name: grpc
+      port: 9090
+      targetPort: grpc
+    {{- end }}
 {{- end }}
 
 {{/*

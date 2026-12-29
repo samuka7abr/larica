@@ -5,7 +5,7 @@ package larica.events.restaurants.v1;
 import "larica/common/v1/common.proto";
 
 // RestaurantEvent is the only message in the "restaurants" topic.
-// Producer: Restaurant (a stub until M5).
+// Producer: Restaurant.
 message RestaurantEvent {
   larica.common.v1.EventMetadata metadata = 1;
   oneof payload {

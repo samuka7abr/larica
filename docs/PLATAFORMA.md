@@ -26,7 +26,7 @@ O [M3](M3.md) (Redis, posição dos entregadores, tempo real) já tem chart e im
 - A tag é o SHA completo do commit na `main`, sem `latest`. Só a `main` publica.
 - As imagens são públicas (sem `imagePullSecret`), para `linux/amd64` e `linux/arm64`.
 - Os charts não são publicados em registry: são lidos deste repositório (`helm dependency build` resolve a biblioteca).
-- `restaurant` ainda é um stub: aceita o pedido sozinho.
+- `restaurant` responde os pedidos sozinho por padrão nos charts (`RESTAURANT_AUTO_ANSWER`). Desligado, cada pedido espera o aceite pela API dele.
 - O `notification` já tem comando (`cmd/notification`), ainda sem imagem, chart nem tópicos de DLQ: entra no cluster na tarefa 10 do M5.
 - O `delivery` precisa de Redis e de entregadores ligados no gRPC dele (no kind, o `simulator`). Sem entregador, o pedido é estornado.
 
@@ -162,6 +162,7 @@ Os charts não criam `Secret`: eles precisam existir antes, no mesmo namespace. 
 | `order` | `JWT_SECRET` | Texto aleatório com 32 bytes ou mais |
 | `payment` | `DATABASE_URL` | Como acima, com usuário e database `payment` |
 | `restaurant` | `DATABASE_URL` | Idem, `restaurant` |
+| `restaurant` | `JWT_SECRET` | A mesma chave do `order` |
 | `delivery` | `DATABASE_URL` | Idem, `delivery` |
 | `delivery` | `JWT_SECRET` | A mesma chave do `order` |
 | `delivery` | `REDIS_URL` | `redis://:<senha>@<host>:6379` |
@@ -181,7 +182,7 @@ Os charts não criam `Secret`: eles precisam existir antes, no mesmo namespace. 
 | --- | --- | --- |
 | `order` | 8080 (`http`), 9100 (`metrics`) | `order:8080` |
 | `payment` | 9100 | nenhum |
-| `restaurant` | 9100 | nenhum |
+| `restaurant` | 8080 (`http`), 9090 (`grpc`), 9100 | `restaurant:8080` e `restaurant:9090` |
 | `delivery` | 9090 (gRPC), 9100 | `delivery-grpc:9090` (só no kind, fora do chart) |
 | `realtime` | 8080 (`http`), 9100 | `realtime:8080` |
 | `simulator` | 9100 | nenhum |
@@ -198,8 +199,8 @@ Liveness em `/healthz` e readiness em `/readyz`, ambos na porta 9100. Nenhum dos
 | `DATABASE_URL` | order, payment, restaurant, delivery | `Secret` | `common.secrets.DATABASE_URL` |
 | `METRICS_ADDR` | todos | `:9100` | fixo |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | todos | vazio | `common.tracing.endpoint` |
-| `HTTP_ADDR` | order, realtime | `:8080` | `common.api.enabled` |
-| `JWT_SECRET` | order, delivery, realtime, simulator | `Secret` | `common.secrets.JWT_SECRET` |
+| `HTTP_ADDR` | order, restaurant, realtime | `:8080` | `common.api.enabled` |
+| `JWT_SECRET` | order, restaurant, delivery, realtime, simulator | `Secret` | `common.secrets.JWT_SECRET` |
 | `PAYMENT_TIMEOUT` | order | `2m` | `common.env.PAYMENT_TIMEOUT` |
 | `RESTAURANT_TIMEOUT` | order | `5m` | `common.env.RESTAURANT_TIMEOUT` |
 | `DELIVERY_TIMEOUT` | order | `10m` | `common.env.DELIVERY_TIMEOUT` |
@@ -207,8 +208,10 @@ Liveness em `/healthz` e readiness em `/readyz`, ambos na porta 9100. Nenhum dos
 | `PAYMENT_ERROR_RATE` | payment | `0` | `common.env.PAYMENT_ERROR_RATE` |
 | `PAYMENT_LATENCY` | payment | `0s` | `common.env.PAYMENT_LATENCY` |
 | `RESTAURANT_REJECT_RATE` | restaurant | `0` | `common.env.RESTAURANT_REJECT_RATE` |
+| `RESTAURANT_AUTO_ANSWER` | restaurant | `true` (no binário, `false`) | `common.env.RESTAURANT_AUTO_ANSWER` |
+| `RESTAURANT_AUTO_DELAY` | restaurant | `0s` | `common.env.RESTAURANT_AUTO_DELAY` |
 | `REDIS_URL` | delivery, realtime | `Secret` | `common.secrets.REDIS_URL` |
-| `GRPC_ADDR` | delivery | `:9090` | `common.env.GRPC_ADDR` |
+| `GRPC_ADDR` | delivery, restaurant | `:9090` | `common.env.GRPC_ADDR` (delivery), `common.grpc.enabled` (restaurant) |
 | `MAX_DRIVER_SPEED_KMH` | delivery | `150` | `common.env.MAX_DRIVER_SPEED_KMH` |
 | `DRIVER_SEARCH_TIMEOUT` | delivery | `2m` | `common.env.DRIVER_SEARCH_TIMEOUT` |
 | `PICKUP_TIMEOUT` | delivery | `15m` | `common.env.PICKUP_TIMEOUT` |
