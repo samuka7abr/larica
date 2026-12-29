@@ -83,3 +83,25 @@ func TestOnlyTheOrdersAreReachableFromOutside(t *testing.T) {
 		}
 	}
 }
+
+// The menus are public, and the orders of a restaurant are only of its owner.
+func TestGatewayRoutesTheRestaurant(t *testing.T) {
+	secret, now := os.Getenv("JWT_SECRET"), time.Now()
+	for _, path := range []string{"/restaurants", "/restaurants/burger-house/menu"} {
+		if status, body := call(t, path, ""); status != http.StatusOK {
+			t.Errorf("%s without a token got %d %q", path, status, body)
+		}
+	}
+	const orders = "/restaurants/burger-house/orders"
+	for name, bearer := range map[string]string{"no token": "", "of a customer": token(t, secret, auth.Customer, now)} {
+		status, body := call(t, orders, bearer)
+		if (status != http.StatusUnauthorized && status != http.StatusForbidden) || !strings.Contains(body, "Jwt") {
+			t.Errorf("%s: got %d %q, want a refusal by the gateway", name, status, body)
+		}
+	}
+	// The subject is not the restaurant of the path, so it does not exist to it:
+	// the answer is of the service, past the gateway.
+	if status, body := call(t, orders, token(t, secret, auth.Restaurant, now)); status != http.StatusNotFound || !strings.Contains(body, "not_found") {
+		t.Errorf("with a token of another restaurant got %d %q", status, body)
+	}
+}
