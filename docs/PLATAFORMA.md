@@ -358,7 +358,7 @@ Uma réplica de cada componente e um broker, com 2.000 pedidos criados em sequê
 
 ## GitOps
 
-O Argo CD instala o resto a partir deste repositório, na `main`: Strimzi, External Secrets, Envoy Gateway, Prometheus, Grafana, Tempo, o Kafka com os tópicos, a entrada, os painéis e os seis serviços. A versão dos serviços é o SHA em `deploy/environments/image.yaml`, escrito pelo CI depois de publicar as imagens.
+O Argo CD instala o resto a partir deste repositório, na `main`: Strimzi, External Secrets, Envoy Gateway, Prometheus, Grafana, Tempo, o Kafka com os tópicos, a entrada, os painéis e os sete serviços. A versão dos serviços é o SHA em `deploy/environments/image.yaml`, escrito pelo CI depois de publicar as imagens.
 
 No EKS, antes de aplicar, a infraestrutura precisa ter:
 
