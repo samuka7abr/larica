@@ -202,6 +202,7 @@ Liveness em `/healthz` e readiness em `/readyz`, ambos na porta 9100. Nenhum dos
 | `HTTP_ADDR` | order, restaurant, realtime | `:8080` | `common.api.enabled` |
 | `JWT_SECRET` | order, restaurant, delivery, realtime, simulator | `Secret` | `common.secrets.JWT_SECRET` |
 | `PAYMENT_TIMEOUT` | order | `2m` | `common.env.PAYMENT_TIMEOUT` |
+| `RESTAURANT_ADDR` | order | `restaurant:9090` | `common.env.RESTAURANT_ADDR` |
 | `RESTAURANT_TIMEOUT` | order | `5m` | `common.env.RESTAURANT_TIMEOUT` |
 | `DELIVERY_TIMEOUT` | order | `10m` | `common.env.DELIVERY_TIMEOUT` |
 | `PAYMENT_DECLINE_RATE` | payment | `0` | `common.env.PAYMENT_DECLINE_RATE` |
@@ -240,6 +241,7 @@ Iguais em todos, escolhidos a partir da [medição do kind](#consumo-medido-no-k
 | Um tópico não existe | Quem publica ou consome nele só registra aviso e tenta de novo. O pedido não avança |
 | Coletor de traces | Nada. Os spans são descartados |
 | Prometheus | Nada |
+| Restaurant | Além disso, o Order não cria pedido: responde 503 `menu_unavailable` |
 | Payment, Restaurant ou Delivery | As mensagens esperam no Kafka. O Order cancela ou estorna o pedido que passar do prazo |
 | Order | A API para, e as respostas dos outros esperam no Kafka até ele voltar |
 
@@ -265,11 +267,12 @@ O mínimo supõe tópicos com 7 dias de retenção: um evento relido depois que 
 
 ## Rede
 
-Os serviços só falam com Postgres, Kafka e o coletor, com duas exceções do M3: o `simulator` chama o `delivery` por gRPC, e o `delivery` e o `realtime` falam com o Redis (6379).
+Os serviços só falam com Postgres, Kafka e o coletor, com três exceções: o `order` chama o `restaurant` por gRPC (9090), o `simulator` chama o `delivery` por gRPC, e o `delivery` e o `realtime` falam com o Redis (6379).
 
 | De | Para | Porta |
 | --- | --- | --- |
 | Gateway (tarefa 8) | `order` | 8080 |
+| `order` | `restaurant` | 9090 |
 | Prometheus | todos os serviços | 9100 |
 | Kubelet (probes) | os quatro serviços | 9100 |
 | Os quatro serviços | Postgres | 5432 |

@@ -10,7 +10,8 @@ export KUBECONFIG="$PWD/bin/kind.kubeconfig"
 
 name=larica
 strimzi=1.4.0
-services="order payment restaurant delivery"
+# Restaurant first: Order asks it for the prices.
+services="restaurant order payment delivery"
 # No database. The simulator plays the drivers.
 others="realtime simulator"
 environment=deploy/environments/kind

@@ -9,10 +9,10 @@ import (
 
 	"github.com/samuka7abr/larica/internal/order"
 	"github.com/samuka7abr/larica/internal/order/app"
-	"github.com/samuka7abr/larica/internal/order/catalog"
 	"github.com/samuka7abr/larica/internal/order/events"
 	"github.com/samuka7abr/larica/internal/order/httpapi"
 	orderpg "github.com/samuka7abr/larica/internal/order/postgres"
+	"github.com/samuka7abr/larica/internal/order/restaurantclient"
 	"github.com/samuka7abr/larica/internal/platform/auth"
 	"github.com/samuka7abr/larica/internal/platform/postgres"
 	"github.com/samuka7abr/larica/internal/platform/service"
@@ -38,6 +38,10 @@ func run(ctx context.Context, ready func()) error {
 	if err != nil {
 		return err
 	}
+	restaurantAddress, err := service.Env("RESTAURANT_ADDR")
+	if err != nil {
+		return err
+	}
 	timeouts, err := timeoutsConfig()
 	if err != nil {
 		return err
@@ -46,6 +50,17 @@ func run(ctx context.Context, ready func()) error {
 	if err != nil {
 		return err
 	}
+
+	services, err := auth.NewTokens(secret, auth.Service, time.Now)
+	if err != nil {
+		return err
+	}
+	// It does not connect yet: Order starts with Restaurant down.
+	menu, err := restaurantclient.Dial(restaurantAddress, services)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = menu.Close() }()
 
 	pool, err := postgres.Open(ctx, databaseURL)
 	if err != nil {
@@ -58,7 +73,7 @@ func run(ctx context.Context, ready func()) error {
 
 	newID := func() uuid.UUID { return uuid.Must(uuid.NewV7()) }
 	store := orderpg.NewStore(pool, newID)
-	orders := app.NewService(store, catalog.Default(), timeouts, newID, time.Now)
+	orders := app.NewService(store, menu, timeouts, newID, time.Now)
 	saga := app.NewSaga(store, timeouts, time.Now)
 	return service.RunAll(ctx,
 		saga.RunExpiration,
