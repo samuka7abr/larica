@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 )
@@ -106,6 +107,9 @@ func (d Draft) validate() error {
 		return invalid("items", fmt.Sprintf("must have from 1 to %d entries", maxItems))
 	case strings.TrimSpace(d.Dropoff.Text) == "" || len(d.Dropoff.Text) > maxAddressLength:
 		return invalid("dropoff.address", fmt.Sprintf("must have from 1 to %d bytes", maxAddressLength))
+	// The database cannot store either of them.
+	case !utf8.ValidString(d.Dropoff.Text) || strings.ContainsRune(d.Dropoff.Text, 0):
+		return invalid("dropoff.address", "must be text")
 	// Negated so that NaN is refused too.
 	case !(location.Latitude >= -90 && location.Latitude <= 90):
 		return invalid("dropoff.latitude", "must be between -90 and 90")

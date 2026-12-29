@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -76,8 +77,8 @@ type createRequest struct {
 
 func (a *api) create(w http.ResponseWriter, r *http.Request, customerID string) {
 	key := r.Header.Get("Idempotency-Key")
-	if key == "" || len(key) > maxKeyLength {
-		writeError(w, http.StatusBadRequest, "invalid_idempotency_key", "the Idempotency-Key header must have from 1 to 255 bytes")
+	if key == "" || len(key) > maxKeyLength || !utf8.ValidString(key) {
+		writeError(w, http.StatusBadRequest, "invalid_idempotency_key", "the Idempotency-Key header must have from 1 to 255 bytes of UTF-8")
 		return
 	}
 	var body createRequest
