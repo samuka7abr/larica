@@ -71,3 +71,4 @@ Registro curto do que foi decidido sem estar no PRD, para o autor auditar. Não 
 | 29/12/2026 | `GET /restaurants` devolve um objeto `{"restaurants": [...]}`, e os `PUT` devolvem 200 com o que foi salvo | Lista solta e 204 | A resposta pode ganhar campos sem quebrar quem lê |
 | 29/12/2026 | O teste do `PLATAFORMA.md` ignora `cmd/invariants`, `cmd/routes` e `cmd/token` | Documentar os três | Só rodam na máquina ou no teste, nunca no cluster |
 | 29/12/2026 | O contrato já descreve o `realtime`, o `simulator` e o Redis, ainda sem chart | Esperar os charts (M3, tarefa 13) | O teste exige os nomes do que o código usa, e quem monta o cluster precisa saber antes |
+| 29/12/2026 | A tag fica em um só arquivo, `deploy/environments/image.yaml`, escrito na `main` pelo job `release` depois da publicação; uma execução atrasada não volta a versão | Uma tag por serviço ou por ambiente | Os quatro serviços saem do mesmo commit, e todos os ambientes seguem a `main` |
