@@ -13,7 +13,7 @@ const up = ['up', '--detach', '--no-build', '--no-deps', '--wait', 'simulator'];
 
 // Slow enough to see the driver on the way, and to restart services before the
 // arrival.
-test.beforeAll(() => compose(up, { SIM_SPEEDUP: '4' }));
+test.beforeAll(() => compose(up, { SIM_SPEEDUP: '6' }));
 test.afterAll(() => compose(up));
 
 // The trip takes a few minutes at most.
