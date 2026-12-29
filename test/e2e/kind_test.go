@@ -99,9 +99,6 @@ func replacePod(t *testing.T, service string) {
 		}
 		return fmt.Errorf("no other pod of %s is ready", service)
 	})
-	// A connection kept open to the deleted pod can still answer for a moment,
-	// and be reset in the middle of a later request.
-	http.DefaultClient.CloseIdleConnections()
 	testenv.Eventually(t, patience, func() error { // the way to the pod may take longer
 		r, err := http.NewRequestWithContext(t.Context(), http.MethodGet, api+"/healthz", nil)
 		if err != nil {

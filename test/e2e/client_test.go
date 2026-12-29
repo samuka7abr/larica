@@ -9,6 +9,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"testing"
@@ -42,13 +43,26 @@ func request(t *testing.T, method, path, body string) (id, status string) {
 	}
 	r.Header.Set("Authorization", "Bearer "+token)
 	r.Header.Set("Idempotency-Key", uuid.NewString())
-	response, err := http.DefaultClient.Do(r)
-	if err != nil {
+	var response *http.Response
+	var reply []byte
+	send := func() (err error) {
+		response, err = http.DefaultClient.Do(r)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = response.Body.Close() }()
+		reply, err = io.ReadAll(response.Body)
+		return err
+	}
+	// A read is safe to repeat, and a connection to a pod that was deleted can
+	// be reset for a moment after another one took its place.
+	if method == http.MethodGet {
+		testenv.Eventually(t, patience, send)
+	} else if err := send(); err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = response.Body.Close() }()
 	var order struct{ ID, Status string }
-	if err := json.NewDecoder(response.Body).Decode(&order); err != nil || response.StatusCode >= http.StatusBadRequest {
+	if err := json.Unmarshal(reply, &order); err != nil || response.StatusCode >= http.StatusBadRequest {
 		t.Fatalf("%s %s: %s, %v", method, path, response.Status, err)
 	}
 	return order.ID, order.Status
