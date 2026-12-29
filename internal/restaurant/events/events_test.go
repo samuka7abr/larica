@@ -58,12 +58,20 @@ func TestOnlyApprovalsAndStatusesAreWanted(t *testing.T) {
 		event *ordersv1.OrderEvent
 		want  bool
 	}{
-		"approval": {&ordersv1.OrderEvent{Payload: &ordersv1.OrderEvent_RestaurantApprovalRequested{}}, true},
-		"status":   {&ordersv1.OrderEvent{Payload: &ordersv1.OrderEvent_OrderStatusChanged{}}, true},
-		"charge":   {&ordersv1.OrderEvent{Payload: &ordersv1.OrderEvent_PaymentRequested{}}, false},
+		"approval":  {&ordersv1.OrderEvent{Payload: &ordersv1.OrderEvent_RestaurantApprovalRequested{}}, true},
+		"cancelled": {changedTo(ordersv1.OrderStatus_ORDER_STATUS_CANCELLED), true},
+		"refunding": {changedTo(ordersv1.OrderStatus_ORDER_STATUS_REFUNDING), true},
+		"preparing": {changedTo(ordersv1.OrderStatus_ORDER_STATUS_PREPARING), false},
+		"charge":    {&ordersv1.OrderEvent{Payload: &ordersv1.OrderEvent_PaymentRequested{}}, false},
 	} {
 		if got := wanted(test.event); got != test.want {
 			t.Errorf("%s: wanted = %v", name, got)
 		}
 	}
+}
+
+func changedTo(status ordersv1.OrderStatus) *ordersv1.OrderEvent {
+	return &ordersv1.OrderEvent{Payload: &ordersv1.OrderEvent_OrderStatusChanged{
+		OrderStatusChanged: &ordersv1.OrderStatusChanged{CurrentStatus: status},
+	}}
 }

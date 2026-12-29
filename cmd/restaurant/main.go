@@ -27,6 +27,9 @@ import (
 
 func main() { service.Main("restaurant", run) }
 
+// connections is the least the pool of the database can grow to.
+const connections = 12
+
 type config struct {
 	httpAddress, grpcAddress, database, brokers, secret string
 
@@ -82,7 +85,9 @@ func run(ctx context.Context, ready func()) error {
 	if err != nil {
 		return err
 	}
-	pool, err := postgres.Open(ctx, c.database)
+	// The consumer, the automatic answer and the quotes of Order ask at once:
+	// with the default of 4 connections they queue.
+	pool, err := postgres.Open(ctx, c.database, postgres.AtLeast(connections))
 	if err != nil {
 		return err
 	}
