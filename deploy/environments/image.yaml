@@ -2,4 +2,4 @@
 # images of a commit on main: scripts/release.sh. Do not edit by hand.
 common:
   image:
-    tag: 6b11d6317790572f758949b296b8d3eec37ea511
+    tag: 7e4205a973a3fd7cd769684e092120edea922f62
