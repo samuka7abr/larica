@@ -387,5 +387,6 @@ Depois: `kubectl apply -n argocd -f deploy/environments/eks/root.yaml`.
 
 - **Ordem:** não há. Cada aplicação repete até o que ela precisa existir.
 - **Mudança manual:** o Argo CD desfaz (`selfHeal` e `prune`).
+- **Versão nova:** o CI publica as imagens do commit na `main` e grava a tag em `deploy/environments/image.yaml` (`scripts/release.sh`); o Argo CD lê o Git e troca os pods. No kind, o job `gitops` faz um merge num repositório de teste e espera os pods na versão nova.
 - **Medido no kind (CI):** 112 s de um cluster vazio, com o Argo CD já instalado, até todas as aplicações saudáveis.
 - **kind:** `make gitops-e2e` cria os `Secret` a partir do `.env`, inclusive o `postgres` (`POSTGRES_PASSWORD` e `<SERVIÇO>_DB_PASSWORD`), no papel do gerenciador de segredos.

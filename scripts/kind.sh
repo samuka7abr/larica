@@ -125,12 +125,15 @@ gitops() {
 		printf '  admin-user: admin\n  admin-password: "%s"\n' "$GRAFANA_ADMIN_PASSWORD"
 	} | kubectl --namespace monitoring apply -f -
 
+	# Argo CD looks at Git every 15 s, and not every few minutes, so that the
+	# test of a merge does not wait for long.
 	# The Redis of Argo CD comes from Docker Hub: the registry that the chart
 	# uses by default refused pulls from CI for too many requests.
 	$HELM upgrade --install argocd argo-cd --repo https://argoproj.github.io/argo-helm --version "$argocd" \
 		--namespace argocd --create-namespace --wait --timeout 5m \
 		--set redis.image.repository=docker.io/library/redis \
-		--set dex.enabled=false --set notifications.enabled=false --set applicationSet.replicas=0
+		--set dex.enabled=false --set notifications.enabled=false --set applicationSet.replicas=0 \
+		--set-string 'configs.cm.timeout\.reconciliation=15s' --set-string 'configs.cm.timeout\.reconciliation\.jitter=0s'
 
 	started=$(date +%s)
 	sed "s/\(targetRevision\|revision\): main$/\1: ${REVISION:-main}/" "$environment/root.yaml" | kubectl --namespace argocd apply -f -
@@ -167,7 +170,7 @@ converge() {
 }
 
 gitops_e2e() {
-	go test -tags kind,gitops -count 1 -timeout 10m -v -run 'TestGitOps|TestOrderIsDelivered|Gateway|Reachable' ./test/e2e
+	go test -tags kind,gitops -count 1 -timeout 15m -v -run 'TestGitOps|TestOrderIsDelivered|Gateway|Reachable' ./test/e2e
 }
 
 e2e() {
