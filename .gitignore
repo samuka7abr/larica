@@ -5,3 +5,7 @@
 # Copies of the library chart, made by "helm dependency build"
 /charts/*/charts/
 /charts/*/Chart.lock
+# Of the tests of the tracking page
+/test/web/node_modules/
+/test/web/test-results/
+/test/web/playwright-report/

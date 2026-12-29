@@ -113,3 +113,13 @@ func TestUnreachableCollectorDoesNotGetInTheWay(t *testing.T) {
 		t.Error("the shutdown did not report the spans it lost")
 	}
 }
+
+func TestOpenConnectionsHaveNoTrace(t *testing.T) {
+	setup(t)
+	handler := telemetry.HTTPHandler(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		if trace.SpanContextFromContext(r.Context()).IsValid() {
+			t.Error("the stream is a span")
+		}
+	}))
+	handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/tracking/orders/1", nil))
+}
