@@ -10,8 +10,8 @@ O [M3](M3.md) (Redis, posição dos entregadores, tempo real) já tem chart e im
 
 | Item | Onde está |
 | --- | --- |
-| Imagens | `ghcr.io/samuka7abr/larica-order`, `ghcr.io/samuka7abr/larica-payment`, `ghcr.io/samuka7abr/larica-restaurant`, `ghcr.io/samuka7abr/larica-delivery`, `ghcr.io/samuka7abr/larica-realtime`, `ghcr.io/samuka7abr/larica-simulator` |
-| Charts | `charts/order`, `charts/payment`, `charts/restaurant`, `charts/delivery`, `charts/realtime`, `charts/simulator`, sobre a biblioteca `charts/common` |
+| Imagens | `ghcr.io/samuka7abr/larica-order`, `ghcr.io/samuka7abr/larica-payment`, `ghcr.io/samuka7abr/larica-restaurant`, `ghcr.io/samuka7abr/larica-delivery`, `ghcr.io/samuka7abr/larica-notification`, `ghcr.io/samuka7abr/larica-realtime`, `ghcr.io/samuka7abr/larica-simulator` |
+| Charts | `charts/order`, `charts/payment`, `charts/restaurant`, `charts/delivery`, `charts/notification`, `charts/realtime`, `charts/simulator`, sobre a biblioteca `charts/common` |
 | Painéis do Grafana | `deploy/dashboards/larica.json`, `deploy/dashboards/realtime.json` e `deploy/dashboards/traces.json` |
 | Cluster local | `deploy/kafka`, `deploy/postgres`, `deploy/strimzi` e `deploy/environments/kind` (`make kind`) |
 | Manifestos de GitOps | `deploy/argocd`, com os valores de cada ambiente em `deploy/environments` (veja [GitOps](#gitops)) |
@@ -20,7 +20,7 @@ O [M3](M3.md) (Redis, posição dos entregadores, tempo real) já tem chart e im
 - As imagens são públicas (sem `imagePullSecret`), para `linux/amd64` e `linux/arm64`.
 - Os charts não são publicados em registry: são lidos deste repositório (`helm dependency build` resolve a biblioteca).
 - `restaurant` responde os pedidos sozinho por padrão nos charts (`RESTAURANT_AUTO_ANSWER`). Desligado, cada pedido espera o aceite pela API dele.
-- O `notification` já tem comando (`cmd/notification`), ainda sem imagem, chart nem tópicos de DLQ: entra no cluster na tarefa 10 do M5.
+- O `notification` só escreve os avisos no log, com um provedor simulado: não sai e-mail nem push.
 - O `delivery` precisa de Redis e de entregadores ligados no gRPC dele (no kind, o `simulator`). Sem entregador, o pedido é estornado.
 
 ## O que o cluster precisa ter
@@ -33,8 +33,8 @@ O [M3](M3.md) (Redis, posição dos entregadores, tempo real) já tem chart e im
 | Validado | Manifestos contra os schemas de 1.29, 1.30, 1.34 e 1.37 (kubeconform). O CI usa 1.37. Schema não prova que roda |
 | Permissões na API do Kubernetes | Nenhuma: os pods não montam token de `ServiceAccount` |
 | Segurança do pod | `runAsNonRoot`, `seccompProfile: RuntimeDefault`, raiz só de leitura, sem capabilities |
-| Volumes | Nenhum para os quatro serviços. Só Kafka e Postgres precisam de disco (no kind, 1 GiB cada; o padrão de `deploy/kafka` é 10 GiB) |
-| Namespace | Um para os quatro. Os nomes de `Deployment` e `Secret` são fixos, então cabe uma instalação por namespace |
+| Volumes | Nenhum para os serviços. Só Kafka e Postgres precisam de disco (no kind, 1 GiB cada; o padrão de `deploy/kafka` é 10 GiB) |
+| Namespace | Um para todos os serviços. Os nomes de `Deployment` e `Secret` são fixos, então cabe uma instalação por namespace |
 
 ### CRDs
 
@@ -50,7 +50,7 @@ O [M3](M3.md) (Redis, posição dos entregadores, tempo real) já tem chart e im
 | Ponto | Valor |
 | --- | --- |
 | Versão | 17 (a usada no compose e nos testes) |
-| Databases | Um por serviço: `order`, `payment`, `restaurant`, `delivery` |
+| Databases | Um por serviço: `order`, `payment`, `restaurant`, `delivery`, `notification` |
 | Usuários | Um por serviço, dono do próprio database. Ele cria tabelas: as migrações rodam quando o serviço sobe |
 | Isolamento | `REVOKE ALL ON DATABASE ... FROM PUBLIC` em cada um, e `REVOKE CONNECT` em `postgres` e `template1`. Modelo em `deploy/postgres/init.sh` |
 | Extensões e superusuário | Nenhum |
@@ -68,21 +68,23 @@ As conexões contam os CPUs do nó, e não o limite do pod. Confira o `max_conne
 | Endereço | `common.kafka.brokers` (`host:porta`, separados por vírgula), obrigatório |
 | Criação automática de tópicos | Desligada (`auto.create.topics.enable=false`) |
 | Quem cria os tópicos | A infraestrutura (ou o GitOps). Os serviços nunca criam |
-| Grupos de consumo | `order`, `payment`, `restaurant`, `delivery`. O `realtime` lê sem grupo |
+| Grupos de consumo | `order`, `payment`, `restaurant`, `delivery`, `notification`. O `realtime` lê sem grupo |
 | Brokers | Um, fora dos testes de carga (PRD) |
 
 | Tópico | Produtor | Consumidor |
 | --- | --- | --- |
-| `orders` | order | payment, restaurant, delivery, realtime |
+| `orders` | order | payment, restaurant, delivery, notification, realtime |
 | `payments` | payment | order |
 | `restaurants` | restaurant | order |
-| `deliveries` | delivery | order, realtime |
+| `deliveries` | delivery | order, notification, realtime |
 | `orders.payment.dlq` | payment | ninguém (DLQ) |
 | `orders.restaurant.dlq` | restaurant | ninguém (DLQ) |
 | `orders.delivery.dlq` | delivery | ninguém (DLQ) |
+| `orders.notification.dlq` | notification | ninguém (DLQ) |
 | `payments.order.dlq` | order | ninguém (DLQ) |
 | `restaurants.order.dlq` | order | ninguém (DLQ) |
 | `deliveries.order.dlq` | order | ninguém (DLQ) |
+| `deliveries.notification.dlq` | notification | ninguém (DLQ) |
 
 - **Partições:** 3 em todos, o que dá no máximo 3 réplicas úteis por serviço consumidor. A chave é o `order_id`: aumentar partições com o sistema no ar quebra a ordem por pedido.
 - **Replicação:** 1 no compose. Com 3 brokers, use 3 e `min.insync.replicas=2`; o produtor já espera todas as réplicas em sincronia.
@@ -161,6 +163,7 @@ Os charts não criam `Secret`: eles precisam existir antes, no mesmo namespace. 
 | `restaurant` | `DATABASE_URL` | Idem, `restaurant` |
 | `restaurant` | `JWT_SECRET` | A mesma chave do `order` |
 | `delivery` | `DATABASE_URL` | Idem, `delivery` |
+| `notification` | `DATABASE_URL` | Idem, `notification` |
 | `delivery` | `JWT_SECRET` | A mesma chave do `order` |
 | `delivery` | `REDIS_URL` | `redis://:<senha>@<host>:6379` |
 | `realtime` | `JWT_SECRET` | A mesma chave do `order` |
@@ -181,6 +184,7 @@ Os charts não criam `Secret`: eles precisam existir antes, no mesmo namespace. 
 | `order` | 8080 (`http`), 9100 (`metrics`) | `order:8080` |
 | `payment` | 9100 | nenhum |
 | `restaurant` | 8080 (`http`), 9090 (`grpc`), 9100 | `restaurant:8080` e `restaurant:9090` |
+| `notification` | 9100 | nenhum |
 | `delivery` | 9090 (gRPC), 9100 | `delivery-grpc:9090` (só no kind, fora do chart) |
 | `realtime` | 8080 (`http`), 9100 | `realtime:8080` |
 | `simulator` | 9100 | nenhum |
@@ -194,7 +198,7 @@ Liveness em `/healthz` e readiness em `/readyz`, ambos na porta 9100. Nenhum dos
 | Variável | Serviços | Padrão no chart | Valor |
 | --- | --- | --- | --- |
 | `KAFKA_BROKERS` | todos menos o `simulator` | obrigatório | `common.kafka.brokers` |
-| `DATABASE_URL` | order, payment, restaurant, delivery | `Secret` | `common.secrets.DATABASE_URL` |
+| `DATABASE_URL` | order, payment, restaurant, delivery, notification | `Secret` | `common.secrets.DATABASE_URL` |
 | `METRICS_ADDR` | todos | `:9100` | fixo |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | todos | vazio | `common.tracing.endpoint` |
 | `HTTP_ADDR` | order, restaurant, realtime | `:8080` | `common.api.enabled` |
@@ -214,9 +218,9 @@ Liveness em `/healthz` e readiness em `/readyz`, ambos na porta 9100. Nenhum dos
 | `MAX_DRIVER_SPEED_KMH` | delivery | `150` | `common.env.MAX_DRIVER_SPEED_KMH` |
 | `DRIVER_SEARCH_TIMEOUT` | delivery | `2m` | `common.env.DRIVER_SEARCH_TIMEOUT` |
 | `PICKUP_TIMEOUT` | delivery | `15m` | `common.env.PICKUP_TIMEOUT` |
-| `NOTIFICATION_MAX_AGE` | notification | `1h` | sem chart ainda |
-| `NOTIFICATION_ERROR_RATE` | notification | `0` | sem chart ainda |
-| `NOTIFICATION_LATENCY` | notification | `0s` | sem chart ainda |
+| `NOTIFICATION_MAX_AGE` | notification | `1h` | `common.env.NOTIFICATION_MAX_AGE` |
+| `NOTIFICATION_ERROR_RATE` | notification | `0` | `common.env.NOTIFICATION_ERROR_RATE` |
+| `NOTIFICATION_LATENCY` | notification | `0s` | `common.env.NOTIFICATION_LATENCY` |
 
 Outros valores: `common.image.tag` (obrigatório), `common.image.repository`, `common.replicas` (1), `common.resources`, `common.podMonitor.enabled` (desligado). Valor com nome errado faz o Helm recusar. Um mesmo arquivo de valores serve para todos os charts.
 
@@ -272,11 +276,11 @@ Os serviços só falam com Postgres, Kafka e o coletor, com três exceções: o 
 | Gateway (Envoy) | `order` | 8080 |
 | `order` | `restaurant` | 9090 |
 | Prometheus | todos os serviços | 9100 |
-| Kubelet (probes) | os quatro serviços | 9100 |
-| Os quatro serviços | Postgres | 5432 |
-| Os quatro serviços | Kafka, todos os brokers | a do listener (9092 no usual) |
-| Os quatro serviços | Coletor OTLP | 4318 |
-| Os quatro serviços | DNS do cluster | 53 (UDP e TCP) |
+| Kubelet (probes) | todos os serviços | 9100 |
+| Os serviços com banco | Postgres | 5432 |
+| Os serviços com banco e o `realtime` | Kafka, todos os brokers | a do listener (9092 no usual) |
+| Os serviços com banco e o `realtime` | Coletor OTLP | 4318 |
+| Os serviços com banco e o `realtime` | DNS do cluster | 53 (UDP e TCP) |
 
 Nada sai para a internet. Só os nós precisam alcançar o `ghcr.io`.
 
@@ -288,7 +292,7 @@ Nada sai para a internet. Só os nós precisam alcançar o `ghcr.io`.
 4. Kafka e os tópicos.
 5. Observabilidade: coletor, Prometheus, Grafana com as fontes e os painéis. Pode vir depois.
 6. `Secret` de cada serviço.
-7. Os quatro charts, em qualquer ordem.
+7. Os charts, em qualquer ordem.
 8. Entrada: `ConfigMap` `larica-jwks`, Envoy Gateway e `deploy/gateway`.
 
 ## Como saber que funciona
@@ -300,7 +304,7 @@ Marcado com **rodado** o que foi executado neste repositório, sem cluster.
 | Charts válidos (**rodado**) | `make charts` | Lint, schemas e testes passam |
 | Renderizar um chart (**rodado**) | `helm template order charts/order --set common.kafka.brokers=kafka:9092 --set common.image.tag=<sha>` | `Service` e `Deployment` |
 | Imagem existe, com as duas arquiteturas (não rodado; conferido pela API do registry) | `docker buildx imagetools inspect ghcr.io/samuka7abr/larica-order:<sha>` | `linux/amd64` e `linux/arm64` |
-| Tópicos (não rodado) | `kafka-topics.sh --bootstrap-server <broker> --list` | Os 10 da tabela |
+| Tópicos (não rodado) | `kafka-topics.sh --bootstrap-server <broker> --list` | Os 12 da tabela |
 | Pods prontos (não rodado) | `kubectl -n <ns> get pods` | 4 `Running` e `Ready` |
 | Saúde e métricas (não rodado) | `kubectl -n <ns> port-forward deploy/order 9100` e `curl localhost:9100/metrics` | Métricas `larica_*` |
 | API (não rodado) | `kubectl -n <ns> port-forward svc/order 8080` | Porta local aberta |

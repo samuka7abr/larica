@@ -1,0 +1,11 @@
+common:
+  image:
+    repository: ghcr.io/samuka7abr/larica-notification
+  env:
+    # Events older than this cause no notice.
+    NOTIFICATION_MAX_AGE: 1h
+    # How the simulated provider misbehaves. The rate goes from 0 to 1.
+    NOTIFICATION_ERROR_RATE: 0
+    NOTIFICATION_LATENCY: 0s
+  secrets:
+    DATABASE_URL: {name: notification, key: DATABASE_URL}
