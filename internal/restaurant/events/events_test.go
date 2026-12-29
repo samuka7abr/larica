@@ -1,0 +1,54 @@
+package events
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	ordersv1 "github.com/samuka7abr/larica/gen/larica/events/orders/v1"
+	"github.com/samuka7abr/larica/internal/platform/consumer"
+	"github.com/samuka7abr/larica/internal/restaurant"
+)
+
+type spy struct{ requested []restaurant.Approval }
+
+func (s *spy) Requested(_ context.Context, _ pgx.Tx, approval restaurant.Approval) error {
+	s.requested = append(s.requested, approval)
+	return nil
+}
+
+func (s *spy) Cancelled(context.Context, pgx.Tx, uuid.UUID) error { return nil }
+
+func TestInvalidRequestsAreNotApprovals(t *testing.T) {
+	for name, spoil := range map[string]func(*ordersv1.RestaurantApprovalRequested){
+		"no deadline":   func(r *ordersv1.RestaurantApprovalRequested) { r.ExpiresAt = nil },
+		"no restaurant": func(r *ordersv1.RestaurantApprovalRequested) { r.RestaurantId = "" },
+		"no items":      func(r *ordersv1.RestaurantApprovalRequested) { r.Items = nil },
+	} {
+		request := &ordersv1.RestaurantApprovalRequested{
+			RestaurantId: "r", Items: []*ordersv1.OrderItem{{MenuItemId: "i"}},
+			ExpiresAt: timestamppb.New(time.Now()),
+		}
+		spoil(request)
+		service := &spy{}
+		err := handler(service)(t.Context(), nil, consumer.Metadata{OrderID: uuid.New()}, &ordersv1.OrderEvent{
+			Payload: &ordersv1.OrderEvent_RestaurantApprovalRequested{RestaurantApprovalRequested: request},
+		})
+		if !errors.Is(err, consumer.ErrInvalid) || len(service.requested) != 0 {
+			t.Errorf("%s: got %v, %+v", name, err, service.requested)
+		}
+	}
+}
+
+func TestOnlyAnsweredApprovalsHaveAnEvent(t *testing.T) {
+	for _, state := range []restaurant.ApprovalState{restaurant.Pending, restaurant.Cancelled} {
+		if _, err := Encode(t.Context(), uuid.New(), restaurant.Approval{State: state}); err == nil {
+			t.Errorf("%s: no error", state)
+		}
+	}
+}
