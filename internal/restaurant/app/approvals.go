@@ -39,19 +39,22 @@ func (a *Approvals) Pending(ctx context.Context, restaurantID string) ([]restaur
 // Accept accepts an order of the restaurant. If it can no longer prepare the
 // order, it is rejected and the error is restaurant.ErrCannotPrepare.
 func (a *Approvals) Accept(ctx context.Context, restaurantID string, orderID uuid.UUID) (restaurant.Approval, error) {
-	return a.answer(ctx, restaurantID, orderID, func(ctx context.Context, tx pgx.Tx, approval *restaurant.Approval) (bool, error) {
-		now := a.now()
-		if approval.Open(now) {
-			reason, err := refusal(ctx, tx, *approval)
-			if err != nil {
-				return false, err
-			}
-			if reason != "" {
-				return approval.Reject(reason, now)
-			}
+	return a.answer(ctx, restaurantID, orderID, a.acceptOrRefuse, restaurant.Accepted)
+}
+
+// acceptOrRefuse accepts, unless the restaurant can no longer prepare the order.
+func (a *Approvals) acceptOrRefuse(ctx context.Context, tx pgx.Tx, approval *restaurant.Approval) (bool, error) {
+	now := a.now()
+	if approval.Open(now) {
+		reason, err := refusal(ctx, tx, *approval)
+		if err != nil {
+			return false, err
 		}
-		return approval.Accept(now)
-	}, restaurant.Accepted)
+		if reason != "" {
+			return approval.Reject(reason, now)
+		}
+	}
+	return approval.Accept(now)
 }
 
 // Reject rejects an order of the restaurant.
@@ -78,10 +81,7 @@ func (a *Approvals) answer(ctx context.Context, restaurantID string, orderID uui
 		if changed, err = decide(ctx, tx, &approval); err != nil || !changed {
 			return err
 		}
-		if err := postgres.SaveAnswer(ctx, tx, approval); err != nil {
-			return err
-		}
-		return a.publish(ctx, tx, approval)
+		return a.save(ctx, tx, approval)
 	})
 	if err != nil {
 		return restaurant.Approval{}, err
@@ -126,6 +126,14 @@ func (a *Approvals) Cancelled(ctx context.Context, tx pgx.Tx, orderID uuid.UUID)
 		slog.InfoContext(ctx, "approval cancelled", "order_id", orderID)
 	}
 	return err
+}
+
+// save writes the answer and its event.
+func (a *Approvals) save(ctx context.Context, tx pgx.Tx, approval restaurant.Approval) error {
+	if err := postgres.SaveAnswer(ctx, tx, approval); err != nil {
+		return err
+	}
+	return a.publish(ctx, tx, approval)
 }
 
 // refusal is why the restaurant cannot prepare the order, or empty.

@@ -96,4 +96,6 @@ Registro curto do que foi decidido sem estar no PRD, para o autor auditar. Não 
 | 29/12/2026 | Aceite já recusado continua `rejected` quando o pedido vai para `REFUNDING` | Marcar como `cancelled`, como os demais | O estorno é causado pela recusa, e repetir a recusa continua respondendo 200 |
 | 29/12/2026 | O aceite confere o cardápio de novo; se um item saiu, o pedido é recusado e a chamada recebe o conflito | Conferir só quando o pedido chega | O item pode sair entre a chegada e o aceite, e o M5 manda recusar |
 | 29/12/2026 | Recusar de novo com outro motivo é a mesma resposta, e vale o primeiro motivo | Tratar como resposta contrária (409) | O pedido já foi recusado, e o evento já saiu |
+| 29/12/2026 | Cada conflito ao responder um pedido tem um código próprio no 409 | Um código só | Quem chama sabe se o prazo venceu, o pedido foi cancelado ou já tinha resposta |
+| 29/12/2026 | A resposta automática olha um pedido por transação e, sem pedidos, volta a olhar em 200 ms | Lotes, ou um `LISTEN` do Postgres | É para a demonstração, e uma transação por pedido é a mais simples |
 | 29/12/2026 | O envio de avisos reserva o pedido por 30 s e envia em até 20 s; as tentativas ficam na coluna `orders.attempts` | Manter a espera em memória | A espera de 1 s a 1 min vale entre instâncias e sobrevive a um reinício, e a reserva vence sozinha se a instância cair |
