@@ -37,7 +37,7 @@ sqlc: ## Gera o código Go das consultas SQL
 .PHONY: lint
 lint: ## Roda os linters
 	go vet ./...
-	$(GOLANGCI_LINT) run --build-tags e2e,charts,kind,gitops,chaos,kindchaos
+	$(GOLANGCI_LINT) run --build-tags e2e,charts,kind,gitops,chaos,kindchaos,mesh
 
 .PHONY: test
 test: ## Roda todos os testes (precisa do Docker)
@@ -165,6 +165,10 @@ kind-scenarios-logs: env ## Imprime o estado, os eventos e os logs do kind dos c
 .PHONY: kind-scenarios-down
 kind-scenarios-down: env ## Apaga o kind dos cenários
 	$(RUN_SCENARIOS) down
+
+.PHONY: mesh
+mesh: kind ## Mede o kind sem e com o Istio ambient e testa o modo estrito (cerca de 25 minutos)
+	@set -a; . ./.env; HELM='$(HELM)'; set +a; ./scripts/mesh.sh
 
 .PHONY: env
 env: ## Gera o .env com segredos locais aleatórios
