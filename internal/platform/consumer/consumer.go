@@ -167,6 +167,9 @@ func (c *Consumer) attempt(ctx context.Context, record *kgo.Record) error {
 
 func (c *Consumer) apply(ctx context.Context, record *kgo.Record) (err error) {
 	meta, apply, err := c.routes[record.Topic].decode(record.Value)
+	if err == nil && apply == nil {
+		return nil // an event of the topic that this service does not read
+	}
 	// One span per attempt, so that an event that is stuck shows up.
 	ctx, span := telemetry.Start(telemetry.Extract(ctx, meta.source), c.group+" process "+meta.Type,
 		trace.WithSpanKind(trace.SpanKindConsumer),
@@ -196,7 +199,17 @@ func (c *Consumer) apply(ctx context.Context, record *kgo.Record) (err error) {
 			log.InfoContext(ctx, "repeated event skipped")
 			return nil
 		}
-		return apply(ctx, tx)
+		handled := &watched{Tx: tx}
+		if err := apply(ctx, handled); err != nil || handled.used {
+			return err
+		}
+		// The event was meant for someone else: its record is all there is to
+		// commit. A crash that loses it only brings back an event that does
+		// nothing, so the commit does not wait for the disk.
+		if _, err := tx.Exec(ctx, "SET LOCAL synchronous_commit TO off"); err != nil {
+			return fmt.Errorf("record event %s without waiting: %w", meta.EventID, err)
+		}
+		return nil
 	})
 }
 

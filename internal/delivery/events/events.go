@@ -32,7 +32,21 @@ type Service interface {
 
 // Route delivers to the service the commands of the orders topic, and the
 // orders that no longer need a delivery.
-func Route(service Service) consumer.Route { return consumer.NewRoute(ordersTopic, handler(service)) }
+func Route(service Service) consumer.Route {
+	return consumer.NewFilteredRoute(ordersTopic, wanted, handler(service))
+}
+
+// wanted picks what handler acts on out of the topic.
+func wanted(event *ordersv1.OrderEvent) bool {
+	switch payload := event.GetPayload().(type) {
+	case *ordersv1.OrderEvent_DeliveryRequested:
+		return true
+	case *ordersv1.OrderEvent_OrderStatusChanged:
+		current := payload.OrderStatusChanged.GetCurrentStatus()
+		return current == ordersv1.OrderStatus_ORDER_STATUS_REFUNDING || current == ordersv1.OrderStatus_ORDER_STATUS_CANCELLED
+	}
+	return false
+}
 
 func handler(service Service) consumer.Handler[*ordersv1.OrderEvent] {
 	return func(ctx context.Context, tx pgx.Tx, meta consumer.Metadata, event *ordersv1.OrderEvent) error {

@@ -95,6 +95,12 @@ func TestOtherEventsAreIgnored(t *testing.T) {
 	err := errors.Join(
 		orderHandler(service)(t.Context(), nil, meta, command),
 		deliveryHandler(service)(t.Context(), nil, meta, assigned))
+	if wantedOrder(command) || wantedDelivery(assigned) {
+		t.Error("an event meant for another service is wanted")
+	}
+	if !wantedOrder(changed("alice", ordersv1.OrderStatus_ORDER_STATUS_DELIVERED)) || !wantedDelivery(nearby()) {
+		t.Error("an event of the customer is not wanted")
+	}
 	if err != nil || len(service.changes)+len(service.nearby) != 0 {
 		t.Fatalf("got %+v, %v", service, err)
 	}

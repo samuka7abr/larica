@@ -48,6 +48,8 @@ Registro curto do que foi decidido sem estar no PRD, para o autor auditar. Não 
 | 28/12/2026 | O gateway só abre a porta pública depois de ler os tópicos até o fim | Atender durante a leitura | O cliente veria um status antigo |
 | 28/12/2026 | O gateway não cria spans na leitura nem em `/tracking/` | Um span por evento e por conexão | Uma conexão dura o pedido inteiro, e cada réplica lê tudo: o trace só ganharia ruído |
 | 28/12/2026 | Mensagem que o gateway não entende é pulada e contada em `larica_skipped_messages_total` | DLQ | Ele não tem grupo nem efeito a refazer, e cada réplica mandaria a sua cópia |
+| 29/12/2026 | Evento do tópico que o serviço não lê é confirmado no Kafka sem abrir transação e sem ir para `processed_events` | Registrar todo evento, como antes | São a maioria do `orders`; a 100 pedidos/s o commit de cada um deixava os consumidores para trás, e sem efeito não há o que repetir |
+| 29/12/2026 | Se o handler não usa a transação, o registro do evento faz commit sem esperar o disco (`synchronous_commit` desligado só nela) | Esperar o disco em todo commit | Perder essa linha numa queda só traz de volta um evento que não faz nada |
 | 28/12/2026 | O gateway esquece em 24 h o pedido que não terminou | Guardar para sempre | A memória cresceria sem limite |
 | 28/12/2026 | Posição mais de 5 s adiantada ou mais de 30 s atrasada é descartada | Só exigir ordem | Sem o segundo limite, um ping velho valeria depois que o Redis esquece o entregador |
 | 28/12/2026 | O filtro de velocidade aceita 100 m a mais, e uma posição só barra as próximas por 20 s | Limite exato e sem prazo | Celular parado parece andar, e uma posição errada não prende o entregador |
