@@ -45,3 +45,8 @@ sql:
     queries: internal/notification/postgres/queries.sql
     gen:
       go: { package: sqlcgen, out: internal/notification/postgres/sqlcgen, sql_package: pgx/v5 }
+  - engine: postgresql
+    schema: internal/notification/provider/migrations
+    queries: internal/notification/provider/queries.sql
+    gen:
+      go: { package: sqlcgen, out: internal/notification/provider/sqlcgen, sql_package: pgx/v5 }

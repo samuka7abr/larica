@@ -1,0 +1,82 @@
+{
+  "queries": {
+    "drivers_connected": "sum(max_over_time(larica_connected_drivers[214s]))",
+    "max_consumer_lag": "topk(1, max_over_time(larica_consumer_lag[214s]))",
+    "ping_p99_s": "histogram_quantile(0.99, sum by (le) (increase(larica_location_latency_seconds_bucket[214s])))"
+  },
+  "result": {
+    "step": {
+      "ladder": "orders",
+      "rate": 50,
+      "drivers": 1500
+    },
+    "planned": 9000,
+    "dropped": 0,
+    "create_p95_ms": 14.914244,
+    "error_rate": 0,
+    "delivered": 9001,
+    "cancelled": 0,
+    "unfinished": 0,
+    "ping_p99_s": 0.099,
+    "drivers_connected": 1500,
+    "max_consumer_lag": 83,
+    "max_consumer_lag_at": "payment em orders",
+    "total_cpu": 361.14000000000004,
+    "postgres_connections": 23,
+    "containers": {
+      "delivery-1": {
+        "cpu": 42.59,
+        "memory_mib": 88.01
+      },
+      "grafana-1": {
+        "cpu": 4.83,
+        "memory_mib": 154.3
+      },
+      "k6": {
+        "cpu": 13.95,
+        "memory_mib": 662.9
+      },
+      "kafka-1": {
+        "cpu": 161.33,
+        "memory_mib": 984.1
+      },
+      "order-1": {
+        "cpu": 35.04,
+        "memory_mib": 64.53
+      },
+      "payment-1": {
+        "cpu": 16.7,
+        "memory_mib": 11.93
+      },
+      "postgres-1": {
+        "cpu": 86.58,
+        "memory_mib": 229.9
+      },
+      "prometheus-1": {
+        "cpu": 9.67,
+        "memory_mib": 93.65
+      },
+      "realtime-1": {
+        "cpu": 16.29,
+        "memory_mib": 143.5
+      },
+      "redis-1": {
+        "cpu": 9.55,
+        "memory_mib": 10.46
+      },
+      "restaurant-1": {
+        "cpu": 14.26,
+        "memory_mib": 10.11
+      },
+      "simulator-1": {
+        "cpu": 14.19,
+        "memory_mib": 74.88
+      },
+      "tempo-1": {
+        "cpu": 11.05,
+        "memory_mib": 45.94
+      }
+    },
+    "invariant_violations": null
+  }
+}
