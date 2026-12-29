@@ -13,6 +13,7 @@ for name in \
 	PAYMENT_DB_PASSWORD \
 	RESTAURANT_DB_PASSWORD \
 	DELIVERY_DB_PASSWORD \
+	NOTIFICATION_DB_PASSWORD \
 	REDIS_PASSWORD \
 	JWT_SECRET; do
 	if ! grep -q "^$name=" "$file"; then

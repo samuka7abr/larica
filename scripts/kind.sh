@@ -10,7 +10,7 @@ export KUBECONFIG="$PWD/bin/kind.kubeconfig"
 
 name=larica
 strimzi=1.4.0
-services="order payment restaurant delivery"
+services="order payment restaurant delivery notification"
 # No database. The simulator plays the drivers.
 others="realtime simulator"
 environment=deploy/environments/kind
@@ -27,7 +27,7 @@ install() {
 # come from a secret manager.
 secrets() {
 	secret postgres
-	for variable in POSTGRES_PASSWORD ORDER_DB_PASSWORD PAYMENT_DB_PASSWORD RESTAURANT_DB_PASSWORD DELIVERY_DB_PASSWORD; do
+	for variable in POSTGRES_PASSWORD ORDER_DB_PASSWORD PAYMENT_DB_PASSWORD RESTAURANT_DB_PASSWORD DELIVERY_DB_PASSWORD NOTIFICATION_DB_PASSWORD; do
 		printf '  %s: "%s"\n' "$variable" "$(printenv $variable)"
 	done
 	for service in $services; do
