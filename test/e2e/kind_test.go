@@ -23,26 +23,6 @@ import (
 	"github.com/samuka7abr/larica/internal/platform/testenv"
 )
 
-const node = "larica-control-plane"
-
-func run(t *testing.T, name string, arguments ...string) string {
-	t.Helper()
-	command := exec.CommandContext(t.Context(), name, arguments...)
-	command.Dir = "../.."
-	var stderr strings.Builder
-	command.Stderr = &stderr
-	output, err := command.Output()
-	if err != nil {
-		t.Fatalf("%s %v: %v\n%s", name, arguments, err, stderr.String())
-	}
-	return string(output)
-}
-
-func kubectl(t *testing.T, arguments ...string) string {
-	t.Helper()
-	return run(t, "docker", append([]string{"exec", node, "kubectl", "--kubeconfig", "/etc/kubernetes/admin.conf"}, arguments...)...)
-}
-
 type pod struct {
 	Metadata struct{ Name, Namespace string }
 	Spec     struct {
@@ -308,7 +288,7 @@ func TestOrderIsTrackedInTheCluster(t *testing.T) {
 	defer cancel()
 	var response *http.Response
 	testenv.Eventually(t, patience, func() error { // realtime may not know the order yet
-		r, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://localhost:8082/tracking/orders/"+id, nil)
+		r, err := http.NewRequestWithContext(ctx, http.MethodGet, api+"/tracking/orders/"+id, nil)
 		if err != nil {
 			return err
 		}
