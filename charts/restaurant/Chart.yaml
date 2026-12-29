@@ -1,6 +1,6 @@
 apiVersion: v2
 name: restaurant
-description: Stub of the Restaurant service
+description: Restaurant service
 version: 0.1.0
 dependencies:
   - name: common
