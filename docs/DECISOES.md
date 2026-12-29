@@ -80,3 +80,4 @@ Registro curto do que foi decidido sem estar no PRD, para o autor auditar. Não 
 | 29/12/2026 | A carga espera até 240 s pelo estado final de cada pedido, e `cancelled` conta como final | Exigir `delivered` | Sob carga pode faltar entregador, e o pedido estornado não ficou preso. O prazo cobre a busca (2 min) e a entrega |
 | 29/12/2026 | A biblioteca de charts ganha `kafka.enabled`, desligado no `simulator` | Chart do `simulator` sem a biblioteca | Ele não usa Kafka, e o resto (segurança, probes, recursos) é igual |
 | 29/12/2026 | No kind, o `realtime` abre em `localhost:8082` por NodePort | Esperar o Envoy (M2, tarefa 8) | O teste acompanha um pedido no cluster sem depender da entrada |
+| 29/12/2026 | O dono do pedido é gravado mesmo quando o evento é velho demais para gerar aviso | Descartar o evento inteiro | Um `delivery.driver_nearby` recente ficaria esperando para sempre por um dono |
