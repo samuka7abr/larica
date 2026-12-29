@@ -37,12 +37,15 @@ func Route(service Service) consumer.Route {
 	return consumer.NewFilteredRoute(OrdersTopic, wanted, handler(service))
 }
 
-// wanted keeps every change of status: the handler picks the ones that matter,
-// and the others cost little, since nothing is written for them.
+// wanted picks what handler acts on out of the topic. Most changes of status
+// are not for the restaurant, and recording each of them made it fall behind.
 func wanted(event *ordersv1.OrderEvent) bool {
-	switch event.GetPayload().(type) {
-	case *ordersv1.OrderEvent_RestaurantApprovalRequested, *ordersv1.OrderEvent_OrderStatusChanged:
+	switch payload := event.GetPayload().(type) {
+	case *ordersv1.OrderEvent_RestaurantApprovalRequested:
 		return true
+	case *ordersv1.OrderEvent_OrderStatusChanged:
+		current := payload.OrderStatusChanged.GetCurrentStatus()
+		return current == ordersv1.OrderStatus_ORDER_STATUS_REFUNDING || current == ordersv1.OrderStatus_ORDER_STATUS_CANCELLED
 	}
 	return false
 }
