@@ -20,6 +20,8 @@ import (
 const (
 	maxBodyBytes = 64 << 10
 	maxKeyLength = 255
+	// Seconds to wait when the menu cannot be read.
+	retryAfter = "5"
 )
 
 // Verifier returns the customer ID of a valid token.
@@ -181,6 +183,10 @@ func fail(ctx context.Context, w http.ResponseWriter, err error) {
 		errors.Is(err, catalog.ErrUnknownItem),
 		errors.Is(err, catalog.ErrItemUnavailable):
 		writeError(w, http.StatusUnprocessableEntity, "not_on_the_menu", err.Error())
+	case errors.Is(err, catalog.ErrUnavailable):
+		slog.WarnContext(ctx, "menu cannot be read", "error", err)
+		w.Header().Set("Retry-After", retryAfter)
+		writeError(w, http.StatusServiceUnavailable, "menu_unavailable", "the menu cannot be read now, try again")
 	default:
 		slog.ErrorContext(ctx, "request failed", "error", err)
 		writeError(w, http.StatusInternalServerError, "internal", "internal error")

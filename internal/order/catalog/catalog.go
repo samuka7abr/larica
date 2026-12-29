@@ -1,5 +1,5 @@
-// Package catalog answers for names, prices and availability. The menu is
-// fixed in memory until the Restaurant service exists (M5).
+// Package catalog answers for names, prices and availability. The menu in
+// memory is used until Order is connected to the Restaurant service (M5).
 package catalog
 
 import (
@@ -15,6 +15,8 @@ var (
 	ErrUnknownRestaurant = errors.New("unknown restaurant")
 	ErrUnknownItem       = errors.New("unknown menu item")
 	ErrItemUnavailable   = errors.New("menu item is unavailable")
+	// ErrUnavailable means that the menu cannot be read now.
+	ErrUnavailable = errors.New("menu cannot be read")
 )
 
 // Item is an entry of the menu.
