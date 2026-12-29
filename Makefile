@@ -48,6 +48,10 @@ e2e: up ## Sobe tudo e roda os cenários de ponta a ponta (cerca de 2 minutos)
 KUBERNETES_VERSION ?= 1.37.0
 CRD_SCHEMAS = https://raw.githubusercontent.com/datreeio/CRDs-catalog/b2fda0af6c83ddb67f0f3190d0170c5daac622e6/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json
 
+.PHONY: routes
+routes: ## Grava as rotas do simulador (servidor OSRM em OSRM_URL)
+	go run ./cmd/routes
+
 .PHONY: charts
 charts: ## Valida os charts (sem Docker e sem cluster)
 	@set -e; for chart in order payment restaurant delivery; do \
