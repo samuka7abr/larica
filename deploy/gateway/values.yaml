@@ -1,0 +1,16 @@
+# The Service of the proxy, as in spec.provider.kubernetes.envoyService of an
+# EnvoyProxy. The default asks the cloud for a load balancer.
+envoyService:
+  type: LoadBalancer
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    cpu: "1"
+    memory: 256Mi
+
+# The ConfigMap with the key of the tokens, as a JWKS in the key "jwks". It is
+# made by the platform: the key is not in Git.
+jwks: larica-jwks

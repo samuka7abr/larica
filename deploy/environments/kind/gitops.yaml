@@ -1,0 +1,17 @@
+# Values of deploy/argocd for the disposable cluster.
+apps:
+  redis:
+    enabled: true
+  kafka:
+    valueFiles: [../environments/kind/kafka.yaml]
+  postgres:
+    enabled: true
+  gateway:
+    valueFiles: [../environments/kind/gateway.yaml]
+
+# The replicas and the drivers, the same files of "make kind".
+services:
+  files:
+    delivery: ../../deploy/environments/kind/delivery.yaml
+    realtime: ../../deploy/environments/kind/realtime.yaml
+    simulator: ../../deploy/environments/kind/simulator.yaml
