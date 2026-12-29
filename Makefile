@@ -56,6 +56,10 @@ load-smoke: up ## Cria 5 pedidos por segundo por 30 s e falha por erro ou pedido
 	docker compose -f compose.yaml -f test/load/compose.yaml run --rm --no-deps \
 		--env RATE=5 --env DURATION=30s --env CHECK_LATENCY=false k6
 
+.PHONY: load
+load: env ## Mede os degraus de carga e grava docs/CARGA.md (pare o "make up" antes)
+	@set -a; . ./.env; set +a; go run ./test/load/run $(LOAD_FLAGS)
+
 # The schemas of Kubernetes and of the PodMonitor are fetched from GitHub.
 KUBERNETES_VERSION ?= 1.37.0
 CRD_SCHEMAS = https://raw.githubusercontent.com/datreeio/CRDs-catalog/b2fda0af6c83ddb67f0f3190d0170c5daac622e6/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json
