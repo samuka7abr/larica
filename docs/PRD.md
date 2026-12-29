@@ -6,9 +6,9 @@
 
 Plataforma de food delivery em Go, com microserviços orientados a eventos: restaurantes publicam cardápios, clientes pedem e entregadores entregam com localização em tempo real.
 
-O produto é o pretexto. O objetivo é um projeto de portfólio que mostre decisões de arquitetura de software e de infraestrutura funcionando sob carga e sob falha. O deploy é por GitOps, com Argo CD e Helm.
+O produto é o pretexto. O objetivo é um projeto de portfólio que mostre decisões de arquitetura de software funcionando sob carga e sob falha.
 
-O Terraform fica em outro repositório, que cria a infraestrutura na AWS. O `larica` é o caso que valida aquela infraestrutura: uma aplicação de microsserviços de verdade para rodar nela.
+Este repositório guarda só o software. A infraestrutura (Kubernetes, GitOps e cloud) fica fora dele.
 
 O maior risco é o escopo. Por isso o projeto é dividido em cinco marcos, e a partir do segundo o repositório já pode ser fixado no GitHub.
 
@@ -19,8 +19,6 @@ O projeto deu certo se alguém de fora abre o repositório, entende as decisões
 | Objetivo | Como medir |
 | --- | --- |
 | Mostrar arquitetura orientada a eventos | Saga completa com compensação, coberta por teste de ponta a ponta |
-| Entregar por GitOps | Todos os serviços no EKS, com deploy feito só pelo Argo CD |
-| Validar a infraestrutura | O `larica` roda no cluster criado pelo repositório de infraestrutura, sem mudança no código |
 | Registrar decisões | Um ADR por decisão relevante, com as alternativas descartadas |
 | Sustentar a conversa em entrevista | Relatório de carga e postmortem do teste de caos no README |
 
@@ -29,6 +27,7 @@ O projeto deu certo se alguém de fora abre o repositório, entende as decisões
 - Pagamento real: o Payment usa um provedor simulado, com falhas configuráveis
 - Apps móveis nativos: a demo usa uma página web com mapa
 - Cupons, avaliações, chat, repasse a restaurantes e cálculo de rota próprio
+- Infraestrutura de produção: cluster, GitOps e cloud ficam fora deste repositório
 - Event sourcing: o Postgres de cada serviço guarda o estado atual, e o Kafka transporta os fatos
 
 ## Usuários e fluxos principais
@@ -143,10 +142,9 @@ Os números abaixo são metas iniciais, a calibrar com a primeira medição real
 | --- | --- | --- |
 | Latência para criar pedido | p95 abaixo de 300 ms | k6 |
 | Latência do ping do entregador até o cliente | p99 abaixo de 1 s | Simulador + Prometheus |
-| Entregadores simultâneos | 5.000 | Simulador no EKS |
+| Entregadores simultâneos | 5.000 | Simulador |
 | Cobranças duplicadas | Zero | Teste que reentrega mensagens |
 | Recuperação com o Payment fora por 60 s | Nenhum pedido preso após 5 min | Teste de caos |
-| Instalar tudo em um cluster vazio | Até 30 min, só com Git | Ensaio cronometrado |
 
 **Confiabilidade**
 
@@ -165,20 +163,17 @@ Os números abaixo são metas iniciais, a calibrar com a primeira medição real
 - Cada serviço tem usuário de banco próprio, sem acesso aos outros databases.
 - O CI bloqueia mudança incompatível nos contratos e imagem com vulnerabilidade crítica.
 
-## Arquitetura e infraestrutura
+## Arquitetura
 
 Os serviços trocam fatos pelo Kafka e só usam gRPC quando precisam de resposta imediata. Nenhum serviço lê o banco de outro.
 
 ```mermaid
 flowchart TB
-    cliente[Página do cliente] --> api
-    rest[Restaurante] --> api
-    ent[Entregador ou simulador] --> api
-    api["API gateway<br/>valida o JWT e roteia HTTP e gRPC"]
-    api --> restaurant["Restaurant<br/>cardápio e aceite"]
-    api --> order["Order<br/>saga e status"]
-    api --> payment["Payment<br/>cobrança e estorno"]
-    api --> delivery["Delivery<br/>atribuição e rastreio"]
+    cliente[Página do cliente] --> order["Order<br/>saga e status"]
+    cliente --> restaurant["Restaurant<br/>cardápio e aceite"]
+    rest[Restaurante] --> restaurant
+    ent[Entregador ou simulador] --> delivery["Delivery<br/>atribuição e rastreio"]
+    payment["Payment<br/>cobrança e estorno"]
     restaurant <--> kafka
     order <--> kafka
     payment <--> kafka
@@ -194,31 +189,25 @@ O Order consulta preço e disponibilidade no Restaurant por gRPC ao criar o pedi
 
 | Camada | Escolha | Motivo |
 | --- | --- | --- |
-| Linguagem | Go, em monorepo com um módulo | Muito I/O e concorrência; é a língua do ecossistema Kubernetes |
+| Linguagem | Go, em monorepo com um módulo | Muito I/O e concorrência |
 | Acesso a dados | `pgx` e `sqlc` | SQL explícito, com tipos gerados |
-| Banco | RDS Postgres, um database e um usuário por serviço | Isolamento lógico sem pagar uma instância por serviço |
-| Eventos | Kafka com Strimzi, cliente `franz-go` | Replay e ordem por pedido, sem o custo do MSK |
+| Banco | Postgres, um database e um usuário por serviço | Isolamento lógico sem uma instância por serviço |
+| Eventos | Kafka, cliente `franz-go` | Replay e ordem por pedido |
 | Localização | Redis, com `GEOADD`, `GEOSEARCH` e Pub/Sub | Só a última posição importa |
-| Deploy | Helm e Argo CD | O Git é a única fonte do que roda no cluster |
 | Observabilidade | OpenTelemetry, Prometheus e Grafana | Um trace por pedido, de ponta a ponta |
-| Cloud | AWS, com EKS criado em outro repositório | Liga à certificação da AWS em estudo |
 
-**Ambientes**
-
-- **Local:** `docker compose`, para desenvolver.
-- **kind:** cluster descartável na máquina e no CI, para validar os charts antes da AWS.
-- **EKS:** criado e destruído pelo repositório de infraestrutura, para fazer demo e testar carga.
+Tudo roda na máquina e no CI com `docker compose`.
 
 ## Marcos
 
-Um marco só começa quando o anterior cumpre o critério de aceite, e nada de EKS antes de fechar o M1.
+Um marco só começa quando o anterior cumpre o critério de aceite.
 
 | Marco | Entrega | Pronto quando |
 | --- | --- | --- |
 | M1: núcleo | Order, Payment, Kafka e Postgres no `docker compose`; stubs aceitam e entregam o pedido | Um pagamento recusado termina em `cancelled` sozinho, com teste automatizado |
-| M2: cloud | Helm, Argo CD, tracing e dashboards, validados no kind e prontos para o EKS | Um merge na `main` chega ao cluster sem `kubectl`; repositório fixado no GitHub |
+| M2: observabilidade | Tracing, métricas, painéis e imagens | Um pedido é um trace só, os painéis têm dado e o repositório está fixado no GitHub |
 | M3: tempo real | Delivery, Redis, gateway de tempo real, simulador e página com mapa | Um cliente vê o entregador andar e recebe um único aviso de chegada |
-| M4: carga e caos | Teste de carga, teste de caos e decisão sobre o Istio | Relatório e postmortem publicados, e o ambiente destruído no fim |
+| M4: carga e caos | Teste de carga e teste de caos | Relatório e postmortem publicados |
 | M5: produto completo | Restaurant e Notification no lugar dos stubs | O fluxo principal roda inteiro, sem stub |
 
 ## Riscos
@@ -226,8 +215,6 @@ Um marco só começa quando o anterior cumpre o critério de aceite, e nada de E
 | Risco | Resposta |
 | --- | --- |
 | Escopo grande demais e projeto abandonado | Marcos apresentáveis sozinhos; o M2 já vale como portfólio |
-| Custo do EKS esquecido ligado | Ambiente efêmero e alerta de orçamento, ambos no repositório de infraestrutura |
-| Kafka e observabilidade encarecem os nós do EKS | Medir a RAM no kind antes do M2; um único broker fora dos testes de carga |
 | Código gerado por IA sem domínio do autor | PRs pequenos revisados pelo autor, casos de teste definidos antes do código e ADR escrito à mão |
 
 ## Decisões tomadas
@@ -235,21 +222,7 @@ Um marco só começa quando o anterior cumpre o critério de aceite, e nada de E
 | Tema | Decisão |
 | --- | --- |
 | Nome | `larica` |
-| Repositório | Um só, com código, contratos, charts e GitOps. O Terraform fica em outro |
+| Repositório | Um só, com código e contratos. A infraestrutura fica fora |
 | Autenticação | JWT de teste gerado por comando; sem tela de login |
 | Outbox para o Kafka | Relay em Go, com uma instância ativa por serviço para manter a ordem |
-| Helm | Um chart por serviço sobre um library chart comum |
-| API gateway | Envoy Gateway |
-| Segredos | AWS Secrets Manager com External Secrets |
-| Permissão dos pods na AWS | EKS Pod Identity, no repositório de infraestrutura |
-| CI | GitHub Actions. Publica as imagens no GHCR, sem acesso à AWS |
-| Cloud | AWS, com EKS |
-
-## Decisões em aberto
-
-As duas dependem dos números do teste de carga, no M4.
-
-| Decisão | Proposta |
-| --- | --- |
-| Istio | Fora; entra se mTLS, canary ou balanceamento de gRPC justificarem o custo |
-| Tamanho e tipo dos nós | Começar com três nós pequenos e ajustar pela medição |
+| CI | GitHub Actions. Publica as imagens no GHCR |

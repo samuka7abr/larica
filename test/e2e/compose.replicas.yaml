@@ -1,0 +1,10 @@
+# A second instance of the gateway, on its own port, for the test of two
+# instances. Delivery publishes no port, so "--scale" is enough for it.
+services:
+  realtime-2:
+    extends:
+      file: compose.yaml
+      service: realtime
+    image: larica-realtime
+    ports: !override
+      - 127.0.0.1:8083:8082

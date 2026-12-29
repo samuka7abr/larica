@@ -1,4 +1,0 @@
-# Two replicas of every service, on top of the base environment. The simulator
-# stays with one: two would play the same drivers.
-common:
-  replicas: 2

@@ -1,8 +1,0 @@
-apiVersion: v2
-name: order
-description: The Order service, with the HTTP API and the saga
-version: 0.1.0
-dependencies:
-  - name: common
-    version: 0.1.0
-    repository: file://../common
