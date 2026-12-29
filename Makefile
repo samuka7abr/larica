@@ -157,6 +157,7 @@ kind-scenarios: env ## Roda os cenários do make e2e contra um kind com Argo CD 
 	$(RUN_SCENARIOS) gitops
 	$(RUN_SCENARIOS) open
 	@set -a; . ./.env; set +a; E2E_CLUSTER=larica-scenarios go test -tags e2e -count 1 -timeout 25m -v ./test/e2e
+	cd test/web && npm ci --no-audit --no-fund && E2E_CLUSTER=larica-scenarios npx playwright test --config live.config.js $(PLAYWRIGHT_FLAGS)
 
 .PHONY: kind-scenarios-logs
 kind-scenarios-logs: env ## Imprime o estado, os eventos e os logs do kind dos cenários
