@@ -1,0 +1,62 @@
+// Command notification runs the Notification service.
+package main
+
+import (
+	"context"
+	"time"
+
+	"github.com/samuka7abr/larica/internal/notification/app"
+	"github.com/samuka7abr/larica/internal/notification/events"
+	notificationpg "github.com/samuka7abr/larica/internal/notification/postgres"
+	"github.com/samuka7abr/larica/internal/notification/provider"
+	"github.com/samuka7abr/larica/internal/platform/postgres"
+	"github.com/samuka7abr/larica/internal/platform/service"
+	"github.com/samuka7abr/larica/internal/platform/worker"
+)
+
+func main() { service.Main("notification", run) }
+
+func run(ctx context.Context, ready func()) error {
+	databaseURL, err := service.Env("DATABASE_URL")
+	if err != nil {
+		return err
+	}
+	brokers, err := service.Env("KAFKA_BROKERS")
+	if err != nil {
+		return err
+	}
+	maxAge, err := service.EnvOr("NOTIFICATION_MAX_AGE", app.DefaultMaxAge, time.ParseDuration)
+	if err != nil {
+		return err
+	}
+	var config provider.Config
+	if config.ErrorRate, err = service.EnvOr("NOTIFICATION_ERROR_RATE", 0, service.Rate); err != nil {
+		return err
+	}
+	if config.Latency, err = service.EnvOr("NOTIFICATION_LATENCY", 0, time.ParseDuration); err != nil {
+		return err
+	}
+
+	pool, err := postgres.Open(ctx, databaseURL)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	if err := notificationpg.Migrate(ctx, pool); err != nil {
+		return err
+	}
+	if err := provider.Migrate(ctx, pool); err != nil {
+		return err
+	}
+	simulator, err := provider.New(pool, config)
+	if err != nil {
+		return err
+	}
+
+	routes := events.Routes(app.NewNotices(maxAge, time.Now))
+	consume := func(ctx context.Context) error {
+		return worker.Run(ctx, brokers, "notification", pool, routes...)
+	}
+	ready()
+	return service.RunAll(ctx, consume, app.NewSender(pool, simulator, time.Now).Run)
+}

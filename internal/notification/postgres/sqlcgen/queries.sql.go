@@ -12,6 +12,44 @@ import (
 	"github.com/google/uuid"
 )
 
+const claimOrder = `-- name: ClaimOrder :one
+UPDATE orders SET next_attempt_at = $1
+WHERE order_id = (
+    SELECT o.order_id FROM orders o
+    WHERE o.customer_id IS NOT NULL AND o.next_attempt_at <= $2
+        AND EXISTS (SELECT 1 FROM notifications n WHERE n.order_id = o.order_id AND n.state = 'pending')
+    ORDER BY o.next_attempt_at
+    FOR UPDATE SKIP LOCKED
+    LIMIT 1
+)
+RETURNING order_id, customer_id::text AS customer_id, attempts, next_attempt_at
+`
+
+type ClaimOrderParams struct {
+	LeaseUntil time.Time
+	Now        time.Time
+}
+
+type ClaimOrderRow struct {
+	OrderID       uuid.UUID
+	CustomerID    string
+	Attempts      int32
+	NextAttemptAt time.Time
+}
+
+// Reserves the order that waits the longest among those with something to send.
+func (q *Queries) ClaimOrder(ctx context.Context, arg ClaimOrderParams) (ClaimOrderRow, error) {
+	row := q.db.QueryRow(ctx, claimOrder, arg.LeaseUntil, arg.Now)
+	var i ClaimOrderRow
+	err := row.Scan(
+		&i.OrderID,
+		&i.CustomerID,
+		&i.Attempts,
+		&i.NextAttemptAt,
+	)
+	return i, err
+}
+
 const insertNotification = `-- name: InsertNotification :execrows
 INSERT INTO notifications (order_id, kind, message, step, state, occurred_at, created_at, traceparent, tracestate)
 VALUES ($1, $2, $3, $4, 'pending', $5, $6, $7, $8)
@@ -44,6 +82,92 @@ func (q *Queries) InsertNotification(ctx context.Context, arg InsertNotification
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const listNotifications = `-- name: ListNotifications :many
+SELECT kind, message, step, state, traceparent, tracestate FROM notifications
+WHERE order_id = $1 ORDER BY step
+`
+
+type ListNotificationsRow struct {
+	Kind        string
+	Message     string
+	Step        int32
+	State       string
+	Traceparent string
+	Tracestate  string
+}
+
+func (q *Queries) ListNotifications(ctx context.Context, orderID uuid.UUID) ([]ListNotificationsRow, error) {
+	rows, err := q.db.Query(ctx, listNotifications, orderID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListNotificationsRow
+	for rows.Next() {
+		var i ListNotificationsRow
+		if err := rows.Scan(
+			&i.Kind,
+			&i.Message,
+			&i.Step,
+			&i.State,
+			&i.Traceparent,
+			&i.Tracestate,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const markNotification = `-- name: MarkNotification :exec
+UPDATE notifications SET state = $1, sent_at = $2
+WHERE order_id = $3 AND kind = $4 AND state = 'pending'
+`
+
+type MarkNotificationParams struct {
+	State   string
+	SentAt  *time.Time
+	OrderID uuid.UUID
+	Kind    string
+}
+
+func (q *Queries) MarkNotification(ctx context.Context, arg MarkNotificationParams) error {
+	_, err := q.db.Exec(ctx, markNotification,
+		arg.State,
+		arg.SentAt,
+		arg.OrderID,
+		arg.Kind,
+	)
+	return err
+}
+
+const releaseOrder = `-- name: ReleaseOrder :exec
+UPDATE orders SET next_attempt_at = $1, attempts = $2
+WHERE order_id = $3 AND next_attempt_at = $4
+`
+
+type ReleaseOrderParams struct {
+	NextAttemptAt time.Time
+	Attempts      int32
+	OrderID       uuid.UUID
+	LeaseUntil    time.Time
+}
+
+// Only if the lease is still ours.
+func (q *Queries) ReleaseOrder(ctx context.Context, arg ReleaseOrderParams) error {
+	_, err := q.db.Exec(ctx, releaseOrder,
+		arg.NextAttemptAt,
+		arg.Attempts,
+		arg.OrderID,
+		arg.LeaseUntil,
+	)
+	return err
 }
 
 const saveOrder = `-- name: SaveOrder :exec
