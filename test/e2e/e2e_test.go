@@ -303,6 +303,26 @@ func TestWithoutDriversTheOrderIsRefunded(t *testing.T) {
 	})
 }
 
+// Redis only indexes positions: losing all of it must not strand an order.
+func TestFlushingRedisDuringTheDelivery(t *testing.T) {
+	// Slow enough to flush before the driver arrives.
+	configure(t, "simulator", "SIM_SPEEDUP=8")
+	id := createOrders(t, 1)[0]
+	testenv.Eventually(t, 3*patience, func() error {
+		if _, status := request(t, http.MethodGet, "/orders/"+id, ""); status != "picked_up" {
+			return fmt.Errorf("order is %s", status)
+		}
+		return nil
+	})
+	compose(t, nil, "exec", "-T", "redis", "redis-cli", "-e", "flushall")
+	if _, status := request(t, http.MethodGet, "/orders/"+id, ""); status != "picked_up" {
+		t.Fatalf("order was %s by the flush, the test proves nothing", status)
+	}
+	if got := waitFinal(t, 3*patience, []string{id}); got["delivered"] != 1 {
+		t.Fatalf("got %v", got)
+	}
+}
+
 func TestRedisRefusesClientsWithoutThePassword(t *testing.T) {
 	compose(t, nil, "exec", "-T", "redis", "redis-cli", "-e", "ping")
 	command := exec.CommandContext(t.Context(), "docker", "compose", "exec", "-T", "-e", "REDISCLI_AUTH=", "redis", "redis-cli", "-e", "ping")
