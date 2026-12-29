@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -30,30 +29,6 @@ var groups = map[string][]string{
 	"restaurant":   {"orders"},
 	"delivery":     {"orders"},
 	"notification": {"orders", "deliveries"},
-}
-
-func compose(t *testing.T, environment []string, arguments ...string) {
-	t.Helper()
-	command := exec.CommandContext(t.Context(), "docker", append([]string{"compose"}, arguments...)...)
-	command.Dir = "../.."
-	command.Env = append(os.Environ(), environment...)
-	if output, err := command.CombinedOutput(); err != nil {
-		t.Fatalf("docker compose %v: %v\n%s", arguments, err, output)
-	}
-}
-
-// configure restarts a service with the variables, until the end of the test.
-func configure(t *testing.T, service string, environment ...string) {
-	t.Helper()
-	up := []string{"up", "--detach", "--no-build", "--no-deps", "--wait", service}
-	compose(t, environment, up...)
-	t.Cleanup(func() {
-		command := exec.Command("docker", append([]string{"compose"}, up...)...) //nolint:noctx // the test context is over
-		command.Dir = "../.."
-		if output, err := command.CombinedOutput(); err != nil {
-			t.Errorf("restore %s: %v\n%s", service, err, output)
-		}
-	})
 }
 
 func paymentDatabase(t *testing.T) *pgxpool.Pool {
@@ -248,13 +223,7 @@ func duplicateEvents(t *testing.T) (count func() int) {
 
 func TestPaymentDownForAMinute(t *testing.T) {
 	const outage = 60 * time.Second
-	compose(t, nil, "stop", "payment")
-	stopped := true
-	t.Cleanup(func() {
-		if stopped {
-			_ = exec.Command("docker", "compose", "start", "payment").Run() //nolint:noctx // the test context is over
-		}
-	})
+	stopService(t, "payment")
 	started := time.Now()
 	ids := createOrders(t, 10)
 	regretted := createOrders(t, 1)[0]
@@ -266,8 +235,7 @@ func TestPaymentDownForAMinute(t *testing.T) {
 	case <-t.Context().Done():
 		t.Fatal(t.Context().Err())
 	}
-	compose(t, nil, "start", "payment")
-	stopped = false
+	startService(t, "payment")
 
 	statuses := waitFinal(t, 5*time.Minute, ids)
 	t.Logf("%s after Payment came back, orders by status: %v", time.Since(started)-outage, statuses)
@@ -289,7 +257,7 @@ func TestWithoutDriversTheOrderIsRefunded(t *testing.T) {
 	configure(t, "delivery", "DRIVER_SEARCH_TIMEOUT=3s")
 	configure(t, "simulator", "SIM_DRIVERS=0")
 	// The last positions of the drivers who left would still be offered.
-	compose(t, nil, "exec", "-T", "redis", "redis-cli", "-e", "flushall")
+	flushRedis(t)
 
 	ids := createOrders(t, 3)
 	if got := waitFinal(t, patience, ids); got["cancelled"] != 3 {
@@ -315,7 +283,7 @@ func TestFlushingRedisDuringTheDelivery(t *testing.T) {
 		}
 		return nil
 	})
-	compose(t, nil, "exec", "-T", "redis", "redis-cli", "-e", "flushall")
+	flushRedis(t)
 	if _, status := request(t, http.MethodGet, "/orders/"+id, ""); status != "picked_up" {
 		t.Fatalf("order was %s by the flush, the test proves nothing", status)
 	}
@@ -325,10 +293,10 @@ func TestFlushingRedisDuringTheDelivery(t *testing.T) {
 }
 
 func TestRedisRefusesClientsWithoutThePassword(t *testing.T) {
-	compose(t, nil, "exec", "-T", "redis", "redis-cli", "-e", "ping")
-	command := exec.CommandContext(t.Context(), "docker", "compose", "exec", "-T", "-e", "REDISCLI_AUTH=", "redis", "redis-cli", "-e", "ping")
-	command.Dir = "../.."
-	if output, err := command.CombinedOutput(); err == nil || !strings.Contains(string(output), "NOAUTH") {
+	if output, err := redisCLI(t, true, "-e", "ping"); err != nil {
+		t.Fatalf("%v\n%s", err, output)
+	}
+	if output, err := redisCLI(t, false, "-e", "ping"); err == nil || !strings.Contains(output, "NOAUTH") {
 		t.Fatalf("got %s, %v, want NOAUTH", output, err)
 	}
 }

@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"net/url"
 	"os"
-	"os/exec"
 	"slices"
 	"strings"
 	"testing"
@@ -79,14 +78,8 @@ func waitNotices(t *testing.T, db *pgxpool.Pool, ids []string) (sent []string) {
 // from its log, which outlives a restart of the container.
 func deliveries(t *testing.T) map[string]int {
 	t.Helper()
-	command := exec.CommandContext(t.Context(), "docker", "compose", "logs", "--no-log-prefix", "notification")
-	command.Dir = "../.."
-	output, err := command.Output()
-	if err != nil {
-		t.Fatal(err)
-	}
 	count := map[string]int{}
-	for lines := bufio.NewScanner(strings.NewReader(string(output))); lines.Scan(); {
+	for lines := bufio.NewScanner(strings.NewReader(serviceLogs(t, "notification"))); lines.Scan(); {
 		var line struct {
 			Msg     string `json:"msg"`
 			OrderID string `json:"order_id"`
@@ -129,7 +122,7 @@ func TestRestartingNotificationDoesNotRepeatNotices(t *testing.T) {
 		}
 		return nil
 	})
-	compose(t, nil, "restart", "notification")
+	restartService(t, "notification")
 
 	if got := waitFinal(t, patience, ids); got["delivered"] != len(ids) {
 		t.Fatalf("got %v", got)
