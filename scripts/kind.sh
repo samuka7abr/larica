@@ -8,7 +8,9 @@ cd "$(dirname "$0")/.."
 mkdir -p bin
 export KUBECONFIG="$PWD/bin/kind.kubeconfig"
 
-name=larica
+name=${KIND_NAME:-larica}
+# An environment applied on top of the base one, with its own cluster.
+overlay=${KIND_OVERLAY:-}
 strimzi=1.4.0
 services="order payment restaurant delivery"
 # No database. The simulator plays the drivers.
@@ -50,14 +52,32 @@ secret() {
 	printf -- '---\napiVersion: v1\nkind: Secret\nmetadata:\n  name: %s\nstringData:\n' "$1"
 }
 
+# The values of a release: of the base environment and then of the overlay.
+values() {
+	for directory in "$environment" $overlay; do
+		for file in "$@"; do
+			[ ! -f "$directory/$file.yaml" ] || printf -- '--values %s ' "$directory/$file.yaml"
+		done
+	done
+}
+
 up() {
 	$KIND get clusters | grep -qx "$name" ||
-		$KIND create cluster --name "$name" --config "$environment/cluster.yaml" --wait 2m
+		$KIND create cluster --name "$name" --config "${overlay:-$environment}/cluster.yaml" --wait 2m
 	$KIND export kubeconfig --name "$name"
+
+	# With two workers, keeps Postgres, Kafka and Redis on the first one: their
+	# volumes are of the node, and the drain is of the other.
+	second=""
+	if [ -n "$overlay" ]; then
+		second="$name-worker2"
+		kubectl cordon "$second"
+	fi
 
 	$HELM upgrade --install strimzi oci://quay.io/strimzi-helm/strimzi-kafka-operator --version "$strimzi" \
 		--namespace strimzi --create-namespace --values deploy/strimzi/values.yaml
-	install kafka deploy/kafka --values "$environment/kafka.yaml"
+	# shellcheck disable=SC2046
+	install kafka deploy/kafka $(values kafka)
 	secrets | kubectl apply -f -
 	install postgres deploy/postgres
 
@@ -69,15 +89,21 @@ up() {
 	kubectl wait kafkatopic --all --for condition=Ready --timeout 1m
 
 	kubectl apply -f - <"$environment/redis.yaml"
+	if [ -n "$second" ]; then
+		kubectl rollout status deployment/redis --timeout 2m
+		kubectl uncordon "$second"
+	fi
 	for service in $services $others; do
 		tag=$(load "$service")
 		$HELM dependency build "charts/$service"
-		values="--values $environment/services.yaml"
-		[ ! -f "$environment/$service.yaml" ] || values="$values --values $environment/$service.yaml"
-		# shellcheck disable=SC2086
-		install "$service" "charts/$service" $values --set-string "common.image.tag=$tag"
+		files="services $service"
+		# No second simulator: two would play the same drivers.
+		[ "$service" = simulator ] || files="$files replicas"
+		# shellcheck disable=SC2046,SC2086
+		install "$service" "charts/$service" $(values $files) --set-string "common.image.tag=$tag"
 	done
 	kubectl apply -f - <"$environment/api.yaml"
+	[ -z "$overlay" ] || kubectl apply -f - <"$overlay/nodes.yaml"
 	for service in redis $services $others; do
 		kubectl rollout status "deployment/$service" --timeout 2m
 	done

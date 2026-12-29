@@ -1,3 +1,7 @@
 # Two of them, so that an order is followed across instances.
 common:
   replicas: 2
+  env:
+    # The simulated drivers are much faster than real ones, see SIM_SPEEDUP. With
+    # the default limit their positions are refused, and no arrival is noticed.
+    MAX_DRIVER_SPEED_KMH: 1800

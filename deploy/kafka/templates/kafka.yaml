@@ -12,6 +12,9 @@ spec:
         port: 9092
         type: internal
         tls: false
+      {{- with .Values.extraListeners }}
+      {{- toYaml . | nindent 6 }}
+      {{- end }}
     config:
       # A typo in a topic name must fail instead of creating a topic.
       auto.create.topics.enable: false
