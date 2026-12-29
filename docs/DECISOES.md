@@ -25,7 +25,7 @@ Registro curto do que foi decidido sem estar no PRD, para o autor auditar. Não 
 | 28/12/2026 | O CI publica o mesmo arquivo de imagem que foi varrido, em `linux/amd64` e `linux/arm64` | Reconstruir no job de publicação | O digest publicado é o que passou na varredura, e o job com permissão de escrita não executa código de terceiros |
 | 28/12/2026 | O Prometheus acha os pods por `PodMonitor`, desligado por padrão | `ServiceMonitor` com um segundo `Service` | A porta de métricas não aparece em nenhum `Service` |
 | 28/12/2026 | Liveness e readiness não verificam Postgres nem Kafka | Falhar o probe quando a dependência cai | Reiniciar o pod não traz a dependência de volta, e todas as réplicas sairiam do ar juntas |
-| 28/12/2026 | Charts sem `PodDisruptionBudget` e sem regra de espalhamento | Incluir os dois desde já | Com uma réplica não têm efeito. Voltam com o teste de caos (M4) |
+| 28/12/2026 | Charts sem `PodDisruptionBudget` com uma réplica; com duas ou mais, PDB com `maxUnavailable: 1` e espalhamento por nó e zona | PDB sempre, ou só no teste de caos | Com uma réplica o PDB travaria o dreno do nó. Mudou no M4, tarefa 3 |
 | 28/12/2026 | kubeconform valida os manifestos contra os schemas do Kubernetes | Só `helm lint` | O lint não acusa um campo com nome errado |
 | 28/12/2026 | Entregador atribuído depois do prazo do `preparing`, mas antes de o Order expirar o pedido, é aceito | Ignorar, como o aceite atrasado do restaurante | O Delivery não conhece esse prazo, e um entregador achado vale mais que um estorno |
 | 28/12/2026 | A migração dá 10 minutos aos pedidos que já estavam em `preparing` | Vencer na hora, como na migração dos primeiros prazos | Pedido em andamento durante a atualização não é estornado à toa |
@@ -54,3 +54,10 @@ Registro curto do que foi decidido sem estar no PRD, para o autor auditar. Não 
 | 28/12/2026 | O simulador abre no máximo 50 entregadores por conexão | 100, o limite usual de chamadas simultâneas | Com a conexão cheia de streams, a confirmação de coleta esperaria para sempre |
 | 28/12/2026 | Traces guardados por 14 dias no compose | Sem limite | O volume local não cresce para sempre |
 | 28/12/2026 | O `docs/PLATAFORMA.md` é conferido por teste contra o código e os charts | Revisão manual | O contrato com a infraestrutura não fica para trás |
+| 28/12/2026 | Os blocos do mapa são pedidos com `referrerPolicy: origin` | Nenhum `Referer` | A política de uso do OpenStreetMap exige `Referer`; só a origem é enviada |
+| 28/12/2026 | O teste da página roda o handler Go real atrás de um proxy em Node | Servir os arquivos pelo Node | A política e o template não divergem do serviço. O job precisa de Go e Node |
+| 28/12/2026 | Só o laço do hub do gateway fala com o Redis | Ler o Redis na requisição de cada cliente | O status não atrasa com o Redis fora, e a reconexão fica num lugar só |
+| 28/12/2026 | Posição lida da chave do Redis não entra na métrica de latência | Medir todo envio | Ela pode ter até 60 s e não mede a entrega de um ping |
+| 28/12/2026 | `make token` com `DRIVER` e `RESTAURANT` juntos vale o `DRIVER` | Recusar a combinação | Segue a regra que já valia entre `DRIVER` e `CUSTOMER` |
+| 28/12/2026 | Espalhamento fixo no library chart, com `maxSkew: 1` | Configurar no `values.yaml` | Nenhum ambiente pede outra coisa |
+| 29/12/2026 | Antes do merge, o conjunto dos PRs revisados passa `make lint test charts` na máquina do agente; o e2e roda no CI de cada PR | Rodar o e2e na máquina do agente | O build das imagens não confia no proxy do ambiente do agente |
