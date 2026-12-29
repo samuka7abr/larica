@@ -31,9 +31,12 @@ const (
 
 // Errors of answering an order.
 var (
-	ErrExpired   = errors.New("the time to answer has passed")
-	ErrAnswered  = errors.New("the order has another answer")
-	ErrCancelled = errors.New("the order was cancelled")
+	ErrOrderNotFound = errors.New("order not found")
+	// ErrCannotPrepare means that the order was rejected instead of accepted.
+	ErrCannotPrepare = errors.New("an item is no longer available, the order was rejected")
+	ErrExpired       = errors.New("the time to answer has passed")
+	ErrAnswered      = errors.New("the order has another answer")
+	ErrCancelled     = errors.New("the order was cancelled")
 )
 
 // ApprovalItem is what the customer asked for, as Order recorded it.
@@ -60,6 +63,15 @@ type Approval struct {
 
 // Open tells whether the order still waits for an answer.
 func (a Approval) Open(now time.Time) bool { return a.State == Pending && now.Before(a.ExpiresAt) }
+
+// TotalCents is what the customer pays for the items.
+func (a Approval) TotalCents() int64 {
+	var total int64
+	for _, item := range a.Items {
+		total += int64(item.Quantity) * item.UnitPriceCents
+	}
+	return total
+}
 
 // Accept returns false when the order was already accepted.
 func (a *Approval) Accept(now time.Time) (bool, error) { return a.answer(Accepted, "", now) }
