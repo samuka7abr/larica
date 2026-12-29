@@ -85,3 +85,4 @@ Registro curto do que foi decidido sem estar no PRD, para o autor auditar. Não 
 | 29/12/2026 | O Playwright com o sistema no ar tem config própria (`live.config.js`) e reinicia os serviços de dentro do teste | Misturar com os testes da página, que usam um gateway falso | `make web-test` continua rápido e sem Docker |
 | 29/12/2026 | `make demo` deixa os entregadores a 4 vezes a velocidade real, e o teste da página a 6 | Os 40 vezes do compose | A 40 vezes, a corrida acaba antes de alguém abrir o link ou de um serviço reiniciar |
 | 29/12/2026 | O link do `make demo` é o mesmo que o Playwright abre | O teste montar o próprio link | Se o `make demo` quebrar, o CI acusa |
+| 29/12/2026 | A cotação lê o cardápio inteiro do restaurante e filtra em memória; um item pedido duas vezes vem uma vez | Uma consulta só com os IDs pedidos | Reaproveita o caso de uso da leitura, e o cardápio é pequeno |
