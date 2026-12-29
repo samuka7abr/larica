@@ -114,8 +114,11 @@ gitops() {
 	# The ways in that are not in a chart yet.
 	kubectl apply -f - <"$environment/api.yaml"
 
+	# The Redis of Argo CD comes from Docker Hub: the registry that the chart
+	# uses by default refused pulls from CI for too many requests.
 	$HELM upgrade --install argocd argo-cd --repo https://argoproj.github.io/argo-helm --version "$argocd" \
 		--namespace argocd --create-namespace --wait --timeout 5m \
+		--set redis.image.repository=docker.io/library/redis \
 		--set dex.enabled=false --set notifications.enabled=false --set applicationSet.replicas=0
 
 	started=$(date +%s)
