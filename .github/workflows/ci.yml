@@ -188,3 +188,19 @@ jobs:
             sleep $((attempt * 10))
           done
           echo "Published $IMAGE:$GITHUB_SHA@$(cat "$RUNNER_TEMP/digest")" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # Hands the new version to GitOps: a commit on main with the tag that was just
+  # published. A push made with this token starts no workflow, so it cannot loop.
+  release:
+    needs: [publish]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # To know whether the version on main is older than this one.
+          fetch-depth: 0
+      - run: ./scripts/release.sh "$GITHUB_SHA"
