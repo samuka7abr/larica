@@ -200,6 +200,25 @@ func TestSlowRestaurantIsUnavailable(t *testing.T) {
 	}
 }
 
+// In a burst of orders the restaurant takes more than a second once in a
+// while, and the customer is better served by waiting than by a 503.
+func TestRestaurantThatTakesAWhileIsWaitedFor(t *testing.T) {
+	answer := quote(item("soda", "Soda", 700, true))
+	address, _ := serve(t, "127.0.0.1:0", &fake{answer: func(ctx context.Context, r *restaurantv1.QuoteRequest) (*restaurantv1.QuoteResponse, error) {
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(1500 * time.Millisecond): // how slow this restaurant is
+			return answer(ctx, r)
+		}
+	}})
+	client, _ := dial(t, address)
+
+	if _, err := client.Lookup(t.Context(), "burger-house", []string{"soda"}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestRestaurantThatComesBackIsAskedAgain(t *testing.T) {
 	service := &fake{answer: quote(item("soda", "Soda", 700, true))}
 	address, server := serve(t, "127.0.0.1:0", service)
