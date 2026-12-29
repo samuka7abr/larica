@@ -147,6 +147,25 @@ kind-chaos-logs: env ## Imprime o estado, os eventos e os logs do kind do caos
 kind-chaos-down: env ## Apaga o kind do caos
 	$(RUN_KIND_CHAOS) down
 
+# A kind with everything from Git, by Argo CD, where the scenarios of "make e2e"
+# run.
+RUN_SCENARIOS = @set -a; . ./.env; KIND='$(KIND)'; HELM='$(HELM)'; \
+	KIND_NAME=larica-scenarios; KIND_OVERLAY=deploy/environments/kind-scenarios; set +a; ./scripts/kind.sh
+
+.PHONY: kind-scenarios
+kind-scenarios: env ## Roda os cenários do make e2e contra um kind com Argo CD (cerca de 30 minutos; pare o "make up" antes; REVISION=<branch ou SHA enviado>)
+	$(RUN_SCENARIOS) gitops
+	$(RUN_SCENARIOS) open
+	@set -a; . ./.env; set +a; E2E_CLUSTER=larica-scenarios go test -tags e2e -count 1 -timeout 25m -v ./test/e2e
+
+.PHONY: kind-scenarios-logs
+kind-scenarios-logs: env ## Imprime o estado, os eventos e os logs do kind dos cenários
+	$(RUN_SCENARIOS) logs
+
+.PHONY: kind-scenarios-down
+kind-scenarios-down: env ## Apaga o kind dos cenários
+	$(RUN_SCENARIOS) down
+
 .PHONY: mesh
 mesh: kind ## Mede o kind sem e com o Istio ambient e testa o modo estrito (cerca de 25 minutos)
 	@set -a; . ./.env; HELM='$(HELM)'; set +a; ./scripts/mesh.sh

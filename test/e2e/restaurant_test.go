@@ -3,6 +3,7 @@
 package e2e_test
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -51,9 +52,16 @@ func asRestaurant(t *testing.T, method, path string, v any) error {
 // postOrder asks for an order and returns the status of the answer and the ID.
 func postOrder(t *testing.T) (code int, id string) {
 	t.Helper()
-	r, err := http.NewRequestWithContext(t.Context(), http.MethodPost, api+"/orders", strings.NewReader(`{
+	return orderItem(t, "classic-burger")
+}
+
+// orderItem asks for one of an item of the burger house.
+func orderItem(t *testing.T, item string) (code int, id string) {
+	t.Helper()
+	// Also used to put the system back, after the context of the test ended.
+	r, err := http.NewRequestWithContext(context.WithoutCancel(t.Context()), http.MethodPost, api+"/orders", strings.NewReader(`{
 		"restaurant_id": "burger-house",
-		"items": [{"menu_item_id": "classic-burger", "quantity": 1}],
+		"items": [{"menu_item_id": "`+item+`", "quantity": 1}],
 		"dropoff": {"address": "Rua Augusta, 100", "latitude": -23.55, "longitude": -46.66}
 	}`))
 	if err != nil {
