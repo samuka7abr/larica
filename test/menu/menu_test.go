@@ -1,6 +1,6 @@
 // Package menu_test keeps the demonstration menu of the Restaurant service
-// equal to the one Order still has in memory. No service imports another, so
-// the comparison lives here.
+// equal to the one the tests of Order and the load test count on. No service
+// imports another, so the comparison lives here.
 package menu_test
 
 import (

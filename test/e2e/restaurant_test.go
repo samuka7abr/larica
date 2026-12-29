@@ -8,8 +8,11 @@ import (
 	"net/http"
 	"os"
 	"slices"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/samuka7abr/larica/internal/platform/auth"
 	"github.com/samuka7abr/larica/internal/platform/testenv"
@@ -43,6 +46,62 @@ func asRestaurant(t *testing.T, method, path string, v any) error {
 		return fmt.Errorf("%s %s: %s", method, path, response.Status)
 	}
 	return json.NewDecoder(response.Body).Decode(v)
+}
+
+// postOrder asks for an order and returns the status of the answer and the ID.
+func postOrder(t *testing.T) (code int, id string) {
+	t.Helper()
+	r, err := http.NewRequestWithContext(t.Context(), http.MethodPost, api+"/orders", strings.NewReader(`{
+		"restaurant_id": "burger-house",
+		"items": [{"menu_item_id": "classic-burger", "quantity": 1}],
+		"dropoff": {"address": "Rua Augusta, 100", "latitude": -23.55, "longitude": -46.66}
+	}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Header.Set("Authorization", "Bearer "+customerToken(t, time.Minute))
+	r.Header.Set("Idempotency-Key", uuid.NewString())
+	response, err := http.DefaultClient.Do(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = response.Body.Close() }()
+	var order struct{ ID string }
+	if err := json.NewDecoder(response.Body).Decode(&order); err != nil {
+		t.Fatalf("%s: %v", response.Status, err)
+	}
+	return response.StatusCode, order.ID
+}
+
+// With Restaurant down no order is created, and those waiting are not lost.
+func TestRestaurantDown(t *testing.T) {
+	configure(t, "restaurant", "RESTAURANT_AUTO_ANSWER=false")
+	waiting := createOrders(t, 1)[0]
+	testenv.Eventually(t, patience, func() error {
+		if _, status := request(t, http.MethodGet, "/orders/"+waiting, ""); status != "awaiting_restaurant" {
+			return fmt.Errorf("order is %s", status)
+		}
+		return nil
+	})
+	compose(t, nil, "stop", "restaurant")
+	if code, _ := postOrder(t); code != http.StatusServiceUnavailable {
+		t.Errorf("got %d with Restaurant down, want 503", code)
+	}
+
+	// Back with the automatic answer, as by default.
+	compose(t, nil, "up", "--detach", "--no-build", "--no-deps", "--wait", "restaurant")
+	var next string
+	testenv.Eventually(t, patience, func() error {
+		code, id := postOrder(t)
+		if code != http.StatusAccepted {
+			return fmt.Errorf("got %d", code)
+		}
+		next = id
+		return nil
+	})
+	if got := waitFinal(t, patience, []string{waiting, next}); got["delivered"] != 2 {
+		t.Fatalf("got %v", got)
+	}
 }
 
 // Without the automatic answer, an order waits until the restaurant accepts it.

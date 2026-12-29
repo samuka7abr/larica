@@ -4,6 +4,8 @@ common:
   api:
     enabled: true
   env:
+    # Where the prices come from, over gRPC.
+    RESTAURANT_ADDR: restaurant:9090
     # How long each step waits before the order is cancelled.
     PAYMENT_TIMEOUT: 2m
     RESTAURANT_TIMEOUT: 5m

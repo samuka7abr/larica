@@ -25,10 +25,11 @@ const broker = "localhost:9092"
 
 // groups has the topics read by each service.
 var groups = map[string][]string{
-	"order":      {"payments", "restaurants", "deliveries"},
-	"payment":    {"orders"},
-	"restaurant": {"orders"},
-	"delivery":   {"orders"},
+	"order":        {"payments", "restaurants", "deliveries"},
+	"payment":      {"orders"},
+	"restaurant":   {"orders"},
+	"delivery":     {"orders"},
+	"notification": {"orders", "deliveries"},
 }
 
 func compose(t *testing.T, environment []string, arguments ...string) {
