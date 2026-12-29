@@ -113,10 +113,10 @@ Cada falha é injetada no meio de uma carga (`drivers 750; load 25 5m`), e termi
 
 ```sh
 URL=$(kubectl -n larica get secret order -o jsonpath='{.data.DATABASE_URL}' | base64 -d)
-kubectl -n larica run psql --rm -i --restart=Never --image=postgres:17-alpine -- psql "$URL" -Atc \
-  "select host(a.client_addr) from pg_locks l join pg_stat_activity a using (pid) where l.locktype = 'advisory' and l.objid = 7266001 and l.granted and a.datname = current_database()"
-kubectl -n larica get pods -l app.kubernetes.io/name=order -o wide   # o pod com esse IP
-kubectl -n larica delete pod <nome> --force --grace-period 0
+IP=$(kubectl -n larica run psql --rm -i --quiet --restart=Never --image=postgres:17-alpine -- psql "$URL" -Atc \
+  "select host(a.client_addr) from pg_locks l join pg_stat_activity a using (pid) where l.locktype = 'advisory' and l.objid = 7266001 and l.granted and a.datname = current_database()")
+POD=$(kubectl -n larica get pods -l app.kubernetes.io/name=order -o jsonpath="{.items[?(@.status.podIP=='$IP')].metadata.name}")
+kubectl -n larica delete pod "$POD" --force --grace-period 0
 ```
 
 Esperado: a outra réplica assume em segundos. Desfazer: nada, o Deployment repõe o pod.
@@ -124,9 +124,9 @@ Esperado: a outra réplica assume em segundos. Desfazer: nada, o Deployment rep�
 **Drenar um nó:**
 
 ```sh
-kubectl get pods -n larica -o wide                       # escolha um nó com réplicas
-kubectl drain <nó> --ignore-daemonsets --delete-emptydir-data
-kubectl uncordon <nó>                                    # desfaz
+NODE=$(kubectl -n larica get pod -l app.kubernetes.io/name=order -o jsonpath='{.items[0].spec.nodeName}')
+kubectl drain "$NODE" --ignore-daemonsets --delete-emptydir-data
+kubectl uncordon "$NODE"                                 # desfaz
 ```
 
 Esperado: o PDB segura uma réplica de cada serviço e nenhum pedido se perde.
