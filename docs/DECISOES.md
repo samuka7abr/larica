@@ -69,3 +69,5 @@ Registro curto do que foi decidido sem estar no PRD, para o autor auditar. Não 
 | 29/12/2026 | Antes do merge, o conjunto dos PRs revisados passa `make lint test charts` na máquina do agente; o e2e roda no CI de cada PR | Rodar o e2e na máquina do agente | O build das imagens não confia no proxy do ambiente do agente |
 | 29/12/2026 | No cardápio por HTTP, campo ausente (`latitude`, `longitude`, `available`) é recusado com 422 | Assumir zero ou `false` | Um campo esquecido tiraria o item do ar ou mudaria o restaurante de lugar |
 | 29/12/2026 | `GET /restaurants` devolve um objeto `{"restaurants": [...]}`, e os `PUT` devolvem 200 com o que foi salvo | Lista solta e 204 | A resposta pode ganhar campos sem quebrar quem lê |
+| 29/12/2026 | O teste do `PLATAFORMA.md` ignora `cmd/invariants`, `cmd/routes` e `cmd/token` | Documentar os três | Só rodam na máquina ou no teste, nunca no cluster |
+| 29/12/2026 | O contrato já descreve o `realtime`, o `simulator` e o Redis, ainda sem chart | Esperar os charts (M3, tarefa 13) | O teste exige os nomes do que o código usa, e quem monta o cluster precisa saber antes |
