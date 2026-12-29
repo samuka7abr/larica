@@ -271,3 +271,18 @@ func TestUnavailableMenuRecordsNothing(t *testing.T) {
 		t.Fatalf("got %+v after %d lookups", repeated.order, s.remote.lookups-lookups)
 	}
 }
+
+// Postgres refuses these, which used to surface as an internal error.
+func TestTextThatCannotBeStored(t *testing.T) {
+	s := newServer(t)
+	nul := strings.Replace(body, "Rua Augusta, 100", `Rua \u0000`, 1)
+	if got := s.create("alice", "k", nul); got.status != http.StatusUnprocessableEntity || got.code != "invalid_order" {
+		t.Errorf("a NUL in the address: %d %s", got.status, got.code)
+	}
+	if got := s.create("alice", "k\xff", body); got.status != http.StatusBadRequest || got.code != "invalid_idempotency_key" {
+		t.Errorf("a key that is not UTF-8: %d %s", got.status, got.code)
+	}
+	if s.orders() != 0 {
+		t.Error("an order was stored")
+	}
+}
