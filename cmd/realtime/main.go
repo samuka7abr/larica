@@ -23,6 +23,7 @@ func main() { service.Main(name, run) }
 type config struct {
 	address, brokers, secret, redis string
 	mapTileURL                      string // empty for a map without background
+	apis                            httpapi.APIs
 }
 
 func run(ctx context.Context, ready func()) (err error) {
@@ -43,6 +44,8 @@ func run(ctx context.Context, ready func()) (err error) {
 	if c.mapTileURL, set = os.LookupEnv("MAP_TILE_URL"); !set {
 		c.mapTileURL = httpapi.DefaultMapTileURL
 	}
+	// Where the browser makes the orders. Unset, the page only follows them.
+	c.apis = httpapi.APIs{Order: os.Getenv("ORDER_API_URL"), Restaurant: os.Getenv("RESTAURANT_API_URL")}
 	return serve(ctx, c, ready)
 }
 
@@ -60,7 +63,7 @@ func serve(ctx context.Context, c config, ready func()) error {
 	}
 	defer func() { _ = client.Close() }()
 	hub := positions.NewHub(client)
-	page, err := httpapi.Page(c.mapTileURL)
+	page, err := httpapi.Page(c.mapTileURL, httpapi.WithAPIs(c.apis))
 	if err != nil {
 		return err
 	}
