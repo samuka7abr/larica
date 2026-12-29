@@ -9,7 +9,7 @@ Sem culpados. O ambiente era de teste, num cluster kind descartável: nenhum cli
 | Como apareceu | Caos do kind (`make kind-chaos`), ao matar o pod que publica o outbox do `restaurant` |
 | Registro | [`test/chaos/results/2026-12-29-kind/`](../test/chaos/results/2026-12-29-kind/) |
 
-Nesta máquina o Kafka do Strimzi não pôde ser baixado, e um broker `apache/kafka:4.1.0` fez o papel dele nas duas execuções registradas.
+Nesta máquina o Kafka do Strimzi não pôde ser baixado, e um broker `apache/kafka:4.1.0` fez o papel dele nas duas execuções que deram os números abaixo. Depois da correção, os mesmos testes passaram no CI com o Strimzi ([execução](https://github.com/samuka7abr/larica/actions/runs/52465419293), trecho em `run-3-ci.log`).
 
 ## Resumo
 
