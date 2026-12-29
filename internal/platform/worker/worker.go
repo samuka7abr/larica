@@ -4,6 +4,7 @@ package worker
 
 import (
 	"context"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -22,8 +23,13 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
 	return consumer.Migrate(ctx, pool)
 }
 
-// Run consumes and publishes until ctx is done. The group is the service name.
+// Run consumes and publishes until ctx is done, and deletes the rows that have
+// expired. The group is the service name.
 func Run(ctx context.Context, brokers, group string, pool *pgxpool.Pool, routes ...consumer.Route) error {
+	kept, err := retentionFromEnv()
+	if err != nil {
+		return err
+	}
 	producer, err := kafka.NewClient(brokers)
 	if err != nil {
 		return err
@@ -34,12 +40,17 @@ func Run(ctx context.Context, brokers, group string, pool *pgxpool.Pool, routes 
 		return err
 	}
 	defer events.Close()
-	return service.RunAll(ctx, outbox.NewRelay(pool, producer).Run, events.Run)
+	cleanup := func(ctx context.Context) error { return clean(ctx, pool, kept, time.Now, cleanupInterval) }
+	return service.RunAll(ctx, outbox.NewRelay(pool, producer).Run, events.Run, cleanup)
 }
 
 // RunFromEnv runs a service that is only a worker. It opens the database, and
 // migrate prepares it. Then it calls ready.
 func RunFromEnv(ctx context.Context, ready func(), group string, migrate func(context.Context, *pgxpool.Pool) error, routes ...consumer.Route) error {
+	// Refuse a bad retention before opening anything.
+	if _, err := retentionFromEnv(); err != nil {
+		return err
+	}
 	brokers, err := service.Env("KAFKA_BROKERS")
 	if err != nil {
 		return err
