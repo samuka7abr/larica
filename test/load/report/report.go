@@ -38,7 +38,7 @@ func Markdown(info Info, results []Result, previous string) string {
 	line("| | |\n| --- | --- |")
 	line("| Data | %s |\n| Ambiente | %s |\n| Máquina | %s |", info.Date, info.Environment, info.Machine)
 	line("| Commit | `%s` |\n| Comando | `%s` |\n| Duração de cada degrau | %s |\n", info.Commit, info.Command, info.Duration) //nolint:misspell // Portuguese
-	line("Limites por degrau: p95 de `POST /orders` abaixo de %d ms, menos de %s de erro, nenhum pedido sem estado final, no máximo %s dos pedidos não criados pelo gerador, p99 do ping abaixo de %.0f s, todos os entregadores conectados e o verificador de invariantes sem violação. O p99 do ping vai até a escrita no SSE e não inclui a rede até o cliente.",
+	line("Limites por degrau: p95 de `POST /orders` abaixo de %d ms, menos de %s de erro, nenhum pedido sem estado final, no máximo %s dos pedidos não criados pelo gerador, p99 do ping abaixo de %.0f s, todos os entregadores conectados e o verificador de invariantes sem violação. O p99 do ping vai até a escrita no SSE e não inclui a rede até o cliente. Ele sai de um histograma cujo primeiro balde é 0,1 s: um valor de 0,10 quer dizer 0,1 s ou menos.",
 		maxCreateP95, percent(maxErrorRate), percent(maxDropped), maxPingP99)
 
 	for _, ladder := range []struct{ id, title string }{

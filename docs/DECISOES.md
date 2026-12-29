@@ -78,6 +78,11 @@ Registro curto do que foi decidido sem estar no PRD, para o autor auditar. Não 
 | 29/12/2026 | Cotação fora do contrato (sem posição, ou preço que não está em BRL) vira 500 | Responder 503 ou gravar o que veio | É defeito, e tentar de novo não resolve |
 | 29/12/2026 | O script do k6 é testado em `go test`, rodando o k6 em um container contra uma API falsa | Só rodar o smoke | Prova que cada limite violado faz o comando falhar, o que um ambiente saudável não mostra |
 | 29/12/2026 | A carga espera até 240 s pelo estado final de cada pedido, e `cancelled` conta como final | Exigir `delivered` | Sob carga pode faltar entregador, e o pedido estornado não ficou preso. O prazo cobre a busca (2 min) e a entrega |
+| 29/12/2026 | No teste de carga, o acompanhamento é uma opção do `orders.js` (`TRACKING_URL`) | Um script separado | A criação, o JWT e os limites não se duplicam |
+| 29/12/2026 | Cada escada de carga para no seu primeiro degrau violado, e a outra ainda roda | Parar tudo no primeiro limite | O relatório ficaria sem os números de entregadores |
+| 29/12/2026 | Degraus de pedidos com 30 entregadores por pedido/s, e os de entregadores a 3 pedidos/s, com ping a cada 4 s | A frota de 30 do compose | Sem entregadores de sobra, a escada de pedidos mediria a falta deles |
+| 29/12/2026 | Um degrau também é violado se o gerador deixar de criar mais de 1% dos pedidos, se nenhum ping for medido ou se faltar entregador conectado | Só os limites do k6 | O degrau passaria sem ter aplicado a carga |
+| 29/12/2026 | `make load` usa o projeto `larica-load` do compose e apaga os volumes dele entre os degraus | Reusar o projeto do `make up` | Os dados do ambiente local não são tocados |
 | 29/12/2026 | A biblioteca de charts ganha `kafka.enabled`, desligado no `simulator` | Chart do `simulator` sem a biblioteca | Ele não usa Kafka, e o resto (segurança, probes, recursos) é igual |
 | 29/12/2026 | No kind, o `realtime` abre em `localhost:8082` por NodePort | Esperar o Envoy (M2, tarefa 8) | O teste acompanha um pedido no cluster sem depender da entrada |
 | 29/12/2026 | A tag fica em um só arquivo, `deploy/environments/image.yaml`, escrito na `main` pelo job `release` depois da publicação; uma execução atrasada não volta a versão | Uma tag por serviço ou por ambiente | Os quatro serviços saem do mesmo commit, e todos os ambientes seguem a `main` |
