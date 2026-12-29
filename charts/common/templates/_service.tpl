@@ -1,6 +1,11 @@
 {{/* Everything a service needs in the cluster. The only entry point. */}}
 {{- define "common.service" -}}
 {{ include "common.deployment" . }}
+{{- /* A budget for one replica would block the drain of its node. */}}
+{{- if ge (int .Values.common.replicas) 2 }}
+---
+{{ include "common.disruptionBudget" . }}
+{{- end }}
 {{- if .Values.common.api.enabled }}
 ---
 {{ include "common.api" . }}
@@ -37,6 +42,23 @@ spec:
     - name: http
       port: 8080
       targetPort: http
+{{- end }}
+
+{{/*
+One pod at a time leaves in a drain. A pod that is not ready can always be
+evicted, so a broken service does not hold the node.
+*/}}
+{{- define "common.disruptionBudget" -}}
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  {{- include "common.metadata" . | nindent 2 }}
+spec:
+  maxUnavailable: 1
+  unhealthyPodEvictionPolicy: AlwaysAllow
+  selector:
+    matchLabels:
+      {{- include "common.selector" . | nindent 6 }}
 {{- end }}
 
 {{/* Finds the pods by itself, so the metrics do not need a Service. */}}

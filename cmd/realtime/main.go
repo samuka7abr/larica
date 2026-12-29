@@ -8,10 +8,12 @@ import (
 
 	"github.com/samuka7abr/larica/internal/platform/auth"
 	"github.com/samuka7abr/larica/internal/platform/consumer"
+	"github.com/samuka7abr/larica/internal/platform/redis"
 	"github.com/samuka7abr/larica/internal/platform/service"
 	"github.com/samuka7abr/larica/internal/realtime"
 	"github.com/samuka7abr/larica/internal/realtime/events"
 	"github.com/samuka7abr/larica/internal/realtime/httpapi"
+	"github.com/samuka7abr/larica/internal/realtime/positions"
 )
 
 const name = "realtime"
@@ -19,8 +21,8 @@ const name = "realtime"
 func main() { service.Main(name, run) }
 
 type config struct {
-	address, brokers, secret string
-	mapTileURL               string // empty for a map without background
+	address, brokers, secret, redis string
+	mapTileURL                      string // empty for a map without background
 }
 
 func run(ctx context.Context, ready func()) (err error) {
@@ -32,6 +34,9 @@ func run(ctx context.Context, ready func()) (err error) {
 		return err
 	}
 	if c.secret, err = service.Env("JWT_SECRET"); err != nil {
+		return err
+	}
+	if c.redis, err = service.Env("REDIS_URL"); err != nil {
 		return err
 	}
 	var set bool
@@ -48,6 +53,13 @@ func serve(ctx context.Context, c config, ready func()) error {
 	if err != nil {
 		return err
 	}
+	// It does not connect yet: the status works without Redis.
+	client, err := redis.Open(c.redis)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = client.Close() }()
+	hub := positions.NewHub(client)
 	page, err := httpapi.Page(c.mapTileURL)
 	if err != nil {
 		return err
@@ -62,6 +74,7 @@ func serve(ctx context.Context, c config, ready func()) error {
 	caughtUp := make(chan struct{})
 	return service.RunAll(ctx,
 		orders.RunCleanup,
+		hub.Run,
 		func(ctx context.Context) error { return reader.Run(ctx, func() { close(caughtUp) }) },
 		func(ctx context.Context) error {
 			select {
@@ -69,7 +82,7 @@ func serve(ctx context.Context, c config, ready func()) error {
 				return ctx.Err()
 			case <-caughtUp:
 			}
-			handler := httpapi.New(ctx, orders, tokens, time.Now, httpapi.DefaultTiming, httpapi.WithPage(page))
+			handler := httpapi.New(ctx, orders, hub, tokens, time.Now, httpapi.DefaultTiming, httpapi.WithPage(page))
 			return service.ServeHTTP(ctx, c.address, handler, ready)
 		},
 	)

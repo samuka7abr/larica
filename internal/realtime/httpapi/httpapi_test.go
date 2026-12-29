@@ -2,6 +2,7 @@ package httpapi_test
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -21,6 +22,7 @@ import (
 	"github.com/samuka7abr/larica/internal/platform/testenv"
 	"github.com/samuka7abr/larica/internal/realtime"
 	"github.com/samuka7abr/larica/internal/realtime/httpapi"
+	"github.com/samuka7abr/larica/internal/realtime/positions"
 )
 
 const patience = 10 * time.Second
@@ -36,7 +38,13 @@ type gateway struct {
 	handler http.Handler
 }
 
+// newGateway has a hub that does not run: there are no positions.
 func newGateway(t *testing.T, timing httpapi.Timing) *gateway {
+	t.Helper()
+	return newGatewayWith(t, timing, positions.NewHub(nil))
+}
+
+func newGatewayWith(t *testing.T, timing httpapi.Timing, hub *positions.Hub) *gateway {
 	t.Helper()
 	tokens, err := auth.NewTokens(rand.Text()+rand.Text(), auth.Customer, time.Now)
 	if err != nil {
@@ -51,7 +59,7 @@ func newGateway(t *testing.T, timing httpapi.Timing) *gateway {
 	g := &gateway{t: t, orders: realtime.NewOrders(time.Now), id: uuid.New(), token: token, stop: stop}
 	g.change("pending_payment", "awaiting_restaurant", "")
 	// With the wrapper of every service.
-	g.handler = telemetry.HTTPHandler(httpapi.New(stopping, g.orders, tokens, time.Now, timing))
+	g.handler = telemetry.HTTPHandler(httpapi.New(stopping, g.orders, hub, tokens, time.Now, timing))
 	return g
 }
 
@@ -161,7 +169,8 @@ func (p *pipe) Close() error   { return nil }
 func (p *pipe) Addr() net.Addr { return &net.TCPAddr{} }
 
 // connectWithoutReading returns once the server is blocked on the first event.
-func (g *gateway) connectWithoutReading() {
+// The function it returns reads the stream from there on.
+func (g *gateway) connectWithoutReading() (resume func() *reader) {
 	g.t.Helper()
 	server, client := net.Pipe()
 	listener := &pipe{connections: make(chan net.Conn, 1)}
@@ -180,10 +189,21 @@ func (g *gateway) connectWithoutReading() {
 	if err := g.request("http://gateway").Write(client); err != nil {
 		g.t.Fatal(err)
 	}
-	if _, err := client.Read(make([]byte, 1)); err != nil {
+	first := make([]byte, 1)
+	if _, err := client.Read(first); err != nil {
 		g.t.Fatal(err)
 	}
 	waitClients(g.t, 1)
+	return func() *reader {
+		g.t.Helper()
+		all := io.MultiReader(bytes.NewReader(first), client)
+		response, err := http.ReadResponse(bufio.NewReader(all), nil)
+		if err != nil {
+			g.t.Fatal(err)
+		}
+		g.t.Cleanup(func() { _ = client.Close(); _ = response.Body.Close() })
+		return &reader{g.t, bufio.NewScanner(response.Body)}
+	}
 }
 
 func TestClientThatDoesNotReadIsDropped(t *testing.T) {

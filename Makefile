@@ -13,6 +13,8 @@ BREAKING_AGAINST ?= .git\#branch=origin/main
 CUSTOMER ?= alice
 # Set it to print the token of a driver instead.
 DRIVER ?=
+# Or the token of a restaurant. DRIVER wins if both are set.
+RESTAURANT ?=
 
 .PHONY: help
 help: ## Lista os comandos
@@ -62,7 +64,7 @@ charts: ## Valida os charts (sem Docker e sem cluster)
 	@set -e; for chart in order payment restaurant delivery; do \
 		$(HELM) dependency build charts/$$chart; \
 		$(HELM) lint --strict charts/$$chart --values test/charts/values.yaml; \
-		$(HELM) template $$chart charts/$$chart --values test/charts/values.yaml --set common.podMonitor.enabled=true | \
+		$(HELM) template $$chart charts/$$chart --values test/charts/values.yaml --set common.podMonitor.enabled=true --set common.replicas=2 | \
 			$(KUBECONFORM) -strict -summary -kubernetes-version $(KUBERNETES_VERSION) \
 				-schema-location default -schema-location '$(CRD_SCHEMAS)'; \
 	done
@@ -100,8 +102,8 @@ up: env ## Sobe o ambiente local
 	docker compose up --build --detach --wait
 
 .PHONY: token
-token: env ## Imprime um JWT de teste; use CUSTOMER=nome ou DRIVER=nome
-	@set -a; . ./.env; set +a; go run ./cmd/token $(if $(DRIVER),-driver '$(DRIVER)',-customer '$(CUSTOMER)')
+token: env ## Imprime um JWT de teste; use CUSTOMER=nome, DRIVER=nome ou RESTAURANT=id
+	@set -a; . ./.env; set +a; go run ./cmd/token $(if $(DRIVER),-driver '$(DRIVER)',$(if $(RESTAURANT),-restaurant '$(RESTAURANT)',-customer '$(CUSTOMER)'))
 
 .PHONY: down
 down: env ## Derruba o ambiente local e mantém os dados

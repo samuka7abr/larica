@@ -24,12 +24,20 @@ const charts = "../../charts"
 var services = []string{"order", "payment", "restaurant", "delivery"}
 
 type manifest struct {
-	Kind string
-	Spec struct {
-		Ports []struct {
+	APIVersion string `yaml:"apiVersion"`
+	Kind       string
+	Spec       struct {
+		Selector                   yaml.Node
+		MaxUnavailable             *int   `yaml:"maxUnavailable"`
+		MinAvailable               *int   `yaml:"minAvailable"`
+		UnhealthyPodEvictionPolicy string `yaml:"unhealthyPodEvictionPolicy"`
+		Ports                      []struct {
 			TargetPort string `yaml:"targetPort"`
 		}
-		Template            struct{ Spec pod }
+		Template struct {
+			Metadata struct{ Labels map[string]string }
+			Spec     pod
+		}
 		PodMetricsEndpoints []struct{ Port string } `yaml:"podMetricsEndpoints"`
 	}
 }
@@ -40,7 +48,20 @@ type pod struct {
 		RunAsNonRoot   bool                  `yaml:"runAsNonRoot"`
 		SeccompProfile struct{ Type string } `yaml:"seccompProfile"`
 	} `yaml:"securityContext"`
-	Containers []container
+	Containers                []container
+	TopologySpreadConstraints []spread `yaml:"topologySpreadConstraints"`
+}
+
+type spread struct {
+	MaxSkew           int           `yaml:"maxSkew"`
+	TopologyKey       string        `yaml:"topologyKey"`
+	WhenUnsatisfiable string        `yaml:"whenUnsatisfiable"`
+	LabelSelector     labelSelector `yaml:"labelSelector"`
+	MatchLabelKeys    []string      `yaml:"matchLabelKeys"`
+}
+
+type labelSelector struct {
+	MatchLabels map[string]string `yaml:"matchLabels"`
 }
 
 type container struct {
@@ -213,6 +234,77 @@ func TestPodMonitorIsOptIn(t *testing.T) {
 		found := ofKind(render(t, service, "--set", "common.podMonitor.enabled=true"), "PodMonitor")
 		if len(found) != 1 || len(found[0].Spec.PodMetricsEndpoints) != 1 || found[0].Spec.PodMetricsEndpoints[0].Port != "metrics" {
 			t.Errorf("got %+v", found)
+		}
+	})
+}
+
+// ownPods is the only selector that matches the pods of one service of one
+// release and no other. The release has the name of the service here.
+func ownPods(service string) map[string]string {
+	return map[string]string{"app.kubernetes.io/name": service, "app.kubernetes.io/instance": service}
+}
+
+// A budget for a single replica would block the drain of its node.
+func TestNoDisruptionBudgetForOneReplica(t *testing.T) {
+	forEachService(t, func(t *testing.T, service string) {
+		for _, replicas := range []string{"0", "1"} {
+			if found := ofKind(render(t, service, "--set", "common.replicas="+replicas), "PodDisruptionBudget"); len(found) != 0 {
+				t.Errorf("got a budget with %s replicas: %+v", replicas, found)
+			}
+		}
+	})
+}
+
+// With more replicas, a drain takes one pod at a time, and a pod that is not
+// ready never holds it.
+func TestDisruptionBudgetForTwoReplicasOrMore(t *testing.T) {
+	forEachService(t, func(t *testing.T, service string) {
+		for _, replicas := range []string{"2", "3"} {
+			found := ofKind(render(t, service, "--set", "common.replicas="+replicas), "PodDisruptionBudget")
+			if len(found) != 1 {
+				t.Fatalf("got %d budgets with %s replicas, want one", len(found), replicas)
+			}
+			budget := found[0]
+			if budget.APIVersion != "policy/v1" || budget.Spec.MaxUnavailable == nil || *budget.Spec.MaxUnavailable != 1 ||
+				budget.Spec.MinAvailable != nil || budget.Spec.UnhealthyPodEvictionPolicy != "AlwaysAllow" {
+				t.Errorf("got %+v", budget)
+			}
+			var selector labelSelector
+			if err := budget.Spec.Selector.Decode(&selector); err != nil {
+				t.Fatal(err)
+			}
+			if !maps.Equal(selector.MatchLabels, ownPods(service)) {
+				t.Errorf("got selector %v, want %v", selector.MatchLabels, ownPods(service))
+			}
+		}
+	})
+}
+
+// The spread is only a preference, so a cluster of one node still starts every
+// replica. Each revision is spread by itself, so a rollout ends up spread too.
+func TestReplicasAreSpreadByNodeAndZone(t *testing.T) {
+	forEachService(t, func(t *testing.T, service string) {
+		for _, replicas := range []string{"1", "2"} {
+			manifests := render(t, service, "--set", "common.replicas="+replicas)
+			p, _ := deployed(t, manifests)
+			var keys []string
+			for _, c := range p.TopologySpreadConstraints {
+				keys = append(keys, c.TopologyKey)
+				if c.MaxSkew != 1 || c.WhenUnsatisfiable != "ScheduleAnyway" ||
+					!slices.Equal(c.MatchLabelKeys, []string{"pod-template-hash"}) ||
+					!maps.Equal(c.LabelSelector.MatchLabels, ownPods(service)) {
+					t.Errorf("got %+v with %s replicas", c, replicas)
+				}
+			}
+			if want := []string{"kubernetes.io/hostname", "topology.kubernetes.io/zone"}; !slices.Equal(keys, want) {
+				t.Errorf("got keys %v with %s replicas, want %v", keys, replicas, want)
+			}
+			labels := ofKind(manifests, "Deployment")[0].Spec.Template.Metadata.Labels
+			for name, value := range ownPods(service) {
+				if labels[name] != value {
+					t.Errorf("the selectors do not match the pod labels %v", labels)
+				}
+			}
 		}
 	})
 }

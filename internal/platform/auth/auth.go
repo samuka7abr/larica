@@ -15,12 +15,16 @@ const (
 	minSecretLength = 32
 )
 
-// Audience is who a token is for. The same ID may exist in both.
+// Audience is who a token is for. The same ID may exist in more than one.
 type Audience string
 
 const (
 	Customer Audience = "larica" // from before there were drivers
 	Driver   Audience = "larica-driver"
+	// Restaurant has the restaurant ID as the subject.
+	Restaurant Audience = "larica-restaurant"
+	// Service is for the calls between services.
+	Service Audience = "larica-service"
 )
 
 // Tokens signs and verifies the JWTs of one audience with a shared secret.
