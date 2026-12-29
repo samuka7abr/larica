@@ -96,7 +96,12 @@ func authenticateStream(tokens Verifier) grpc.StreamServerInterceptor {
 		ctx, cancel := context.WithDeadline(ctx, expiresAt)
 		defer cancel()
 		err = next(server, streamWith{stream, ctx})
-		if stream.Context().Err() == nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		switch ended := stream.Context().Err(); {
+		case ended != nil && err == nil:
+			// The deadline of the client runs here too, and can fire first. A
+			// nil answer would then reach the client as a stream that ended well.
+			return status.FromContextError(ended).Err()
+		case ended == nil && errors.Is(ctx.Err(), context.DeadlineExceeded):
 			return status.Error(codes.Unauthenticated, "the token has expired")
 		}
 		return err
