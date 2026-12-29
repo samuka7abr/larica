@@ -83,6 +83,14 @@ func slowPayments(t *testing.T) {
 	}
 	release("upgrade", "payment", "charts/payment", "--reuse-values", "--set", "common.env.PAYMENT_LATENCY=1s")
 	t.Cleanup(func() { release("rollback", "payment") })
+	// Helm returns when the new pod is ready. The old one may still be
+	// charging, without the latency, until it is gone.
+	testenv.Eventually(t, patience, func() error {
+		if got := len(pods(t, "--namespace", "larica", "--selector", "app.kubernetes.io/name=payment")); got != 1 {
+			return fmt.Errorf("%d pods of payment", got)
+		}
+		return nil
+	})
 }
 
 // replacePod deletes the pod of a service without waiting for it to stop, and
