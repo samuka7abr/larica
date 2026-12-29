@@ -4,6 +4,7 @@ package saga_test
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"slices"
@@ -25,6 +26,11 @@ import (
 	deliveriesv1 "github.com/samuka7abr/larica/gen/larica/events/deliveries/v1"
 	ordersv1 "github.com/samuka7abr/larica/gen/larica/events/orders/v1"
 	"github.com/samuka7abr/larica/internal/delivery"
+	deliveryapp "github.com/samuka7abr/larica/internal/delivery/app"
+	deliveryevents "github.com/samuka7abr/larica/internal/delivery/events"
+	"github.com/samuka7abr/larica/internal/delivery/grpcapi"
+	"github.com/samuka7abr/larica/internal/delivery/positions"
+	deliverypg "github.com/samuka7abr/larica/internal/delivery/postgres"
 	"github.com/samuka7abr/larica/internal/order"
 	orderapp "github.com/samuka7abr/larica/internal/order/app"
 	"github.com/samuka7abr/larica/internal/order/catalog"
@@ -34,17 +40,23 @@ import (
 	paymentevents "github.com/samuka7abr/larica/internal/payment/events"
 	paymentpg "github.com/samuka7abr/larica/internal/payment/postgres"
 	"github.com/samuka7abr/larica/internal/payment/simulator"
+	"github.com/samuka7abr/larica/internal/platform/auth"
 	"github.com/samuka7abr/larica/internal/platform/consumer"
+	"github.com/samuka7abr/larica/internal/platform/redis"
+	"github.com/samuka7abr/larica/internal/platform/rpc"
 	"github.com/samuka7abr/larica/internal/platform/telemetry"
 	"github.com/samuka7abr/larica/internal/platform/testenv"
 	"github.com/samuka7abr/larica/internal/platform/worker"
 	"github.com/samuka7abr/larica/internal/restaurant"
+	drivers "github.com/samuka7abr/larica/internal/simulator"
+	"github.com/samuka7abr/larica/internal/simulator/routes"
 )
 
 const patience = 60 * time.Second
 
 type config struct {
-	declineRate, rejectRate, deliveryFailureRate float64
+	declineRate, rejectRate float64
+	noDrivers               bool
 }
 
 type system struct {
@@ -90,8 +102,52 @@ func start(t *testing.T, c config) *system {
 	s.run("payment", s.paymentDB, paymentevents.Route(paymentapp.NewService(provider, uuid.New, time.Now)))
 
 	s.run("restaurant", s.database(worker.Migrate), restaurant.Route(c.rejectRate, uuid.New, time.Now))
-	s.run("delivery", s.database(worker.Migrate), delivery.Route(c.deliveryFailureRate, uuid.New, time.Now))
+	s.delivery(c)
 	return s
+}
+
+// delivery runs the service and the simulated drivers, which talk to it over
+// gRPC, as in the local environment.
+func (s *system) delivery(c config) {
+	s.t.Helper()
+	client, err := redis.Open(testenv.SharedRedis(s.t).URL())
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	s.t.Cleanup(func() { _ = client.Close() })
+	// The drivers of the previous test would still look free.
+	if err := client.FlushAll(s.t.Context()).Err(); err != nil {
+		s.t.Fatal(err)
+	}
+	tokens, err := auth.NewTokens(rand.Text()+rand.Text(), auth.Driver, time.Now)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	file, err := routes.Load()
+	if err != nil {
+		s.t.Fatal(err)
+	}
+
+	simulated := drivers.Config{
+		Address: testenv.FreeAddress(s.t), Tokens: tokens, Routes: file, Drivers: 3,
+		Speedup: 400, Interval: 100 * time.Millisecond, Now: time.Now, Seed: 1,
+	}
+	timeouts := delivery.Timeouts{Search: patience, Pickup: patience}
+	if c.noDrivers {
+		simulated.Drivers, timeouts.Search = 0, time.Second
+	}
+	pool := s.database(deliverypg.Migrate)
+	deliveries := deliveryapp.NewService(pool, timeouts, uuid.New, time.Now)
+	index := positions.NewIndex(client)
+	assigner := deliveryapp.NewAssigner(deliveries, index)
+	tracker := deliveryapp.NewTracker(deliveries, index, 30*simulated.Speedup*2)
+	s.run("delivery", pool, deliveryevents.Route(deliveries))
+	s.background(func(ctx context.Context) error { return assigner.Run(ctx, 50*time.Millisecond) })
+	s.background(func(ctx context.Context) error { return tracker.Run(ctx, 50*time.Millisecond) })
+	s.background(func(ctx context.Context) error {
+		return rpc.Serve(ctx, simulated.Address, tokens, grpcapi.Register(deliveries, tracker), func() {})
+	})
+	s.background(func(ctx context.Context) error { return drivers.Run(ctx, simulated, func() {}) })
 }
 
 func (s *system) database(migrate func(context.Context, *pgxpool.Pool) error) *pgxpool.Pool {
@@ -104,11 +160,16 @@ func (s *system) database(migrate func(context.Context, *pgxpool.Pool) error) *p
 }
 
 func (s *system) run(group string, pool *pgxpool.Pool, routes ...consumer.Route) {
+	s.background(func(ctx context.Context) error { return worker.Run(ctx, s.broker.Broker, group, pool, routes...) })
+}
+
+// background runs a task until the end of the test.
+func (s *system) background(task func(context.Context) error) {
 	ctx, cancel := context.WithCancel(s.t.Context())
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		_ = worker.Run(ctx, s.broker.Broker, group, pool, routes...)
+		_ = task(ctx)
 	}()
 	s.t.Cleanup(func() { cancel(); <-done })
 }
@@ -118,7 +179,9 @@ func (s *system) create(ctx context.Context) uuid.UUID {
 	created, err := s.orders.Create(ctx, "alice", uuid.NewString(), orderapp.CreateOrder{
 		RestaurantID: "burger-house",
 		Items:        []orderapp.ItemChoice{{MenuItemID: "classic-burger", Quantity: 1}},
-		Dropoff:      order.Address{Text: "Rua Augusta, 100"},
+		Dropoff: order.Address{
+			Text: "Rua Augusta, 100", Location: order.Location{Latitude: -23.55, Longitude: -46.66},
+		},
 	})
 	if err != nil {
 		s.t.Fatal(err)
@@ -185,7 +248,7 @@ func TestSaga(t *testing.T) {
 			"RESTAURANT_REJECTED", 2,
 		},
 		{
-			"no driver available", config{deliveryFailureRate: 1},
+			"no driver available", config{noDrivers: true},
 			"[PENDING_PAYMENT AWAITING_RESTAURANT PREPARING REFUNDING CANCELLED]",
 			"NO_DRIVER_AVAILABLE", 2,
 		},
@@ -262,7 +325,7 @@ func TestDriverNearbyIsNotADeadLetter(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	record := &kgo.Record{Topic: delivery.Topic, Key: []byte(id.String()), Value: value}
+	record := &kgo.Record{Topic: deliveryevents.Topic, Key: []byte(id.String()), Value: value}
 	if err := s.broker.Client(t).ProduceSync(t.Context(), record).FirstErr(); err != nil {
 		t.Fatal(err)
 	}

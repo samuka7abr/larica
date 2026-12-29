@@ -139,7 +139,7 @@ services:
       kafka-init:
         condition: service_completed_successfully
 
-  # Stubs until M5 and M3.
+  # A stub until M5.
   restaurant:
     build:
       context: .
@@ -167,14 +167,72 @@ services:
       <<: *telemetry
       DATABASE_URL: postgres://delivery:${DELIVERY_DB_PASSWORD}@postgres:5432/delivery?sslmode=disable
       KAFKA_BROKERS: kafka:19092
-      # Share of orders without an available driver, from 0 to 1.
-      DELIVERY_FAILURE_RATE: ${DELIVERY_FAILURE_RATE:-0}
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
+      JWT_SECRET: ${JWT_SECRET:?run make env}
+      # Where the drivers connect, over gRPC. Not published on the host.
+      GRPC_ADDR: :9090
+      # The simulated drivers are much faster than real ones, see SIM_SPEEDUP.
+      MAX_DRIVER_SPEED_KMH: ${MAX_DRIVER_SPEED_KMH:-1800}
+      # How long to look for a driver, and to wait for the pickup.
+      DRIVER_SEARCH_TIMEOUT: ${DRIVER_SEARCH_TIMEOUT:-2m}
+      PICKUP_TIMEOUT: ${PICKUP_TIMEOUT:-15m}
     restart: unless-stopped
     depends_on:
       postgres:
         condition: service_healthy
       kafka-init:
         condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+  # Shows customers their orders, on http://localhost:8082/tracking/.
+  realtime:
+    build:
+      context: .
+      args:
+        SERVICE: realtime
+    environment:
+      <<: *telemetry
+      HTTP_ADDR: :8082
+      KAFKA_BROKERS: kafka:19092
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
+      JWT_SECRET: ${JWT_SECRET:?run make env}
+      # The background of the map. Set it empty for a map without one; unset,
+      # it is the server of OpenStreetMap.
+      MAP_TILE_URL:
+    ports:
+      - 127.0.0.1:8082:8082
+    healthcheck:
+      test: ["CMD", "/service", "healthcheck"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+    restart: unless-stopped
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+  # The drivers of the local environment.
+  simulator:
+    build:
+      context: .
+      args:
+        SERVICE: simulator
+    environment:
+      METRICS_ADDR: :9100
+      DELIVERY_GRPC_ADDR: delivery:9090
+      JWT_SECRET: ${JWT_SECRET:?run make env}
+      # SIM_DRIVERS=0 leaves every order without a driver.
+      SIM_DRIVERS: ${SIM_DRIVERS:-30}
+      # How many times faster than a real driver.
+      SIM_SPEEDUP: ${SIM_SPEEDUP:-40}
+      SIM_PING_INTERVAL: ${SIM_PING_INTERVAL:-1s}
+    restart: unless-stopped
+    depends_on:
+      delivery:
+        condition: service_started
 
   prometheus:
     image: prom/prometheus:v3.17.0

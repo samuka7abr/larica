@@ -11,7 +11,7 @@ Um teste (`make charts`) falha quando um serviço, variável, segredo ou tópico
 | GitOps com Argo CD | 6 | Sem manifestos de instalação para um ambiente real |
 | Entrada com Envoy Gateway | 8 | Sem acesso de fora ao Order |
 
-O [M3](M3.md) (Redis, posição dos entregadores, tempo real) já tem o código do `realtime` e do `simulator` na `main`, mas nenhum dos dois tem chart ou imagem publicada, e o `delivery` que sobe ainda é o stub. Veja [M3](#m3-realtime-simulator-e-redis).
+O [M3](M3.md) (Redis, posição dos entregadores, tempo real) já roda no compose, mas o `realtime` e o `simulator` ainda não têm chart nem imagem publicada. Veja [M3](#m3-realtime-simulator-e-redis).
 
 ## O que o larica entrega
 
@@ -26,7 +26,8 @@ O [M3](M3.md) (Redis, posição dos entregadores, tempo real) já tem o código 
 - A tag é o SHA completo do commit na `main`, sem `latest`. Só a `main` publica.
 - As imagens são públicas (sem `imagePullSecret`), para `linux/amd64` e `linux/arm64`.
 - Os charts não são publicados em registry: são lidos deste repositório (`helm dependency build` resolve a biblioteca).
-- `restaurant` e `delivery` ainda são stubs: aceitam e entregam o pedido sozinhos.
+- `restaurant` ainda é um stub: aceita o pedido sozinho.
+- O `delivery` precisa de Redis e de entregadores ligados no gRPC dele (no kind, o `simulator`). Sem entregador, o pedido é estornado.
 
 ## O que o cluster precisa ter
 
@@ -125,7 +126,7 @@ Como o gateway recebe a chave e quais rotas ele cria será escrito na tarefa 8.
 
 ### M3: realtime, simulator e Redis
 
-O código está na `main`, mas não há chart nem imagem publicada para o `realtime` e o `simulator` (tarefa 13 do M3), e nenhum chart usa Redis. O que o cluster vai precisar:
+Não há chart nem imagem publicada para o `realtime` e o `simulator` (tarefa 13 do M3). No kind, o Redis e o `simulator` sobem por manifestos simples de `deploy/environments/kind`. Dos charts, só o `delivery` usa Redis. O que o cluster vai precisar:
 
 | Redis | Valor |
 | --- | --- |
@@ -136,7 +137,7 @@ O código está na `main`, mas não há chart nem imagem publicada para o `realt
 
 | Variável | Serviço | Padrão no código | Para quê |
 | --- | --- | --- | --- |
-| `REDIS_URL` | realtime | obrigatória | Posições. Tem senha: vai em `Secret` |
+| `REDIS_URL` | delivery, realtime | obrigatória | Posições. Tem senha: vai em `Secret` |
 | `HTTP_ADDR` | realtime | obrigatória | `GET /tracking/orders/{id}` (SSE), a página em `/tracking/` e `/healthz` |
 | `KAFKA_BROKERS` | realtime | obrigatória | Lê `orders` e `deliveries` |
 | `JWT_SECRET` | realtime, simulator | obrigatória | A mesma chave do Order. Vai em `Secret` |
@@ -147,7 +148,6 @@ O código está na `main`, mas não há chart nem imagem publicada para o `realt
 | `SIM_PING_INTERVAL` | simulator | `4s` | Intervalo entre posições |
 | `SIM_SEED` | simulator | `1` | Semente dos sorteios |
 
-- O `delivery` publicado hoje não serve gRPC: a troca do stub é a tarefa 10 do M3, e o `simulator` só funciona depois dela.
 - A entrada (tarefa 8) vai precisar expor `/tracking/` e deixar o SSE passar sem buffer nem prazo curto.
 
 ## Segredos
@@ -161,6 +161,8 @@ Os charts não criam `Secret`: eles precisam existir antes, no mesmo namespace. 
 | `payment` | `DATABASE_URL` | Como acima, com usuário e database `payment` |
 | `restaurant` | `DATABASE_URL` | Idem, `restaurant` |
 | `delivery` | `DATABASE_URL` | Idem, `delivery` |
+| `delivery` | `JWT_SECRET` | A mesma chave do `order` |
+| `delivery` | `REDIS_URL` | `redis://:<senha>@<host>:6379` |
 
 - A senha na URL precisa estar codificada para URL (hexadecimal dispensa isso).
 - Nome e chave mudam em `common.secrets.<VARIAVEL>.name` e `.key`.
@@ -175,7 +177,7 @@ Os charts não criam `Secret`: eles precisam existir antes, no mesmo namespace. 
 | `order` | 8080 (`http`), 9100 (`metrics`) | `order:8080` |
 | `payment` | 9100 | nenhum |
 | `restaurant` | 9100 | nenhum |
-| `delivery` | 9100 | nenhum |
+| `delivery` | 9090 (gRPC), 9100 | `delivery-grpc:9090` (só no kind, fora do chart) |
 
 Liveness em `/healthz` e readiness em `/readyz`, ambos na porta 9100. Nenhum dos dois olha Postgres, Kafka ou coletor.
 
@@ -190,7 +192,7 @@ Liveness em `/healthz` e readiness em `/readyz`, ambos na porta 9100. Nenhum dos
 | `METRICS_ADDR` | todos | `:9100` | fixo |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | todos | vazio | `common.tracing.endpoint` |
 | `HTTP_ADDR` | order | `:8080` | `common.api.enabled` |
-| `JWT_SECRET` | order | `Secret` | `common.secrets.JWT_SECRET` |
+| `JWT_SECRET` | order, delivery | `Secret` | `common.secrets.JWT_SECRET` |
 | `PAYMENT_TIMEOUT` | order | `2m` | `common.env.PAYMENT_TIMEOUT` |
 | `RESTAURANT_TIMEOUT` | order | `5m` | `common.env.RESTAURANT_TIMEOUT` |
 | `DELIVERY_TIMEOUT` | order | `10m` | `common.env.DELIVERY_TIMEOUT` |
@@ -198,7 +200,11 @@ Liveness em `/healthz` e readiness em `/readyz`, ambos na porta 9100. Nenhum dos
 | `PAYMENT_ERROR_RATE` | payment | `0` | `common.env.PAYMENT_ERROR_RATE` |
 | `PAYMENT_LATENCY` | payment | `0s` | `common.env.PAYMENT_LATENCY` |
 | `RESTAURANT_REJECT_RATE` | restaurant | `0` | `common.env.RESTAURANT_REJECT_RATE` |
-| `DELIVERY_FAILURE_RATE` | delivery | `0` | `common.env.DELIVERY_FAILURE_RATE` |
+| `REDIS_URL` | delivery | `Secret` | `common.secrets.REDIS_URL` |
+| `GRPC_ADDR` | delivery | `:9090` | `common.env.GRPC_ADDR` |
+| `MAX_DRIVER_SPEED_KMH` | delivery | `150` | `common.env.MAX_DRIVER_SPEED_KMH` |
+| `DRIVER_SEARCH_TIMEOUT` | delivery | `2m` | `common.env.DRIVER_SEARCH_TIMEOUT` |
+| `PICKUP_TIMEOUT` | delivery | `15m` | `common.env.PICKUP_TIMEOUT` |
 
 Outros valores: `common.image.tag` (obrigatório), `common.image.repository`, `common.replicas` (1), `common.resources`, `common.podMonitor.enabled` (desligado). Valor com nome errado faz o Helm recusar. Um mesmo arquivo de valores serve para os quatro charts.
 
