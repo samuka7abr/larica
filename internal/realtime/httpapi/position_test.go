@@ -52,6 +52,23 @@ func (g *tracked) key() string { return "location:" + g.id.String() }
 // ping does what Delivery does with a ping: store and publish.
 func (g *tracked) ping(latitude int, recordedAt time.Time) {
 	g.t.Helper()
+	if err := g.redis.Set(g.t.Context(), g.key(), g.value(latitude, recordedAt), time.Minute).Err(); err != nil {
+		g.t.Fatal(err)
+	}
+	g.publish(latitude, recordedAt)
+}
+
+// publish sends a position without storing it, so that no read of the hub can
+// deliver it as a stored one.
+func (g *tracked) publish(latitude int, recordedAt time.Time) {
+	g.t.Helper()
+	if err := g.redis.Publish(g.t.Context(), g.key(), g.value(latitude, recordedAt)).Err(); err != nil {
+		g.t.Fatal(err)
+	}
+}
+
+func (g *tracked) value(latitude int, recordedAt time.Time) []byte {
+	g.t.Helper()
 	value, err := proto.Marshal(&deliveryv1.OrderLocation{
 		Location:   &commonv1.GeoPoint{Latitude: float64(latitude), Longitude: 2},
 		RecordedAt: timestamppb.New(recordedAt),
@@ -59,12 +76,7 @@ func (g *tracked) ping(latitude int, recordedAt time.Time) {
 	if err != nil {
 		g.t.Fatal(err)
 	}
-	if err := g.redis.Set(g.t.Context(), g.key(), value, time.Minute).Err(); err != nil {
-		g.t.Fatal(err)
-	}
-	if err := g.redis.Publish(g.t.Context(), g.key(), value).Err(); err != nil {
-		g.t.Fatal(err)
-	}
+	return value
 }
 
 func (g *tracked) subscribed() {
@@ -165,7 +177,7 @@ func TestLastPositionArrivesOnConnection(t *testing.T) {
 	if observed() != before {
 		t.Error("a stored position counted as latency")
 	}
-	g.ping(3, time.Now().Add(time.Second))
+	g.publish(3, time.Now().Add(time.Second))
 	client.expect("location 3")
 	testenv.Eventually(t, patience, func() error {
 		if got := observed() - before; got != 1 {
