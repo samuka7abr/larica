@@ -33,6 +33,10 @@ var (
 		Name: "larica_pings_total",
 		Help: "Positions sent by the drivers, by whether they were accepted or why not.",
 	}, []string{"result"})
+	connectedDrivers = promauto.NewGauge(prometheus.GaugeOpts{
+		Name: "larica_connected_drivers",
+		Help: "Open streams of drivers. A driver with two of them counts twice.",
+	})
 )
 
 // A counter that starts at zero shows its first increase.
