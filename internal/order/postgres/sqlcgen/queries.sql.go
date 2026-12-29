@@ -214,6 +214,38 @@ func (q *Queries) NextExpired(ctx context.Context, now time.Time) (uuid.UUID, er
 	return id, err
 }
 
+const oldestOpenOrders = `-- name: OldestOpenOrders :many
+SELECT status, min(updated_at)::timestamptz AS since FROM orders
+WHERE status NOT IN ('delivered', 'cancelled')
+GROUP BY status
+`
+
+type OldestOpenOrdersRow struct {
+	Status string
+	Since  time.Time
+}
+
+// When the order stuck the longest entered each status that is not final.
+func (q *Queries) OldestOpenOrders(ctx context.Context) ([]OldestOpenOrdersRow, error) {
+	rows, err := q.db.Query(ctx, oldestOpenOrders)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []OldestOpenOrdersRow
+	for rows.Next() {
+		var i OldestOpenOrdersRow
+		if err := rows.Scan(&i.Status, &i.Since); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const updateOrder = `-- name: UpdateOrder :exec
 UPDATE orders
 SET status = $2, cancel_reason = $3, payment_id = $4, updated_at = $5, deadline_at = $6
