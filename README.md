@@ -90,8 +90,11 @@ docker compose stop payment         # orders wait, then go on or expire
 ```sh
 make lint test   # linters and tests, against real containers
 make e2e         # end-to-end scenarios, about 2 minutes
+make kind-e2e    # the same system on Kubernetes, in a disposable kind cluster
 make proto       # validates the contracts and regenerates gen/
 make charts      # lints, renders and checks the Helm charts
 make sqlc        # regenerates the code of the SQL queries
 make help        # everything else
 ```
+
+`make kind` only starts the cluster, with the API on the same port as Compose, so stop one before starting the other. `make kind-down` deletes it. Nothing else has to be installed: kind and Helm run through Go, and the cluster never touches your own kubeconfig.

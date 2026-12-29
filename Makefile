@@ -3,6 +3,7 @@ BUF ?= go run github.com/bufbuild/buf/cmd/buf@v1.76.0
 SQLC ?= go run github.com/sqlc-dev/sqlc/cmd/sqlc@v1.32.0
 GOLANGCI_LINT ?= go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
 HELM ?= go run helm.sh/helm/v4/cmd/helm@v4.3.3
+KIND ?= go run sigs.k8s.io/kind@v0.33.0
 KUBECONFORM ?= go run github.com/yannh/kubeconform/cmd/kubeconform@v0.8.0
 
 # Contracts are compared with this branch.
@@ -36,7 +37,7 @@ sqlc: ## Gera o código Go das consultas SQL
 .PHONY: lint
 lint: ## Roda os linters
 	go vet ./...
-	$(GOLANGCI_LINT) run --build-tags e2e,charts
+	$(GOLANGCI_LINT) run --build-tags e2e,charts,kind
 
 .PHONY: test
 test: ## Roda todos os testes (precisa do Docker)
@@ -67,7 +68,30 @@ charts: ## Valida os charts (sem Docker e sem cluster)
 			$(KUBECONFORM) -strict -summary -kubernetes-version $(KUBERNETES_VERSION) \
 				-schema-location default -schema-location '$(CRD_SCHEMAS)'; \
 	done
+	@set -e; for chart in kafka postgres; do \
+		$(HELM) lint --strict deploy/$$chart; \
+		$(HELM) template deploy/$$chart | $(KUBECONFORM) -strict -summary -kubernetes-version $(KUBERNETES_VERSION) \
+			-schema-location default -schema-location '$(CRD_SCHEMAS)'; \
+	done
 	HELM='$(HELM)' go test -tags charts -count 1 ./test/charts
+
+RUN_KIND = @set -a; . ./.env; KIND='$(KIND)'; HELM='$(HELM)'; set +a; ./scripts/kind.sh
+
+.PHONY: kind
+kind: env ## Sobe tudo em um cluster kind descartável
+	$(RUN_KIND) up
+
+.PHONY: kind-e2e
+kind-e2e: kind ## Sobe tudo no kind e roda os testes do cluster
+	$(RUN_KIND) e2e
+
+.PHONY: kind-logs
+kind-logs: env ## Imprime o estado, os eventos e os logs do cluster kind
+	$(RUN_KIND) logs
+
+.PHONY: kind-down
+kind-down: env ## Apaga o cluster kind
+	$(RUN_KIND) down
 
 .PHONY: env
 env: ## Gera o .env com segredos locais aleatórios

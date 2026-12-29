@@ -27,6 +27,12 @@ Registro curto do que foi decidido sem estar no PRD, para o autor auditar. Não 
 | 28/12/2026 | Liveness e readiness não verificam Postgres nem Kafka | Falhar o probe quando a dependência cai | Reiniciar o pod não traz a dependência de volta, e todas as réplicas sairiam do ar juntas |
 | 28/12/2026 | Charts sem `PodDisruptionBudget` com uma réplica; com duas ou mais, PDB com `maxUnavailable: 1` e espalhamento por nó e zona | PDB sempre, ou só no teste de caos | Com uma réplica o PDB travaria o dreno do nó. Mudou no M4, tarefa 3 |
 | 28/12/2026 | kubeconform valida os manifestos contra os schemas do Kubernetes | Só `helm lint` | O lint não acusa um campo com nome errado |
+| 28/12/2026 | O `kubectl` usado é o que já vem dentro do nó do kind | Exigir o `kubectl` instalado | Nada a instalar, e a versão é sempre a do cluster |
+| 28/12/2026 | O cluster kind tem um kubeconfig próprio, em `bin/` | Usar o `~/.kube/config` | Nenhum comando alcança outro cluster por engano |
+| 28/12/2026 | Kafka 4.4.0 no Kubernetes, e 4.1.0 no Compose | A mesma versão nos dois | O Strimzi 1.4 não aceita a 4.1. Falta subir a do Compose |
+| 28/12/2026 | A lista de tópicos fica em `deploy/kafka/topics.txt`, lida pelo Compose e pelo Strimzi | Uma lista em cada lugar | Um tópico novo não é esquecido em um dos dois |
+| 28/12/2026 | Postgres em um chart simples, só para cluster descartável | Um operador de Postgres | Em um ambiente real, o banco é da infraestrutura |
+| 28/12/2026 | Requests e limites dos serviços vêm do consumo medido no kind: 32 MiB e 50m pedidos, 128 MiB e 1 CPU de limite | Manter o chute inicial (64 MiB, 500m) | O pico medido fica bem abaixo, e o limite de 500m seguraria o Order sob carga |
 | 28/12/2026 | Entregador atribuído depois do prazo do `preparing`, mas antes de o Order expirar o pedido, é aceito | Ignorar, como o aceite atrasado do restaurante | O Delivery não conhece esse prazo, e um entregador achado vale mais que um estorno |
 | 28/12/2026 | A migração dá 10 minutos aos pedidos que já estavam em `preparing` | Vencer na hora, como na migração dos primeiros prazos | Pedido em andamento durante a atualização não é estornado à toa |
 | 28/12/2026 | As decisões de cada plano ficam na tabela de `docs/M3.md`, `docs/M4.md` e `docs/M5.md`; aqui entram só as que surgiram ao implementar | Repetir tudo aqui | Uma fonte só para cada decisão |
