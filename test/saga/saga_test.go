@@ -33,9 +33,9 @@ import (
 	deliverypg "github.com/samuka7abr/larica/internal/delivery/postgres"
 	"github.com/samuka7abr/larica/internal/order"
 	orderapp "github.com/samuka7abr/larica/internal/order/app"
-	"github.com/samuka7abr/larica/internal/order/catalog"
 	orderevents "github.com/samuka7abr/larica/internal/order/events"
 	orderpg "github.com/samuka7abr/larica/internal/order/postgres"
+	"github.com/samuka7abr/larica/internal/order/restaurantclient"
 	paymentapp "github.com/samuka7abr/larica/internal/payment/app"
 	paymentevents "github.com/samuka7abr/larica/internal/payment/events"
 	paymentpg "github.com/samuka7abr/larica/internal/payment/postgres"
@@ -47,8 +47,10 @@ import (
 	"github.com/samuka7abr/larica/internal/platform/telemetry"
 	"github.com/samuka7abr/larica/internal/platform/testenv"
 	"github.com/samuka7abr/larica/internal/platform/worker"
+	"github.com/samuka7abr/larica/internal/restaurant"
 	restaurantapp "github.com/samuka7abr/larica/internal/restaurant/app"
 	restaurantevents "github.com/samuka7abr/larica/internal/restaurant/events"
+	restaurantgrpc "github.com/samuka7abr/larica/internal/restaurant/grpcapi"
 	restaurantpg "github.com/samuka7abr/larica/internal/restaurant/postgres"
 	drivers "github.com/samuka7abr/larica/internal/simulator"
 	"github.com/samuka7abr/larica/internal/simulator/routes"
@@ -67,6 +69,7 @@ type system struct {
 	orders    *orderapp.Service
 	orderDB   *pgxpool.Pool
 	paymentDB *pgxpool.Pool
+	menu      *restaurantapp.Menu
 }
 
 // start runs the four services until the end of the test. The topics and the
@@ -89,7 +92,7 @@ func start(t *testing.T, c config) *system {
 	s.orderDB = s.database(orderpg.Migrate)
 	store := orderpg.NewStore(s.orderDB, uuid.New)
 	timeouts := order.Timeouts{Payment: patience, Restaurant: patience, Delivery: patience}
-	s.orders = orderapp.NewService(store, catalog.Default(), timeouts, uuid.New, time.Now)
+	s.orders = orderapp.NewService(store, s.restaurant(c), timeouts, uuid.New, time.Now)
 	saga := orderapp.NewSaga(store, timeouts, time.Now)
 	s.run("order", s.orderDB, orderevents.Routes(saga.Apply)...)
 
@@ -103,18 +106,39 @@ func start(t *testing.T, c config) *system {
 	}
 	s.run("payment", s.paymentDB, paymentevents.Route(paymentapp.NewService(provider, uuid.New, time.Now)))
 
-	s.restaurant(c)
 	s.delivery(c)
 	return s
 }
 
-// restaurant runs the service with the restaurants answering by themselves.
-func (s *system) restaurant(c config) {
+// restaurant runs the service with the restaurants answering by themselves,
+// and returns the client that Order asks for the prices.
+func (s *system) restaurant(c config) *restaurantclient.Catalog {
 	s.t.Helper()
 	pool := s.database(restaurantpg.Migrate)
 	approvals := restaurantapp.NewApprovals(pool, uuid.New, time.Now)
 	s.run("restaurant", pool, restaurantevents.Route(approvals))
 	s.background(restaurantapp.NewAutoAnswer(approvals, 0, c.rejectRate).Run)
+
+	tokens, err := auth.NewTokens(rand.Text()+rand.Text(), auth.Service, time.Now)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	s.menu = restaurantapp.NewMenu(restaurantpg.NewStore(pool))
+	address, listening := testenv.FreeAddress(s.t), make(chan struct{})
+	s.background(func(ctx context.Context) error {
+		return rpc.Serve(ctx, address, tokens, restaurantgrpc.Register(s.menu), func() { close(listening) })
+	})
+	select {
+	case <-listening:
+	case <-time.After(patience):
+		s.t.Fatal("the restaurant does not listen")
+	}
+	client, err := restaurantclient.Dial(address, tokens)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	s.t.Cleanup(func() { _ = client.Close() })
+	return client
 }
 
 // delivery runs the service and the simulated drivers, which talk to it over
@@ -280,6 +304,30 @@ func TestSaga(t *testing.T) {
 				t.Errorf("the provider did %d operations, want %d, %v", operations, tt.operations, err)
 			}
 		})
+	}
+}
+
+// The order keeps the price it was created with.
+func TestANewPriceIsOnlyForTheNextOrder(t *testing.T) {
+	s := start(t, config{})
+	total := func(id uuid.UUID) int64 {
+		o, err := s.orders.Get(t.Context(), "alice", id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return o.TotalCents
+	}
+	before := s.create(t.Context())
+	old := total(before)
+	burger := restaurant.Item{ID: "classic-burger", Name: "Classic burger", PriceCents: old + 100, Available: true}
+	if err := s.menu.SaveItem(t.Context(), "burger-house", burger); err != nil {
+		t.Fatal(err)
+	}
+	after := s.create(t.Context())
+	s.waitFinal(before)
+	s.waitFinal(after)
+	if total(before) != old || total(after) != old+100 {
+		t.Errorf("got totals %d and %d, want %d and %d", total(before), total(after), old, old+100)
 	}
 }
 
