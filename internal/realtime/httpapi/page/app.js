@@ -1,7 +1,10 @@
-// Makes one order, with order.js, and follows it: reads the server-sent events with fetch, which can send the
-// token in a header, and keeps what it knows in sessionStorage.
+// Moves between the screens and follows one order: reads the server-sent events
+// with fetch, which can send the token in a header, and keeps what it knows in
+// sessionStorage.
 
-import { reais, showOrderForm } from './order.js';
+import { icon } from './icons.js';
+import { createMap } from './map.js';
+import { createShop, meters, reais } from './order.js';
 
 const STORE = 'larica.tracking';
 const SILENCE_LIMIT = 40_000; // the server writes at least every 15 s
@@ -29,7 +32,6 @@ const CANCEL_REASONS = {
 };
 
 const byId = (id) => document.getElementById(id);
-const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const isFinal = (status) => status === 'delivered' || status === 'cancelled';
 const meta = (name) => document.querySelector(`meta[name="${name}"]`).content;
 const apis = { order: meta('order-api-url'), restaurant: meta('restaurant-api-url') };
@@ -61,83 +63,34 @@ const save = () => sessionStorage.setItem(STORE, JSON.stringify(state));
 // A new link opened in the same tab only changes the fragment.
 addEventListener('hashchange', () => location.reload());
 
-// Map
+const main = document.querySelector('main');
+const map = createMap(byId('map'), meta('map-tile-url'), (following) => {
+  byId('recenter').hidden = following;
+});
 
-const map = L.map('map', { zoomSnap: 0.5, zoomControl: false }).setView([-23.55, -46.63], 13);
-// Below, because the arrival notice covers the top.
-L.control.zoom({ position: 'bottomright', zoomInTitle: 'Aproximar', zoomOutTitle: 'Afastar' }).addTo(map);
-map.attributionControl.setPrefix(false);
-map.attributionControl.addAttribution(
-  '<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a>',
-);
-const tileURL = meta('map-tile-url');
-if (tileURL) {
-  // The policy of the OpenStreetMap servers requires a Referer. Only the origin
-  // of this page is sent to them.
-  L.tileLayer(tileURL, { maxZoom: 19, referrerPolicy: 'origin' }).addTo(map);
-}
+// Screens
 
-const svg = (path) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>`;
-const ICONS = {
-  pickup: { title: 'Restaurante', html: svg('M7 2v8m-3-8v5a3 3 0 0 0 6 0V2M7 10v12M17 22V2c-3 2-4 5-4 9h4') },
-  dropoff: { title: 'Seu endereço', html: svg('M3 11l9-8 9 8M5 10v11h14V10M10 21v-6h4v6') },
-  driver: { title: 'Entregador', html: svg('M9 17a3 3 0 1 1-6 0 3 3 0 0 1 6 0M21 17a3 3 0 1 1-6 0 3 3 0 0 1 6 0M9 17h5c0-3 2-5 4-4L15 5h-3M4 13c1-3 6-3 7 0') },
-};
-const markers = {};
-
-function marker(kind, point) {
-  markers[kind] = L.marker([point.latitude, point.longitude], {
-    icon: L.divIcon({ className: `pin pin-${kind}`, html: ICONS[kind].html, iconSize: [40, 40] }),
-    title: ICONS[kind].title,
-    interactive: false,
-    keyboard: false,
-    zIndexOffset: kind === 'driver' ? 1000 : 0,
-  }).addTo(map);
-}
-
-function removeMarker(kind) {
-  markers[kind]?.remove();
-  delete markers[kind];
-}
-
-let framed = '';
-// Moves the camera only when something new appears or leaves the view.
-function frameMarkers() {
-  const kinds = Object.keys(markers).sort().join();
-  const points = Object.values(markers).map((m) => m.getLatLng());
-  if (!points.length) return;
-  map.invalidateSize({ animate: false }); // the text below may have changed its height
-  if (kinds === framed && points.every((p) => map.getBounds().contains(p))) return;
-  framed = kinds;
-  map.fitBounds(L.latLngBounds(points), { padding: [56, 56], maxZoom: 16, animate: false });
-}
-
-let animation = 0;
-let lastRecorded = 0;
-// Positions arrive every few seconds, and the driver glides between them.
-function moveDriver(position) {
-  const recorded = Date.parse(position.recorded_at);
-  const duration = Math.min(Math.max(recorded - lastRecorded, 500), 4000);
-  lastRecorded = recorded;
-  if (!markers.driver) {
-    marker('driver', position);
-    frameMarkers();
-    return;
+function show(view) {
+  if (main.dataset.view === view) return;
+  main.dataset.view = view;
+  for (const section of document.querySelectorAll('.view')) section.hidden = section.id !== `view-${view}`;
+  for (const tab of document.querySelectorAll('.tabs button')) {
+    const current = tab.dataset.tab === view || (tab.dataset.tab === 'home' && view === 'menu');
+    if (current) tab.setAttribute('aria-current', 'page');
+    else tab.removeAttribute('aria-current');
   }
-  cancelAnimationFrame(animation);
-  const from = markers.driver.getLatLng();
-  const to = L.latLng(position.latitude, position.longitude);
-  const start = performance.now();
-  const step = (now) => {
-    const done = reducedMotion.matches ? 1 : Math.min(Math.max((now - start) / duration, 0), 1);
-    markers.driver.setLatLng([from.lat + (to.lat - from.lat) * done, from.lng + (to.lng - from.lng) * done]);
-    if (done < 1) animation = requestAnimationFrame(step);
-    else frameMarkers();
-  };
-  step(start);
+  byId(`view-${view}`).scrollTop = 0;
+  shop?.enter(view);
+  map.frame(true);
 }
 
-// Screen
+for (const element of document.querySelectorAll('[data-icon]')) {
+  element.insertAdjacentHTML('afterbegin', icon(element.dataset.icon));
+}
+for (const element of document.querySelectorAll('[data-tab]')) {
+  element.addEventListener('click', () => show(element.dataset.tab));
+}
+byId('recenter').addEventListener('click', () => map.frame(true));
 
 function write(title, detail) {
   // Writing the same text again would make a screen reader repeat it.
@@ -147,6 +100,26 @@ function write(title, detail) {
 
 function connection(text) {
   if (byId('connection').textContent !== text) byId('connection').textContent = text;
+  main.classList.toggle('stale', Boolean(text));
+}
+
+function distance() {
+  if (state.status !== 'picked_up' || !state.position || !state.dropoff) return '';
+  return `A ${meters(state.position, state.dropoff)} de você, em linha reta`;
+}
+
+function summary() {
+  const made = state.summary;
+  byId('summary').hidden = !made;
+  if (!made) return;
+  byId('summary-from').textContent = made.restaurant;
+  byId('summary-items').replaceChildren(
+    ...made.items.map((item) => {
+      const row = document.createElement('li');
+      row.textContent = `${item.quantity} × ${item.name}`;
+      return row;
+    }),
+  );
 }
 
 function render() {
@@ -155,7 +128,10 @@ function render() {
     const reason = CANCEL_REASONS[state.cancelReason];
     write(known.title, [reason, known.detail].filter(Boolean).join(' '));
   }
+  main.dataset.status = state.status ?? '';
   byId('total').textContent = state.total ? `Total: ${reais(state.total)}` : '';
+  byId('distance').textContent = distance();
+  summary();
   const step = known?.step;
   byId('steps').hidden = step === undefined;
   [...byId('steps').children].forEach((item, i) => {
@@ -164,17 +140,15 @@ function render() {
     else item.removeAttribute('aria-current');
   });
 
-  for (const kind of ['pickup', 'dropoff']) {
-    if (state[kind] && !markers[kind]) marker(kind, state[kind]);
-  }
+  if (state.pickup && !map.has('pickup')) map.pin('pickup', state.pickup, { drawing: 'store', title: 'Restaurante' });
+  if (state.dropoff && !map.has('dropoff')) map.pin('dropoff', state.dropoff, { drawing: 'home', title: 'Seu endereço' });
   if (state.status !== 'picked_up') {
-    cancelAnimationFrame(animation);
-    removeMarker('driver');
+    map.stopDriving();
     byId('notice').replaceChildren();
-  } else if (state.position && !markers.driver) {
-    moveDriver(state.position);
+  } else if (state.position && !map.has('driver')) {
+    map.drive(state.position);
   }
-  frameMarkers();
+  map.frame();
 }
 
 // Shown once for an order: not again after a reconnection or a reload.
@@ -190,6 +164,7 @@ function announceArrival() {
   close.textContent = 'Ok';
   close.addEventListener('click', () => byId('notice').replaceChildren());
   byId('notice').replaceChildren(title, text, close);
+  navigator.vibrate?.(200);
 }
 
 // Stream
@@ -208,7 +183,10 @@ function handle({ event, id, data }) {
     announceArrival();
   } else if (event === 'location' && !isFinal(state.status)) {
     state.position = content;
-    if (state.status === 'picked_up') moveDriver(content);
+    if (state.status === 'picked_up') {
+      byId('distance').textContent = distance(); // before the camera looks at its space
+      map.drive(content);
+    }
   }
   if (id) state.lastId = id;
   save();
@@ -247,14 +225,34 @@ function expire() {
   save();
   connection('');
   byId('notice').replaceChildren();
-  closeForm();
+  main.dataset.nav = 'off';
+  show('order');
   write('Seu link expirou', 'Abra de novo o link de acompanhamento que você recebeu.');
 }
+
+// Ends the wait between two attempts, and the connection in use.
+let wake = () => {};
+let drop = () => {};
+const pause = (delay) =>
+  new Promise((resolve) => {
+    const timer = setTimeout(resolve, delay);
+    wake = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+  });
+// The browser knows before the silence limit that the network left or is back.
+addEventListener('offline', () => drop());
+addEventListener('online', () => wake());
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') wake();
+});
 
 async function follow() {
   let failures = 0;
   while (!isFinal(state.status)) {
     const abort = new AbortController();
+    drop = () => abort.abort();
     let silence;
     const alive = () => {
       clearTimeout(silence);
@@ -287,60 +285,52 @@ async function follow() {
       abort.abort();
     }
     if (isFinal(state.status)) break;
-    connection('Reconectando…');
+    connection(navigator.onLine ? 'Reconectando…' : 'Sem internet');
     // An order made here a moment ago may not have reached the gateway yet.
     if (notFound && (!state.total || failures > 3)) write('Não encontramos este pedido', 'Vamos tentar de novo em instantes.');
     // Exponential, with jitter so that the clients do not come back together.
     const delay = Math.min(BACKOFF_FIRST * 2 ** failures++, BACKOFF_LAST);
-    await new Promise((resolve) => setTimeout(resolve, delay * (0.5 + Math.random() / 2)));
+    await pause(delay * (0.5 + Math.random() / 2));
   }
   connection('');
 }
 
 // Order
 
-function closeForm() {
-  byId('order')?.remove();
-  document.querySelector('main').classList.remove('ordering');
-}
-
-function placed({ id, total, pickup, dropoff }) {
-  Object.assign(state, { order: id, total, pickup, dropoff });
+function placed({ id, total, pickup, dropoff, summary: made }) {
+  Object.assign(state, { order: id, total, pickup, dropoff, summary: made });
   delete state.draft;
+  delete state.cart;
   save();
-  closeForm();
+  map.removePin('pickup');
+  map.removePin('dropoff');
+  shop.lock();
   write('Procurando o seu pedido…', '');
+  show('order');
   render();
   connection('Conectando…');
   follow();
 }
 
-// Moves the two pins of the order being made.
-function placePins(pickup, dropoff) {
-  removeMarker('pickup');
-  removeMarker('dropoff');
-  if (pickup) marker('pickup', pickup);
-  marker('dropoff', dropoff);
-  frameMarkers();
-}
+const shop = canOrder ? createShop({ apis, state, save, map, show, onPlaced: placed, onExpired: expire }) : null;
+main.dataset.nav = shop && !state.expired && (state.order || state.token) ? 'on' : 'off';
 
-function order() {
-  write('Faça o seu pedido', '');
-  document.querySelector('main').classList.add('ordering');
-  showOrderForm({ apis, state, save, map, place: placePins, onPlaced: placed, onExpired: expire });
-}
-
-render();
-if (isFinal(state.status)) {
-  // Nothing else will happen.
-} else if (state.expired) {
-  expire();
-} else if (!state.token || (!state.order && !canOrder)) {
-  write('Abra o link do seu pedido', 'Use o link de acompanhamento que você recebeu.');
-} else if (canOrder && !state.order) {
-  order();
+if (shop && state.token && !state.order && !state.expired) {
+  write('Nenhum pedido ainda', 'Quando você fizer um pedido, ele aparece aqui.');
+  byId('choose').hidden = false;
+  show('home');
 } else {
-  if (!state.status) write('Procurando o seu pedido…', '');
-  connection('Conectando…');
-  follow();
+  show('order');
+  render();
+  if (isFinal(state.status)) {
+    // Nothing else will happen.
+  } else if (state.expired) {
+    expire();
+  } else if (!state.token || !state.order) {
+    write('Abra o link do seu pedido', 'Use o link de acompanhamento que você recebeu.');
+  } else {
+    if (!state.status) write('Procurando o seu pedido…', '');
+    connection('Conectando…');
+    follow();
+  }
 }

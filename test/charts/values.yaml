@@ -1,6 +1,0 @@
-# What has no default, because it depends on the environment.
-common:
-  image:
-    tag: 0123456789abcdef0123456789abcdef01234567
-  kafka:
-    brokers: kafka:9092

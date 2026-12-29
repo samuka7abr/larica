@@ -74,6 +74,21 @@ func TestServiceKilled(t *testing.T) {
 	}
 }
 
+// Every service is stopped and started again, one after the other, as a new
+// version of the whole system would do.
+func TestRollingRestart(t *testing.T) {
+	l := startLoad(t)
+	l.waitAccepted(t, 10)
+	for _, service := range []string{"order", "payment", "restaurant", "delivery", "notification", "realtime", "simulator"} {
+		restore := restorer(t, service)
+		compose(t, nil, "restart", service)
+		restore()
+		l.waitAccepted(t, 2)
+	}
+	// The positions of the drivers stop with delivery and with the simulator.
+	l.verify(t, false)
+}
+
 func TestKafkaDown(t *testing.T) {
 	l := startLoad(t)
 	orders := database(t, "order")

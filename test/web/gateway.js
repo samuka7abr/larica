@@ -12,7 +12,7 @@ export const TOKEN = 'header.fake-token-of-the-tests.signature';
 export const PICKUP = { latitude: -23.561, longitude: -46.656 };
 export const DROPOFF = { latitude: -23.548, longitude: -46.638 };
 
-class Gateway {
+export class Gateway {
   requests = []; // every request, to know what was in URLs and headers
   streams = []; // the requests for events, in the order of arrival
   answer = 200; // of the next requests for events

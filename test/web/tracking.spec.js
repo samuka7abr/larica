@@ -43,7 +43,7 @@ test('shows the status and the progress of the order', async ({ page, gateway })
   await expect(title(page)).toHaveText('Entregador a caminho do restaurante');
   stream.status('refunding', { cancel_reason: 'no_driver_available' });
   await expect(page.locator('#detail')).toHaveText('Não encontramos um entregador. Estamos devolvendo o seu dinheiro.');
-  await expect(page.getByRole('list')).toBeHidden();
+  await expect(page.getByRole('list', { name: 'Andamento do pedido' })).toBeHidden();
 });
 
 test('the marker glides to each new position', async ({ page, gateway }) => {
@@ -110,6 +110,24 @@ test('the arrival is announced once, across reconnections and reloads', async ({
   third.status('delivered');
   await expect(title(page)).toHaveText('Pedido entregue');
   await expect(notice(page)).toBeHidden();
+});
+
+test('a camera moved by hand stays until it is asked back', async ({ page, gateway }) => {
+  const stream = await onTheWay(page, gateway);
+  const recenter = page.getByRole('button', { name: 'Centralizar' });
+  await expect(recenter).toBeHidden();
+  await page.getByRole('button', { name: 'Aproximar' }).click();
+  await expect(recenter).toBeVisible();
+  stream.location(between(0.5), 4);
+  await expect(recenter).toBeVisible();
+  await recenter.click();
+  await expect(recenter).toBeHidden();
+});
+
+test('the distance to the driver is said', async ({ page, gateway }) => {
+  const stream = await onTheWay(page, gateway);
+  stream.location(between(0.9), 4);
+  await expect(page.locator('#distance')).toHaveText('A 230 m de você, em linha reta');
 });
 
 test('the token leaves the address bar and only goes in the header', async ({ page, gateway }) => {
@@ -241,9 +259,5 @@ for (const scheme of ['light', 'dark']) {
     stream.nearby();
     await expect(notice(page)).toBeVisible();
     expect(await page.evaluate(() => [document.documentElement.scrollWidth <= innerWidth, document.documentElement.scrollHeight <= innerHeight])).toEqual([true, true]);
-    if (process.env.SCREENSHOTS) {
-      await page.waitForFunction(() => document.getAnimations().length === 0);
-      await page.screenshot({ path: `${process.env.SCREENSHOTS}/page-${scheme}.png` });
-    }
   });
 }

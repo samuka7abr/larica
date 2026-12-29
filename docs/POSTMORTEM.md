@@ -2,6 +2,8 @@
 
 Sem culpados. O ambiente era de teste, num cluster kind descartável: nenhum cliente real foi afetado.
 
+> O cluster kind, os comandos `make kind*` e os arquivos de `deploy/` citados abaixo saíram deste repositório junto com a infraestrutura. O texto fica como registro da falha.
+
 | | |
 | --- | --- |
 | Data | 29/12/2026 (horários em UTC) |
@@ -57,7 +59,7 @@ O simulador anda 40 vezes mais rápido que uma moto (`SIM_SPEEDUP=40`) para os p
 | Ação | Estado |
 | --- | --- |
 | Subir o limite de velocidade no `kind` | Feito (M4/7) |
-| Cobrar o aviso de chegada no kind a cada PR que mexer no ambiente | Feito: o caos do kind roda no CI quando esses arquivos mudam |
+| Cobrar o aviso de chegada no kind a cada PR que mexer no ambiente | Feito na época. O caos do kind saiu deste repositório |
 | Subir o limite junto em qualquer outro ambiente com `SIM_SPEEDUP` alto | Limite conhecido: nada cobra isso |
 
 ## Outros achados da mesma sessão
@@ -68,4 +70,4 @@ O simulador anda 40 vezes mais rápido que uma moto (`SIM_SPEEDUP=40`) para os p
 
 ## O que esta execução não prova
 
-Um broker e um Postgres só: os testes provam recuperação, não alta disponibilidade. Os tempos são de uma máquina de 4 CPUs que divide tudo, e não valem para o EKS.
+Um broker e um Postgres só: os testes provam recuperação, não alta disponibilidade. Os tempos são de uma máquina de 4 CPUs que divide tudo, e não valem para produção.

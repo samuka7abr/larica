@@ -1,4 +1,0 @@
-apiVersion: v2
-name: larica
-description: Everything that Argo CD installs, one Application for each component
-version: 0.1.0
