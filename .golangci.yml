@@ -22,6 +22,8 @@ linters:
         order:
           files: ["**/internal/order/**"]
           deny:
+            - pkg: github.com/samuka7abr/larica/internal/invariants
+              desc: it is a test tool
             - pkg: github.com/samuka7abr/larica/internal/payment
               desc: services only talk through Kafka
             - pkg: github.com/samuka7abr/larica/internal/restaurant
@@ -37,6 +39,8 @@ linters:
         payment:
           files: ["**/internal/payment/**"]
           deny:
+            - pkg: github.com/samuka7abr/larica/internal/invariants
+              desc: it is a test tool
             - pkg: github.com/samuka7abr/larica/internal/order
               desc: services only talk through Kafka
             - pkg: github.com/samuka7abr/larica/internal/restaurant
@@ -52,6 +56,8 @@ linters:
         restaurant:
           files: ["**/internal/restaurant/**"]
           deny:
+            - pkg: github.com/samuka7abr/larica/internal/invariants
+              desc: it is a test tool
             - pkg: github.com/samuka7abr/larica/internal/order
               desc: services only talk through Kafka
             - pkg: github.com/samuka7abr/larica/internal/payment
@@ -67,6 +73,8 @@ linters:
         delivery:
           files: ["**/internal/delivery/**"]
           deny:
+            - pkg: github.com/samuka7abr/larica/internal/invariants
+              desc: it is a test tool
             - pkg: github.com/samuka7abr/larica/internal/order
               desc: services only talk through Kafka
             - pkg: github.com/samuka7abr/larica/internal/payment
@@ -97,6 +105,8 @@ linters:
         realtime:
           files: ["**/internal/realtime/**"]
           deny:
+            - pkg: github.com/samuka7abr/larica/internal/invariants
+              desc: it is a test tool
             - pkg: github.com/samuka7abr/larica/internal/order
               desc: services only talk through Kafka
             - pkg: github.com/samuka7abr/larica/internal/payment
@@ -136,6 +146,26 @@ linters:
               desc: belongs in internal/realtime/events
             - pkg: github.com/samuka7abr/larica/internal/platform
               desc: belongs in an adapter
+        # Only its command imports the verifier, and it imports no service: it
+        # knows their tables and topics by name.
+        invariants:
+          files: ["**/internal/invariants/**", "**/cmd/invariants/**"]
+          deny:
+            - pkg: github.com/samuka7abr/larica/internal/order
+              desc: the verifier looks from the outside
+            - pkg: github.com/samuka7abr/larica/internal/payment
+              desc: the verifier looks from the outside
+            - pkg: github.com/samuka7abr/larica/internal/restaurant
+              desc: the verifier looks from the outside
+            - pkg: github.com/samuka7abr/larica/internal/delivery
+              desc: the verifier looks from the outside
+            - pkg: github.com/samuka7abr/larica/internal/realtime
+              desc: the verifier looks from the outside
+        nobody-imports-invariants:
+          files: ["**/internal/platform/**", "**/cmd/**", "**/test/**", "!**/cmd/invariants/**"]
+          deny:
+            - pkg: github.com/samuka7abr/larica/internal/invariants
+              desc: it is a test tool
     forbidigo:
       forbid:
         - pattern: ^time\.Sleep$
