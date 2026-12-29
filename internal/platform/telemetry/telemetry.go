@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"slices"
+	"strings"
 
 	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
@@ -85,13 +86,16 @@ func Extract(ctx context.Context, meta *commonv1.EventMetadata) context.Context 
 }
 
 // HTTPHandler starts a trace for each request, except those of the
-// infrastructure. The trace sent by the client is only linked: anyone can call a public API.
+// infrastructure and those that stay open to follow an order: one span would
+// last as long as the delivery. The trace sent by the client is only linked:
+// anyone can call a public API.
 func HTTPHandler(next http.Handler) http.Handler {
 	return otelhttp.NewHandler(next, "http",
 		otelhttp.WithPropagators(propagator),
 		otelhttp.WithPublicEndpointFn(func(*http.Request) bool { return true }),
 		otelhttp.WithFilter(func(r *http.Request) bool {
-			return !slices.Contains([]string{"/healthz", "/readyz", "/metrics"}, r.URL.Path)
+			return !slices.Contains([]string{"/healthz", "/readyz", "/metrics"}, r.URL.Path) &&
+				!strings.HasPrefix(r.URL.Path, "/tracking/")
 		}),
 	)
 }

@@ -140,6 +140,10 @@ func (s *Service) apply(ctx context.Context, tx pgx.Tx, d delivery.Delivery, tra
 		}
 		log = log.With("event_id", message.EventID)
 	}
+	if d.Status == previous {
+		log.InfoContext(ctx, "driver arrived")
+		return nil
+	}
 	log.InfoContext(ctx, "delivery "+string(d.Status))
 	return nil
 }

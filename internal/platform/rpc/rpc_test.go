@@ -44,11 +44,16 @@ func (f *fake) Watch(_ *grpc_health_v1.HealthCheckRequest, stream grpc.ServerStr
 
 func issue(t *testing.T, audience auth.Audience, subject string) string {
 	t.Helper()
+	return issueFor(t, audience, subject, time.Hour)
+}
+
+func issueFor(t *testing.T, audience auth.Audience, subject string, ttl time.Duration) string {
+	t.Helper()
 	tokens, err := auth.NewTokens(secret, audience, time.Now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	token, err := tokens.Issue(subject, time.Hour)
+	token, err := tokens.Issue(subject, ttl)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -162,6 +167,23 @@ func TestStopWaitsForCallsAndEndsStreams(t *testing.T) {
 	}
 	if err := <-stopped; err != nil || time.Since(began) >= service.ShutdownTimeout {
 		t.Errorf("got %v after %s", err, time.Since(began))
+	}
+}
+
+func TestStreamEndsWithTheToken(t *testing.T) {
+	client, _ := serve(t, &fake{stream: func(ctx context.Context) { <-ctx.Done() }})
+	const ttl = 2 * time.Second // the token has no fractions of a second
+	began := time.Now()
+	err := watch(as(t.Context(), "Bearer "+issueFor(t, auth.Driver, "ana", ttl)), client)
+	if status.Code(err) != codes.Unauthenticated || time.Since(began) > ttl+time.Second {
+		t.Errorf("ended with %v after %s", err, time.Since(began))
+	}
+
+	// The deadline of the client is another matter.
+	ctx, cancel := context.WithTimeout(as(t.Context(), "Bearer "+issue(t, auth.Driver, "ana")), 100*time.Millisecond)
+	defer cancel()
+	if err := watch(ctx, client); status.Code(err) != codes.DeadlineExceeded {
+		t.Errorf("got %v", err)
 	}
 }
 
