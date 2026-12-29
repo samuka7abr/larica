@@ -112,10 +112,11 @@ func TestUnstableProvider(t *testing.T) {
 
 // groups has the topics read by each service.
 var groups = map[string][]string{
-	"order":      {"payments", "restaurants", "deliveries"},
-	"payment":    {"orders"},
-	"restaurant": {"orders"},
-	"delivery":   {"orders"},
+	"order":        {"payments", "restaurants", "deliveries"},
+	"payment":      {"orders"},
+	"restaurant":   {"orders"},
+	"delivery":     {"orders"},
+	"notification": {"orders", "deliveries"},
 }
 
 // waitIdle waits until every service has read everything.
