@@ -1,5 +1,7 @@
-// Follows one order: reads the server-sent events with fetch, which can send the
+// Makes one order, with order.js, and follows it: reads the server-sent events with fetch, which can send the
 // token in a header, and keeps what it knows in sessionStorage.
+
+import { reais, showOrderForm } from './order.js';
 
 const STORE = 'larica.tracking';
 const SILENCE_LIMIT = 40_000; // the server writes at least every 15 s
@@ -29,9 +31,13 @@ const CANCEL_REASONS = {
 const byId = (id) => document.getElementById(id);
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const isFinal = (status) => status === 'delivered' || status === 'cancelled';
+const meta = (name) => document.querySelector(`meta[name="${name}"]`).content;
+const apis = { order: meta('order-api-url'), restaurant: meta('restaurant-api-url') };
+const canOrder = Boolean(apis.order && apis.restaurant);
 
-// The link is /tracking/#order=<id>&token=<jwt>. What follows the # never
-// reaches the server, and leaves the address bar before anything else happens.
+// The link is /tracking/#order=<id>&token=<jwt> to follow an order, and
+// /tracking/#token=<jwt> to make one. What follows the # never reaches the
+// server, and leaves the address bar before anything else happens.
 function takeLink() {
   const link = new URLSearchParams(location.hash.slice(1));
   if (location.hash) history.replaceState(null, '', location.pathname);
@@ -41,6 +47,9 @@ function takeLink() {
   if (order && token) {
     if (saved.order !== order) saved = { order };
     saved.token = token;
+    delete saved.expired;
+  } else if (token && canOrder) {
+    if (saved.order || saved.token !== token) saved = { token };
     delete saved.expired;
   }
   sessionStorage.setItem(STORE, JSON.stringify(saved));
@@ -61,7 +70,7 @@ map.attributionControl.setPrefix(false);
 map.attributionControl.addAttribution(
   '<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a>',
 );
-const tileURL = document.querySelector('meta[name="map-tile-url"]').content;
+const tileURL = meta('map-tile-url');
 if (tileURL) {
   // The policy of the OpenStreetMap servers requires a Referer. Only the origin
   // of this page is sent to them.
@@ -146,6 +155,7 @@ function render() {
     const reason = CANCEL_REASONS[state.cancelReason];
     write(known.title, [reason, known.detail].filter(Boolean).join(' '));
   }
+  byId('total').textContent = state.total ? `Total: ${reais(state.total)}` : '';
   const step = known?.step;
   byId('steps').hidden = step === undefined;
   [...byId('steps').children].forEach((item, i) => {
@@ -237,6 +247,7 @@ function expire() {
   save();
   connection('');
   byId('notice').replaceChildren();
+  closeForm();
   write('Seu link expirou', 'Abra de novo o link de acompanhamento que você recebeu.');
 }
 
@@ -277,7 +288,8 @@ async function follow() {
     }
     if (isFinal(state.status)) break;
     connection('Reconectando…');
-    if (notFound) write('Não encontramos este pedido', 'Vamos tentar de novo em instantes.');
+    // An order made here a moment ago may not have reached the gateway yet.
+    if (notFound && (!state.total || failures > 3)) write('Não encontramos este pedido', 'Vamos tentar de novo em instantes.');
     // Exponential, with jitter so that the clients do not come back together.
     const delay = Math.min(BACKOFF_FIRST * 2 ** failures++, BACKOFF_LAST);
     await new Promise((resolve) => setTimeout(resolve, delay * (0.5 + Math.random() / 2)));
@@ -285,13 +297,48 @@ async function follow() {
   connection('');
 }
 
+// Order
+
+function closeForm() {
+  byId('order')?.remove();
+  document.querySelector('main').classList.remove('ordering');
+}
+
+function placed({ id, total, pickup, dropoff }) {
+  Object.assign(state, { order: id, total, pickup, dropoff });
+  delete state.draft;
+  save();
+  closeForm();
+  write('Procurando o seu pedido…', '');
+  render();
+  connection('Conectando…');
+  follow();
+}
+
+// Moves the two pins of the order being made.
+function placePins(pickup, dropoff) {
+  removeMarker('pickup');
+  removeMarker('dropoff');
+  if (pickup) marker('pickup', pickup);
+  marker('dropoff', dropoff);
+  frameMarkers();
+}
+
+function order() {
+  write('Faça o seu pedido', '');
+  document.querySelector('main').classList.add('ordering');
+  showOrderForm({ apis, state, save, map, place: placePins, onPlaced: placed, onExpired: expire });
+}
+
 render();
 if (isFinal(state.status)) {
   // Nothing else will happen.
 } else if (state.expired) {
   expire();
-} else if (!state.token) {
+} else if (!state.token || (!state.order && !canOrder)) {
   write('Abra o link do seu pedido', 'Use o link de acompanhamento que você recebeu.');
+} else if (canOrder && !state.order) {
+  order();
 } else {
   if (!state.status) write('Procurando o seu pedido…', '');
   connection('Conectando…');
