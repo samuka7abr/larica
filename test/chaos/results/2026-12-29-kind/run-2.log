@@ -1,0 +1,37 @@
+# Run 2, same cluster and command, after the fix.
+    kind_outbox_test.go:70: the outbox of order-55549fdbdb-t8tx4 went to the replacement, order-55549fdbdb-8l9rq, after 1.4s
+    kind_outbox_test.go:73: 18 orders judged, 18 accepted, 0 requests failed, 0 violations, checked 36s after the load
+    kind_outbox_test.go:70: the outbox of payment-68c67577c-hk2tc went to the replacement, payment-68c67577c-gn7km, after 600ms
+    kind_outbox_test.go:73: 17 orders judged, 17 accepted, 0 requests failed, 0 violations, checked 18s after the load
+    kind_outbox_test.go:70: the outbox of restaurant-f5b5b6c7f-789j5 went to the replacement, restaurant-f5b5b6c7f-jbg85, after 400ms
+    kind_outbox_test.go:73: 16 orders judged, 16 accepted, 0 requests failed, 0 violations, checked 18s after the load
+    kind_outbox_test.go:70: the outbox of delivery-6f86dffbb-gbpdc went to the replacement, delivery-6f86dffbb-kgd59, after 500ms
+    kind_outbox_test.go:73: 17 orders judged, 17 accepted, 0 requests failed, 0 violations, checked 18s after the load
+--- PASS: TestKindRelayPodKilled (127.08s)
+    --- PASS: TestKindRelayPodKilled/order (45.83s)
+    --- PASS: TestKindRelayPodKilled/payment (27.33s)
+    --- PASS: TestKindRelayPodKilled/restaurant (26.69s)
+    --- PASS: TestKindRelayPodKilled/delivery (27.23s)
+    kind_pods_test.go:28: another pod of strimzi.io/name=larica-kafka was ready 4s after the delete
+    kind_pods_test.go:28: 24 orders judged, 24 accepted, 0 requests failed, 0 violations, checked 22s after the load
+    kind_pods_test.go:56: another pod of app.kubernetes.io/name=postgres was ready 2m0s after the delete
+    kind_pods_test.go:56: 256 orders judged, 256 accepted, 1 requests failed, 0 violations, checked 18s after the load
+--- PASS: TestKindStatefulPodDeleted (182.07s)
+    --- PASS: TestKindStatefulPodDeleted/kafka (34.83s)
+    --- PASS: TestKindStatefulPodDeleted/postgres (147.24s)
+    kind_pods_test.go:104: 54 orders judged, 54 accepted, 0 requests failed, 0 violations, checked 34s after the load
+--- PASS: TestKindRollingRestart (61.83s)
+    kind_worker_test.go:90: larica-chaos-worker2 drained in 12s
+    kind_worker_test.go:97: realtime: at least 1 replicas available during the drain
+    kind_worker_test.go:97: order: at least 1 replicas available during the drain
+    kind_worker_test.go:97: payment: at least 1 replicas available during the drain
+    kind_worker_test.go:97: restaurant: at least 1 replicas available during the drain
+    kind_worker_test.go:97: delivery: at least 1 replicas available during the drain
+    kind_worker_test.go:109: 39 orders judged, 39 accepted, 0 requests failed, 0 violations, checked 26s after the load
+--- PASS: TestKindWorkerDrained (60.41s)
+# TestKindStatefulPodDeleted again, after the test got a 5 s limit per query.
+    kind_pods_test.go:28: another pod of strimzi.io/name=larica-kafka was ready 4s after the delete
+    kind_pods_test.go:28: 23 orders judged, 23 accepted, 0 requests failed, 0 violations, checked 18s after the load
+    kind_pods_test.go:56: another pod of app.kubernetes.io/name=postgres was ready 5s after the delete
+    kind_pods_test.go:56: 24 orders judged, 24 accepted, 2 requests failed, 0 violations, checked 18s after the load
+--- PASS: TestKindStatefulPodDeleted (62.20s)

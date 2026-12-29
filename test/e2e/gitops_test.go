@@ -45,8 +45,8 @@ func TestGitOpsPrometheusReadsTheServices(t *testing.T) {
 		if err := json.Unmarshal([]byte(kubectl(t, "get", "--raw", query)), &reply); err != nil {
 			return err
 		}
-		if len(reply.Data.Result) != 1 || reply.Data.Result[0].Value[1] != "6" {
-			return fmt.Errorf("services with a target up: %v, want 6", reply.Data.Result)
+		if len(reply.Data.Result) != 1 || reply.Data.Result[0].Value[1] != "7" {
+			return fmt.Errorf("services with a target up: %v, want 7", reply.Data.Result)
 		}
 		return nil
 	})

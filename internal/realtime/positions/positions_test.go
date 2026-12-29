@@ -136,13 +136,15 @@ func TestSlowFollowerHasOnlyTheNewest(t *testing.T) {
 	id := uuid.New()
 	slow, fast := hub.Follow(id), hub.Follow(id)
 	defer slow.Close()
-	defer fast.Close()
 	subscribers(t, redis, id, 1)
 	for i := 1; i <= 5; i++ {
 		publish(t, redis, id, message(t, float64(i), i))
 		for (<-fast.Positions()).Latitude != float64(i) { // the first ones may be read twice
 		}
 	}
+	// The last one may still be on its way to the slow follower. Close takes the
+	// lock that a delivery holds, so it returns after the delivery ended.
+	fast.Close()
 	expect(t, slow, 5)
 }
 

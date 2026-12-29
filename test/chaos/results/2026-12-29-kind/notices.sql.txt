@@ -1,0 +1,15 @@
+-- Delivery database of the cluster, after the two runs. The fix was applied at
+-- about 06:17 UTC on 2026-12-29.
+select case when requested_at < '2026-12-29 06:17:00' then 'before fix' else 'after fix' end as phase,
+       status, count(*) as deliveries, count(nearby_at) as noticed
+from deliveries group by 1, 2 order by 1 desc, 2;
+
+   phase    |  status   | deliveries | noticed
+------------+-----------+------------+---------
+ before fix | completed |        401 |      38
+ after fix  | completed |        488 |     488
+
+-- Order database: the 17 orders of the restaurant case of run 1.
+ count |             created_at, first and last             |    last updated_at     | average duration
+-------+----------------------------------------------------+------------------------+-----------------
+    17 | 06:09:59.228829 and 06:10:07.229503 UTC            | 06:10:24.188311 UTC    | 17.2 s

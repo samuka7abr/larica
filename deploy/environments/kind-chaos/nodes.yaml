@@ -1,0 +1,15 @@
+# Postgres for the verifier of the invariants, which runs outside. Never in a
+# real environment.
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres-node
+spec:
+  type: NodePort
+  selector:
+    app.kubernetes.io/name: postgres
+  ports:
+    - name: postgres
+      port: 5432
+      targetPort: postgres
+      nodePort: 30432
