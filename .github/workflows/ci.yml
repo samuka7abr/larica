@@ -108,6 +108,21 @@ jobs:
       - if: failure()
         run: make kind-logs
 
+  # A kind that gets everything from Git, by Argo CD, at the commit under test.
+  gitops:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: make gitops-e2e
+        env:
+          REVISION: ${{ github.event.pull_request.head.sha || github.sha }}
+      - if: failure()
+        run: make kind-logs
+
   # Builds and scans the image of each service. It runs on pull requests too and
   # has no permission to publish.
   images:
@@ -158,7 +173,7 @@ jobs:
 
   # Only on main, and only when every other job passed for the commit.
   publish:
-    needs: [lint, test, web, contracts, charts, e2e, kind, images]
+    needs: [lint, test, web, contracts, charts, e2e, kind, gitops, images]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
