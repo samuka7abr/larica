@@ -103,8 +103,12 @@ func writeLadder(line func(string, ...any), ladder string, results []Result) {
 			memory = name
 		}
 	}
-	line("Nesse degrau, maior CPU: %s (%.0f%%); maior RAM: %s (%.0f MiB); lag máximo: %.0f; conexões no Postgres: %d.\n",
-		cpu, last.Containers[cpu].CPU, memory, last.Containers[memory].MemoryMiB, last.MaxLag, last.Connections)
+	lag := fmt.Sprintf("%.0f", last.MaxLag)
+	if last.LagAt != "" {
+		lag += " (" + last.LagAt + ")"
+	}
+	line("Nesse degrau, maior CPU: %s (%.0f%%); maior RAM: %s (%.0f MiB); CPU somada no pico: %.0f%% (100%% é um núcleo); lag máximo: %s; conexões no Postgres: %d.\n",
+		cpu, last.Containers[cpu].CPU, memory, last.Containers[memory].MemoryMiB, last.TotalCPU, lag, last.Connections)
 	line("| Container | CPU no pico | RAM no pico |\n| --- | --- | --- |")
 	for _, name := range names {
 		line("| %s | %.0f%% | %.0f MiB |", name, last.Containers[name].CPU, last.Containers[name].MemoryMiB)

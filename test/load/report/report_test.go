@@ -16,6 +16,7 @@ func TestMarkdown(t *testing.T) {
 	ok := healthy(report.Step{Ladder: report.Orders, Rate: 10, Drivers: 300})
 	bad := healthy(report.Step{Ladder: report.Orders, Rate: 25, Drivers: 750})
 	bad.CreateP95, bad.MaxLag, bad.Connections = 812, 4200, 97
+	bad.LagAt, bad.TotalCPU = "order em payment.events", 390
 	bad.Containers = map[string]report.Usage{
 		"order-1":    {CPU: 180, MemoryMiB: 90},
 		"postgres-1": {CPU: 210, MemoryMiB: 512},
@@ -27,7 +28,7 @@ func TestMarkdown(t *testing.T) {
 		"| 10 | 300 | 40 | 0,20 | 0,00% | 1800 | 0 | 0 | ok |",
 		"| 25 | 750 | 812 |",
 		"Parou em **orders-25**", "p95 de `POST /orders` em 812 ms",
-		"maior CPU: postgres-1 (210%)", "maior RAM: kafka-1 (900 MiB)", "lag máximo: 4200", "conexões no Postgres: 97",
+		"maior CPU: postgres-1 (210%)", "maior RAM: kafka-1 (900 MiB)", "lag máximo: 4200 (order em payment.events)", "CPU somada no pico: 390%", "conexões no Postgres: 97",
 		"| order-1 | 180% | 90 MiB |",
 		"nenhum degrau foi rodado", // the drivers ladder
 	} {
