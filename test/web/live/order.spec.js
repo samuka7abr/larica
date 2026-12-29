@@ -13,7 +13,9 @@ test('chooses items, orders and sees the order move', async ({ page }) => {
     (url) => url.hostname !== 'localhost',
     (route) => route.abort(),
   );
-  const { stdout } = await promisify(execFile)('go', ['run', './cmd/token', '-customer', 'alice'], { cwd: root });
+  // The secret of the tokens is in .env, as scripts/demo.sh reads it.
+  const issue = 'set -a; . ./.env; go run ./cmd/token -customer alice';
+  const { stdout } = await promisify(execFile)('sh', ['-c', issue], { cwd: root });
   await page.goto(`http://localhost:8082/tracking/#token=${stdout.trim()}`);
 
   await page.getByLabel('Restaurante').selectOption('burger-house');
