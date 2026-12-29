@@ -5,6 +5,9 @@ version: 4.4.0
 brokers: 1
 partitions: 3
 
+# Listeners besides the one inside the cluster, as in the Kafka resource.
+extraListeners: []
+
 storage:
   size: 10Gi
   class: "" # empty uses the default of the cluster

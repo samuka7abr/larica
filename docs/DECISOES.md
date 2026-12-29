@@ -66,6 +66,14 @@ Registro curto do que foi decidido sem estar no PRD, para o autor auditar. Não 
 | 28/12/2026 | Posição lida da chave do Redis não entra na métrica de latência | Medir todo envio | Ela pode ter até 60 s e não mede a entrega de um ping |
 | 28/12/2026 | `make token` com `DRIVER` e `RESTAURANT` juntos vale o `DRIVER` | Recusar a combinação | Segue a regra que já valia entre `DRIVER` e `CUSTOMER` |
 | 28/12/2026 | Espalhamento fixo no library chart, com `maxSkew: 1` | Configurar no `values.yaml` | Nenhum ambiente pede outra coisa |
+| 29/12/2026 | Caos do kind num cluster próprio (`larica-chaos`), com portas diferentes e `make kind-chaos`, sobre o ambiente `kind` | Mudar o `make kind`, que ficaria mais pesado no CI | Só o caos precisa de três nós e de duas réplicas de tudo |
+| 29/12/2026 | O verificador lê o Postgres e o Kafka do kind por `NodePort`, só neste cluster; o chart do Kafka ganhou `extraListeners`, vazio por padrão | Rodar o verificador dentro do cluster | A imagem do verificador só entra na tarefa 10 |
+| 29/12/2026 | Duas réplicas de cada serviço, e uma do `simulator` | Dois simuladores | Dois simuladores fariam os mesmos entregadores |
+| 29/12/2026 | Postgres, Kafka e Redis ficam no primeiro worker, com o segundo isolado enquanto eles sobem; o dreno é do segundo | `nodeSelector` nos charts | O volume local prende o banco ao nó, e os charts não mudam |
+| 29/12/2026 | Depois de matar o pod que publica, vale qualquer outro pod assumir o lock: a outra réplica ou o substituto | Exigir a réplica que já existia | O `delete --force` ainda manda `SIGTERM`, e o substituto pode pedir o lock primeiro |
+| 29/12/2026 | O caos do kind roda no CI só quando os arquivos dele mudam, ou à mão | Fora do CI, como o `make chaos` | O Kafka é do Strimzi, e o teste apodreceria sem ninguém ver |
+| 29/12/2026 | No `kind`, o `delivery` aceita até 1.800 km/h, como no compose | Simulador mais lento | Com 150 km/h as posições eram recusadas e o aviso de chegada não saía |
+| 29/12/2026 | O teste do seguidor lento espera a entrega terminar antes de ler o dele, com a mesma asserção | Repetir o job no CI, ou ler até chegar a posição 5 | O teste falhava por corrida dele mesmo, e ler em laço afrouxaria o que ele prova |
 | 29/12/2026 | Antes do merge, o conjunto dos PRs revisados passa `make lint test charts` na máquina do agente; o e2e roda no CI de cada PR | Rodar o e2e na máquina do agente | O build das imagens não confia no proxy do ambiente do agente |
 | 29/12/2026 | O kind ganha Redis, simulador e o gRPC do Delivery por manifestos simples já na troca do stub | Manter o stub no kind até a tarefa 13 | O `cmd/delivery` é um só, e sem eles o job `kind` pararia de entregar. A tarefa 13 troca por charts |
 | 29/12/2026 | `DRIVER_SEARCH_TIMEOUT` (2 min) e `PICKUP_TIMEOUT` (15 min) configuram os prazos do Delivery | Constantes no código | O e2e testa o pedido sem entregador sem esperar 2 minutos |
