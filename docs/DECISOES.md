@@ -103,6 +103,7 @@ Registro curto do que foi decidido sem estar no PRD, para o autor auditar. Não 
 | 29/12/2026 | O verificador lê o Postgres e o Kafka do kind por `NodePort`, só neste cluster; o chart do Kafka ganhou `extraListeners`, vazio por padrão | Rodar o verificador dentro do cluster | A imagem do verificador só entra na tarefa 10 |
 | 29/12/2026 | Duas réplicas de cada serviço, e uma do `simulator` | Dois simuladores | Dois simuladores fariam os mesmos entregadores |
 | 29/12/2026 | Postgres, Kafka e Redis ficam no primeiro worker, com o segundo isolado enquanto eles sobem; o dreno é do segundo | `nodeSelector` nos charts | O volume local prende o banco ao nó, e os charts não mudam |
+| 29/12/2026 | O teste do dreno põe as duas réplicas de cada serviço no worker drenado | Drenar como o agendador deixou | Só assim o PDB precisa recusar um despejo, e o teste falha se ele não recusar |
 | 29/12/2026 | Depois de matar o pod que publica, vale qualquer outro pod assumir o lock: a outra réplica ou o substituto | Exigir a réplica que já existia | O `delete --force` ainda manda `SIGTERM`, e o substituto pode pedir o lock primeiro |
 | 29/12/2026 | O caos do kind roda no CI só quando os arquivos dele mudam, ou à mão | Fora do CI, como o `make chaos` | O Kafka é do Strimzi, e o teste apodreceria sem ninguém ver |
 | 29/12/2026 | No `kind`, o `delivery` aceita até 1.800 km/h, como no compose | Simulador mais lento | Com 150 km/h as posições eram recusadas e o aviso de chegada não saía |
