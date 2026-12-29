@@ -37,7 +37,7 @@ sqlc: ## Gera o código Go das consultas SQL
 .PHONY: lint
 lint: ## Roda os linters
 	go vet ./...
-	$(GOLANGCI_LINT) run --build-tags e2e,charts,kind,gitops,chaos
+	$(GOLANGCI_LINT) run --build-tags e2e,charts,kind,gitops,chaos,kindchaos
 
 .PHONY: test
 test: ## Roda todos os testes (precisa do Docker)
@@ -106,6 +106,11 @@ charts: ## Valida os charts (sem Docker e sem cluster)
 	HELM='$(HELM)' go test -tags charts -count 1 ./test/charts
 
 RUN_KIND = @set -a; . ./.env; KIND='$(KIND)'; HELM='$(HELM)'; set +a; ./scripts/kind.sh
+# The same script, for the cluster of the failure tests.
+RUN_KIND_CHAOS = @set -a; . ./.env; KIND='$(KIND)'; HELM='$(HELM)'; \
+	KIND_NAME=larica-chaos; KIND_OVERLAY=deploy/environments/kind-chaos; set +a; ./scripts/kind.sh
+# Where the test finds that cluster.
+KIND_CHAOS_TEST = CHAOS_API=http://localhost:8180 CHAOS_BROKER=localhost:9194 CHAOS_POSTGRES=localhost:5532
 
 .PHONY: kind
 kind: env ## Sobe tudo em um cluster kind descartável
@@ -127,6 +132,19 @@ kind-logs: env ## Imprime o estado, os eventos e os logs do cluster kind
 .PHONY: kind-down
 kind-down: env ## Apaga o cluster kind
 	$(RUN_KIND) down
+
+.PHONY: kind-chaos
+kind-chaos: env ## Sobe um kind com 3 nós e injeta falhas, sob carga (cerca de 15 minutos; precisa do Docker)
+	$(RUN_KIND_CHAOS) up
+	@set -a; . ./.env; set +a; $(KIND_CHAOS_TEST) go test -tags kindchaos -count 1 -timeout 45m -v ./test/chaos
+
+.PHONY: kind-chaos-logs
+kind-chaos-logs: env ## Imprime o estado, os eventos e os logs do kind do caos
+	$(RUN_KIND_CHAOS) logs
+
+.PHONY: kind-chaos-down
+kind-chaos-down: env ## Apaga o kind do caos
+	$(RUN_KIND_CHAOS) down
 
 .PHONY: env
 env: ## Gera o .env com segredos locais aleatórios

@@ -5,7 +5,7 @@ revision: main
 
 # What the service charts receive, besides the tag in image.yaml.
 services:
-  names: [order, payment, restaurant, delivery, realtime, simulator]
+  names: [order, payment, restaurant, delivery, notification, realtime, simulator]
   namespace: larica
   # A second file of values of one service, by name.
   files: {}
