@@ -42,3 +42,6 @@ ON CONFLICT DO NOTHING;
 
 -- name: ReleaseDriver :exec
 DELETE FROM busy_drivers WHERE delivery_id = $1;
+
+-- name: ListActive :many
+SELECT deliveries.* FROM busy_drivers JOIN deliveries ON deliveries.id = busy_drivers.delivery_id;

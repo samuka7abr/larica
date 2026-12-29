@@ -32,6 +32,9 @@ func TestVerify(t *testing.T) {
 	if subject, err := tokens.Verify(token); err != nil || subject != "alice" {
 		t.Fatalf("got %q, %v", subject, err)
 	}
+	if session, err := tokens.Session(token); err != nil || session.Subject != "alice" || !session.ExpiresAt.Equal(now.Add(time.Hour)) {
+		t.Fatalf("got %+v, %v", session, err)
+	}
 
 	sign := func(method jwt.SigningMethod, key any, claims jwt.MapClaims) string {
 		all := jwt.MapClaims{"iss": "larica-dev", "aud": "larica", "sub": "alice", "exp": now.Add(time.Hour).Unix()}

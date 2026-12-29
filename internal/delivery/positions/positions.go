@@ -7,17 +7,26 @@
 // busy: right after giving them a delivery, or when Postgres refuses them. Only
 // their own pings put them back, once they have no delivery. Nothing else does,
 // so whoever ends a delivery has nothing to do here.
+//
+// The position of a driver who is carrying an order is also published for the
+// real-time gateway. It never goes to Kafka or to a log.
 package positions
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"strconv"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
+	commonv1 "github.com/samuka7abr/larica/gen/larica/common/v1"
+	deliveryv1 "github.com/samuka7abr/larica/gen/larica/delivery/v1"
 	"github.com/samuka7abr/larica/internal/delivery"
 )
 
@@ -27,8 +36,11 @@ const (
 	// driverKey, followed by the ID of the driver, is a hash with their last
 	// position: latitude, longitude and recorded_at, in Unix milliseconds.
 	driverKey = "driver:"
-	// driverTTL is how long a driver who stopped sending is remembered.
-	driverTTL = 60 * time.Second
+	// locationKey, followed by the ID of an order, has the last OrderLocation.
+	// The channel of the same name has all of them.
+	locationKey = "location:"
+	// positionTTL is how long a driver who stopped sending is remembered.
+	positionTTL = 60 * time.Second
 
 	searchRadius = 10_000 // meters
 	searchLimit  = 20
@@ -66,7 +78,7 @@ func NewIndex(client *redis.Client) *Index { return &Index{client: client} }
 // Nearest returns the drivers around a point that seem to be free, nearest
 // first.
 func (i *Index) Nearest(ctx context.Context, point delivery.Location, now time.Time) ([]string, error) {
-	if math.Abs(point.Latitude) > maxLatitude {
+	if !Supports(point) {
 		return nil, nil // no driver can be indexed there
 	}
 	for {
@@ -95,20 +107,103 @@ func (i *Index) Remove(ctx context.Context, drivers ...string) error {
 	return nil
 }
 
-// Put stores the position of a free driver, without comparing it with the
-// previous one. It serves the tests until task 5 of M3 brings the pings.
-func (i *Index) Put(ctx context.Context, driver string, position delivery.Location, recordedAt time.Time) error {
-	_, err := i.client.TxPipelined(ctx, func(pipe redis.Pipeliner) error {
-		pipe.HSet(ctx, driverKey+driver,
-			"latitude", strconv.FormatFloat(position.Latitude, 'f', -1, 64),
-			"longitude", strconv.FormatFloat(position.Longitude, 'f', -1, 64),
-			"recorded_at", recordedAt.UnixMilli())
-		pipe.Expire(ctx, driverKey+driver, driverTTL)
-		pipe.GeoAdd(ctx, availableKey, &redis.GeoLocation{Name: driver, Latitude: position.Latitude, Longitude: position.Longitude})
-		return nil
+// Supports is false for places that Redis cannot index. Nobody delivers there.
+func Supports(location delivery.Location) bool {
+	return location.Valid() && math.Abs(location.Latitude) <= maxLatitude
+}
+
+// storeScript writes a position, unless the last one is not the one that the
+// caller expects, or is not older. In that case it returns the last one.
+var storeScript = redis.NewScript(`
+local last = redis.call('HMGET', KEYS[1], 'recorded_at', 'latitude', 'longitude')
+if last[1] and (last[1] ~= ARGV[1] or tonumber(last[1]) >= tonumber(ARGV[2])) then
+	return last
+end
+redis.call('HSET', KEYS[1], 'recorded_at', ARGV[2], 'latitude', ARGV[3], 'longitude', ARGV[4])
+redis.call('PEXPIRE', KEYS[1], ARGV[5])
+if ARGV[6] ~= '' then
+	redis.call('GEOADD', KEYS[2], ARGV[4], ARGV[3], ARGV[6])
+end
+if ARGV[7] ~= '' then
+	redis.call('SET', KEYS[3], ARGV[7], 'PX', ARGV[5])
+	redis.call('PUBLISH', KEYS[3], ARGV[7])
+end
+return {}
+`)
+
+// Update is a new position of a driver.
+type Update struct {
+	DriverID string
+	// Last is the position that Position was compared with, or zero.
+	Last, Position delivery.Position
+	// Available drivers can be found by the search.
+	Available bool
+	// OrderID is the order that the driver is carrying, whose customer sees the
+	// position. It is uuid.Nil if there is none.
+	OrderID uuid.UUID
+}
+
+// Store returns the position that is now the last one of the driver. If it is
+// not the one of the update, another connection of the same driver was faster:
+// nothing was written, and the update has to be compared with that one.
+func (i *Index) Store(ctx context.Context, update Update) (delivery.Position, error) {
+	last, member, order, payload := "", "", "", []byte{}
+	if !update.Last.RecordedAt.IsZero() {
+		last = milliseconds(update.Last)
+	}
+	if update.Available {
+		member = update.DriverID
+	}
+	if update.OrderID != uuid.Nil {
+		var err error
+		if payload, err = encode(update.Position); err != nil {
+			return delivery.Position{}, err
+		}
+		order = update.OrderID.String()
+	}
+	stored, err := storeScript.Run(ctx, i.client, []string{driverKey + update.DriverID, availableKey, locationKey + order},
+		last, milliseconds(update.Position), degrees(update.Position.Location.Latitude), degrees(update.Position.Location.Longitude),
+		positionTTL.Milliseconds(), member, payload).StringSlice()
+	if err != nil {
+		return delivery.Position{}, fmt.Errorf("store position: %w", err)
+	}
+	if len(stored) == 0 {
+		return update.Position, nil
+	}
+	return decode(stored)
+}
+
+func milliseconds(position delivery.Position) string {
+	return strconv.FormatInt(position.RecordedAt.UnixMilli(), 10)
+}
+
+func degrees(value float64) string { return strconv.FormatFloat(value, 'f', -1, 64) }
+
+func encode(position delivery.Position) ([]byte, error) {
+	payload, err := proto.Marshal(&deliveryv1.OrderLocation{
+		Location:   &commonv1.GeoPoint{Latitude: position.Location.Latitude, Longitude: position.Location.Longitude},
+		RecordedAt: timestamppb.New(position.RecordedAt),
 	})
 	if err != nil {
-		return fmt.Errorf("store position: %w", err)
+		return nil, fmt.Errorf("encode position: %w", err)
 	}
-	return nil
+	return payload, nil
+}
+
+func decode(stored []string) (delivery.Position, error) {
+	// The errors of strconv show the value, and no position can go to a log.
+	invalid := errors.New("stored position is invalid")
+	if len(stored) != 3 {
+		return delivery.Position{}, invalid
+	}
+	recordedAt, timeErr := strconv.ParseInt(stored[0], 10, 64)
+	latitude, latitudeErr := strconv.ParseFloat(stored[1], 64)
+	longitude, longitudeErr := strconv.ParseFloat(stored[2], 64)
+	if timeErr != nil || latitudeErr != nil || longitudeErr != nil {
+		return delivery.Position{}, invalid
+	}
+	return delivery.Position{
+		Location:   delivery.Location{Latitude: latitude, Longitude: longitude},
+		RecordedAt: time.UnixMilli(recordedAt).UTC(),
+	}, nil
 }
