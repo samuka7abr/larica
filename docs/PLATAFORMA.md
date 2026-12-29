@@ -54,7 +54,7 @@ O [M3](M3.md) (Redis, posição dos entregadores, tempo real) já tem chart e im
 | Usuários | Um por serviço, dono do próprio database. Ele cria tabelas: as migrações rodam quando o serviço sobe |
 | Isolamento | `REVOKE ALL ON DATABASE ... FROM PUBLIC` em cada um, e `REVOKE CONNECT` em `postgres` e `template1`. Modelo em `deploy/postgres/init.sh` |
 | Extensões e superusuário | Nenhum |
-| Conexões por pod | Até `max(4, CPUs do nó) + 1`; o `payment` usa dois pools (`2 × max(4, CPUs) + 1`). Limite com `?pool_max_conns=N` na URL |
+| Conexões por pod | Até `max(4, CPUs do nó) + 1`; o `order` usa `max(12, CPUs) + 1`; o `payment` usa dois pools (`2 × max(4, CPUs) + 1`). Limite com `?pool_max_conns=N` na URL |
 | TLS | Pela URL. `sslmode=require` funciona. `verify-ca` e `verify-full` com CA própria não: o chart não monta o arquivo da CA |
 
 As conexões contam os CPUs do nó, e não o limite do pod. Confira o `max_connections` antes de aumentar réplicas ou o tamanho dos nós.
