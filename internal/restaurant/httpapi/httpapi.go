@@ -1,5 +1,5 @@
 // Package httpapi exposes the Restaurant service: the menus to anyone, and the
-// changes to the restaurant itself.
+// changes and the orders to the restaurant itself.
 package httpapi
 
 import (
@@ -22,20 +22,22 @@ type Verifier interface {
 }
 
 // New returns the routes of the service.
-func New(menu *app.Menu, tokens Verifier) http.Handler {
-	api := &api{menu: menu, tokens: tokens}
+func New(menu *app.Menu, approvals *app.Approvals, tokens Verifier) http.Handler {
+	api := &api{menu: menu, approvals: approvals, tokens: tokens}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 	mux.HandleFunc("GET /restaurants", api.list)
 	mux.HandleFunc("GET /restaurants/{id}/menu", api.get)
 	mux.HandleFunc("PUT /restaurants/{id}", api.owner(api.saveRestaurant))
 	mux.HandleFunc("PUT /restaurants/{id}/items/{item_id}", api.owner(api.saveItem))
+	api.orderRoutes(mux)
 	return mux
 }
 
 type api struct {
-	menu   *app.Menu
-	tokens Verifier
+	menu      *app.Menu
+	approvals *app.Approvals
+	tokens    Verifier
 }
 
 // owner only lets through the restaurant of the path. To any other restaurant it

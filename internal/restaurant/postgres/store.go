@@ -53,14 +53,23 @@ func (s *Store) Restaurants(ctx context.Context) ([]restaurant.Restaurant, error
 
 // Menu returns restaurant.ErrNotFound if the restaurant is not registered.
 func (s *Store) Menu(ctx context.Context, restaurantID string) (restaurant.Menu, error) {
-	row, err := s.queries.GetRestaurant(ctx, restaurantID)
+	return readMenu(ctx, s.queries, restaurantID)
+}
+
+// ReadMenu is Store.Menu inside a transaction.
+func ReadMenu(ctx context.Context, tx pgx.Tx, restaurantID string) (restaurant.Menu, error) {
+	return readMenu(ctx, sqlcgen.New(tx), restaurantID)
+}
+
+func readMenu(ctx context.Context, queries *sqlcgen.Queries, restaurantID string) (restaurant.Menu, error) {
+	row, err := queries.GetRestaurant(ctx, restaurantID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return restaurant.Menu{}, restaurant.ErrNotFound
 	}
 	if err != nil {
 		return restaurant.Menu{}, fmt.Errorf("get restaurant: %w", err)
 	}
-	items, err := s.queries.ListItems(ctx, restaurantID)
+	items, err := queries.ListItems(ctx, restaurantID)
 	if err != nil {
 		return restaurant.Menu{}, fmt.Errorf("list items: %w", err)
 	}
