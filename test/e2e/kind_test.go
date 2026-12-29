@@ -262,14 +262,23 @@ func TestNoOrderIsStuckAfterAPodRestarts(t *testing.T) {
 	for _, service := range []string{"payment", "order"} {
 		t.Run(service, func(t *testing.T) {
 			ids := createOrders(t, 20)
+			// Payments of different partitions finish in any order, so no
+			// order in particular is paid first or left for last.
+			waiting := 0
 			testenv.Eventually(t, patience, func() error {
-				if _, status := request(t, http.MethodGet, "/orders/"+ids[0], ""); status == "pending_payment" {
-					return fmt.Errorf("the first order is still %s", status)
+				waiting = 0
+				for _, id := range ids {
+					if _, status := request(t, http.MethodGet, "/orders/"+id, ""); status == "pending_payment" {
+						waiting++
+					}
+				}
+				if waiting == len(ids) {
+					return fmt.Errorf("none of the %d orders is paid yet", len(ids))
 				}
 				return nil
 			})
-			if _, status := request(t, http.MethodGet, "/orders/"+ids[len(ids)-1], ""); status != "pending_payment" {
-				t.Fatalf("the last order is already %s, so this is not the middle of the saga", status)
+			if waiting < len(ids)/2 {
+				t.Fatalf("only %d of %d orders wait for payment, so this is not the middle of the saga", waiting, len(ids))
 			}
 			started := time.Now()
 			replacePod(t, service)
