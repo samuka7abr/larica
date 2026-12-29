@@ -1,5 +1,6 @@
 #!/bin/sh
-# Creates an order on the local environment and prints the link of its page.
+# Creates an order on the local environment and prints the link of its page, and
+# the link of the page that makes another one.
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -28,4 +29,6 @@ if [ -z "$id" ]; then
 	exit 1
 fi
 # What follows the # stays in the browser.
+# On stderr: whoever reads stdout gets only the link of the order.
+echo "To choose from the menu yourself: http://localhost:8082/tracking/#token=$token" >&2
 echo "http://localhost:8082/tracking/#order=$id&token=$token"
