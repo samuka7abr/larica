@@ -78,6 +78,11 @@ Registro curto do que foi decidido sem estar no PRD, para o autor auditar. Não 
 | 29/12/2026 | Cotação fora do contrato (sem posição, ou preço que não está em BRL) vira 500 | Responder 503 ou gravar o que veio | É defeito, e tentar de novo não resolve |
 | 29/12/2026 | O script do k6 é testado em `go test`, rodando o k6 em um container contra uma API falsa | Só rodar o smoke | Prova que cada limite violado faz o comando falhar, o que um ambiente saudável não mostra |
 | 29/12/2026 | A carga espera até 240 s pelo estado final de cada pedido, e `cancelled` conta como final | Exigir `delivered` | Sob carga pode faltar entregador, e o pedido estornado não ficou preso. O prazo cobre a busca (2 min) e a entrega |
+| 29/12/2026 | No teste de carga, o acompanhamento é uma opção do `orders.js` (`TRACKING_URL`) | Um script separado | A criação, o JWT e os limites não se duplicam |
+| 29/12/2026 | Cada escada de carga para no seu primeiro degrau violado, e a outra ainda roda | Parar tudo no primeiro limite | O relatório ficaria sem os números de entregadores |
+| 29/12/2026 | Degraus de pedidos com 30 entregadores por pedido/s, e os de entregadores a 3 pedidos/s, com ping a cada 4 s | A frota de 30 do compose | Sem entregadores de sobra, a escada de pedidos mediria a falta deles |
+| 29/12/2026 | Um degrau também é violado se o gerador deixar de criar mais de 1% dos pedidos, se nenhum ping for medido ou se faltar entregador conectado | Só os limites do k6 | O degrau passaria sem ter aplicado a carga |
+| 29/12/2026 | `make load` usa o projeto `larica-load` do compose e apaga os volumes dele entre os degraus | Reusar o projeto do `make up` | Os dados do ambiente local não são tocados |
 | 29/12/2026 | A biblioteca de charts ganha `kafka.enabled`, desligado no `simulator` | Chart do `simulator` sem a biblioteca | Ele não usa Kafka, e o resto (segurança, probes, recursos) é igual |
 | 29/12/2026 | No kind, o `realtime` abre em `localhost:8082` por NodePort | Esperar o Envoy (M2, tarefa 8) | O teste acompanha um pedido no cluster sem depender da entrada |
 | 29/12/2026 | A tag fica em um só arquivo, `deploy/environments/image.yaml`, escrito na `main` pelo job `release` depois da publicação; uma execução atrasada não volta a versão | Uma tag por serviço ou por ambiente | Os quatro serviços saem do mesmo commit, e todos os ambientes seguem a `main` |
@@ -89,3 +94,12 @@ Registro curto do que foi decidido sem estar no PRD, para o autor auditar. Não 
 | 29/12/2026 | O Playwright com o sistema no ar tem config própria (`live.config.js`) e reinicia os serviços de dentro do teste | Misturar com os testes da página, que usam um gateway falso | `make web-test` continua rápido e sem Docker |
 | 29/12/2026 | `make demo` deixa os entregadores a 4 vezes a velocidade real, e o teste da página a 6 | Os 40 vezes do compose | A 40 vezes, a corrida acaba antes de alguém abrir o link ou de um serviço reiniciar |
 | 29/12/2026 | O link do `make demo` é o mesmo que o Playwright abre | O teste montar o próprio link | Se o `make demo` quebrar, o CI acusa |
+| 29/12/2026 | A cotação lê o cardápio inteiro do restaurante e filtra em memória; um item pedido duas vezes vem uma vez | Uma consulta só com os IDs pedidos | Reaproveita o caso de uso da leitura, e o cardápio é pequeno |
+| 29/12/2026 | A resposta entra no trace pelo span do consumidor, gravado no `approvals` | O `traceparent` do evento do Order | Mantém na cadeia a passagem pelo restaurante, como o stub fazia |
+| 29/12/2026 | Pedido de restaurante desconhecido é recusado com o motivo `closed` | `item_unavailable` | O contrato não tem um motivo próprio, e o problema não é um item |
+| 29/12/2026 | Aceite já recusado continua `rejected` quando o pedido vai para `REFUNDING` | Marcar como `cancelled`, como os demais | O estorno é causado pela recusa, e repetir a recusa continua respondendo 200 |
+| 29/12/2026 | O aceite confere o cardápio de novo; se um item saiu, o pedido é recusado e a chamada recebe o conflito | Conferir só quando o pedido chega | O item pode sair entre a chegada e o aceite, e o M5 manda recusar |
+| 29/12/2026 | Recusar de novo com outro motivo é a mesma resposta, e vale o primeiro motivo | Tratar como resposta contrária (409) | O pedido já foi recusado, e o evento já saiu |
+| 29/12/2026 | Cada conflito ao responder um pedido tem um código próprio no 409 | Um código só | Quem chama sabe se o prazo venceu, o pedido foi cancelado ou já tinha resposta |
+| 29/12/2026 | A resposta automática olha um pedido por transação e, sem pedidos, volta a olhar em 200 ms | Lotes, ou um `LISTEN` do Postgres | É para a demonstração, e uma transação por pedido é a mais simples |
+| 29/12/2026 | O envio de avisos reserva o pedido por 30 s e envia em até 20 s; as tentativas ficam na coluna `orders.attempts` | Manter a espera em memória | A espera de 1 s a 1 min vale entre instâncias e sobrevive a um reinício, e a reserva vence sozinha se a instância cair |

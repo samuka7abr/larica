@@ -162,7 +162,7 @@ linters:
             - pkg: github.com/samuka7abr/larica/internal/realtime
               desc: the verifier looks from the outside
         nobody-imports-invariants:
-          files: ["**/internal/platform/**", "**/cmd/**", "**/test/**", "!**/cmd/invariants/**"]
+          files: ["**/internal/platform/**", "**/cmd/**", "**/test/**", "!**/cmd/invariants/**", "!**/test/chaos/**"]
           deny:
             - pkg: github.com/samuka7abr/larica/internal/invariants
               desc: it is a test tool

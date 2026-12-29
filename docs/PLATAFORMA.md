@@ -26,6 +26,7 @@ O [M3](M3.md) (Redis, posição dos entregadores, tempo real) já tem chart e im
 - As imagens são públicas (sem `imagePullSecret`), para `linux/amd64` e `linux/arm64`.
 - Os charts não são publicados em registry: são lidos deste repositório (`helm dependency build` resolve a biblioteca).
 - `restaurant` ainda é um stub: aceita o pedido sozinho.
+- O `notification` já tem comando (`cmd/notification`), ainda sem imagem, chart nem tópicos de DLQ: entra no cluster na tarefa 10 do M5.
 - O `delivery` precisa de Redis e de entregadores ligados no gRPC dele (no kind, o `simulator`). Sem entregador, o pedido é estornado.
 
 ## O que o cluster precisa ter
@@ -211,6 +212,9 @@ Liveness em `/healthz` e readiness em `/readyz`, ambos na porta 9100. Nenhum dos
 | `MAX_DRIVER_SPEED_KMH` | delivery | `150` | `common.env.MAX_DRIVER_SPEED_KMH` |
 | `DRIVER_SEARCH_TIMEOUT` | delivery | `2m` | `common.env.DRIVER_SEARCH_TIMEOUT` |
 | `PICKUP_TIMEOUT` | delivery | `15m` | `common.env.PICKUP_TIMEOUT` |
+| `NOTIFICATION_MAX_AGE` | notification | `1h` | sem chart ainda |
+| `NOTIFICATION_ERROR_RATE` | notification | `0` | sem chart ainda |
+| `NOTIFICATION_LATENCY` | notification | `0s` | sem chart ainda |
 
 Outros valores: `common.image.tag` (obrigatório), `common.image.repository`, `common.replicas` (1), `common.resources`, `common.podMonitor.enabled` (desligado). Valor com nome errado faz o Helm recusar. Um mesmo arquivo de valores serve para todos os charts.
 

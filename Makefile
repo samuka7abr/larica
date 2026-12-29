@@ -37,7 +37,7 @@ sqlc: ## Gera o código Go das consultas SQL
 .PHONY: lint
 lint: ## Roda os linters
 	go vet ./...
-	$(GOLANGCI_LINT) run --build-tags e2e,charts,kind,gitops
+	$(GOLANGCI_LINT) run --build-tags e2e,charts,kind,gitops,chaos
 
 .PHONY: test
 test: ## Roda todos os testes (precisa do Docker)
@@ -51,6 +51,10 @@ web-test: ## Testa a página de acompanhamento (precisa do Node e de um Chromium
 e2e: up ## Sobe tudo e roda os cenários de ponta a ponta (cerca de 6 minutos; precisa do Node e de um Chromium)
 	@set -a; . ./.env; set +a; go test -tags e2e -count 1 -timeout 15m -v ./test/e2e
 	cd test/web && npm ci --no-audit --no-fund && npx playwright test --config live.config.js $(PLAYWRIGHT_FLAGS)
+
+.PHONY: chaos
+chaos: up ## Sobe tudo e injeta uma falha por teste, sob carga (mais de 10 minutos; precisa do Docker)
+	@set -a; . ./.env; set +a; go test -tags chaos -count 1 -timeout 45m -v ./test/chaos
 
 .PHONY: demo
 demo: export SIM_SPEEDUP ?= 4
