@@ -110,6 +110,12 @@ func GRPCHandler(traced func(method string) bool) stats.Handler {
 	)
 }
 
+// GRPCClientHandler traces the calls to another service and sends the trace
+// with them.
+func GRPCClientHandler() stats.Handler {
+	return otelgrpc.NewClientHandler(otelgrpc.WithPropagators(propagator))
+}
+
 // LogHandler adds the trace of the context to every log.
 func LogHandler(next slog.Handler) slog.Handler { return logHandler{next} }
 
