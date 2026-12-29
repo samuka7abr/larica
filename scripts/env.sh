@@ -15,6 +15,7 @@ for name in \
 	DELIVERY_DB_PASSWORD \
 	NOTIFICATION_DB_PASSWORD \
 	REDIS_PASSWORD \
+	GRAFANA_ADMIN_PASSWORD \
 	JWT_SECRET; do
 	if ! grep -q "^$name=" "$file"; then
 		value=$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')

@@ -1,5 +1,5 @@
-// Package catalog answers for names, prices and availability. The menu in
-// memory is used until Order is connected to the Restaurant service (M5).
+// Package catalog has the names, prices and availability of a menu. Order asks
+// the Restaurant service; the menu in memory is for the tests.
 package catalog
 
 import (
@@ -55,7 +55,7 @@ func (m Memory) Lookup(_ context.Context, restaurantID string, itemIDs []string)
 	return Restaurant{Location: restaurant.Location, Items: items}, nil
 }
 
-// Default is the menu used in the local environment.
+// Default is the demonstration menu, the same that Restaurant starts with.
 func Default() Memory {
 	return Memory{
 		"burger-house": {

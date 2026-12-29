@@ -43,6 +43,18 @@ To see the trace of an order, open <http://localhost:3000/d/larica-traces>, type
 
 `make token` also takes `CUSTOMER=name`, `DRIVER=name` or `RESTAURANT=id`.
 
+### Answer as the restaurant
+
+The menus are public, on <http://localhost:8081/restaurants>. Order asks Restaurant for the price of each item when the order is created, so a new price is for the next orders. With Restaurant down, a new order gets 503. The restaurants of the demonstration answer by themselves. To answer by hand:
+
+```sh
+RESTAURANT_AUTO_ANSWER=false make up
+TOKEN=$(make -s token RESTAURANT=burger-house)
+
+curl "localhost:8081/restaurants/burger-house/orders?status=pending" -H "Authorization: Bearer $TOKEN"
+curl -X POST localhost:8081/restaurants/burger-house/orders/<id>/accept -H "Authorization: Bearer $TOKEN"
+```
+
 ### Watch the driver
 
 ```sh
@@ -62,10 +74,11 @@ Order owns the saga. It publishes a command, waits for the reply and is the only
 ```mermaid
 flowchart LR
     client[Customer] -->|HTTP| order[Order]
+    order -->|gRPC: prices| restaurant
     order -->|orders| kafka[[Kafka]]
     kafka -->|payments, restaurants, deliveries| order
     kafka <--> payment[Payment]
-    kafka <--> restaurant["Restaurant (stub)"]
+    kafka <--> restaurant["Restaurant"]
     kafka <--> delivery["Delivery"]
     drivers["Drivers (simulator)"] <-->|gRPC| delivery
     delivery -->|positions| redis[(Redis)]
@@ -84,9 +97,9 @@ flowchart LR
 
 | Service | State |
 | --- | --- |
-| Order | Done for M1: HTTP API, saga, deadlines and compensation. The menu is fixed in memory until M5 |
+| Order | Done for M1: HTTP API, saga, deadlines and compensation |
 | Payment | Done: at most one charge and one refund per order, against a simulated provider |
-| Restaurant | Stub: accepts every order, or rejects a configurable share. Real in M5 |
+| Restaurant | Keeps the menus and the orders to answer, over HTTP and gRPC |
 | Delivery | Done: gives each order to the nearest free driver, and follows the pickup and the delivery |
 | Real-time gateway | Streams the status of an order and the position of its driver (SSE), and serves the tracking page |
 | Notification | One notice of each kind per order, written to the log by a simulated provider |

@@ -101,6 +101,8 @@ services:
       DATABASE_URL: postgres://order:${ORDER_DB_PASSWORD}@postgres:5432/order?sslmode=disable
       KAFKA_BROKERS: kafka:19092
       JWT_SECRET: ${JWT_SECRET:?run make env}
+      # Where the prices come from, over gRPC.
+      RESTAURANT_ADDR: restaurant:9090
       # How long each step waits before the order is cancelled.
       PAYMENT_TIMEOUT: ${PAYMENT_TIMEOUT:-2m}
       RESTAURANT_TIMEOUT: ${RESTAURANT_TIMEOUT:-5m}
@@ -118,6 +120,8 @@ services:
         condition: service_healthy
       kafka-init:
         condition: service_completed_successfully
+      restaurant:
+        condition: service_healthy
 
   payment:
     build:
@@ -140,7 +144,7 @@ services:
       kafka-init:
         condition: service_completed_successfully
 
-  # A stub until M5.
+  # Menus and orders to answer, on http://localhost:8081.
   restaurant:
     build:
       context: .
@@ -148,10 +152,24 @@ services:
         SERVICE: restaurant
     environment:
       <<: *telemetry
+      HTTP_ADDR: :8081
+      # Where Order asks for prices, over gRPC. Not published on the host.
+      GRPC_ADDR: :9090
       DATABASE_URL: postgres://restaurant:${RESTAURANT_DB_PASSWORD}@postgres:5432/restaurant?sslmode=disable
       KAFKA_BROKERS: kafka:19092
-      # Share of orders that are rejected, from 0 to 1.
+      JWT_SECRET: ${JWT_SECRET:?run make env}
+      # Set it to false to answer the orders by hand, over HTTP.
+      RESTAURANT_AUTO_ANSWER: ${RESTAURANT_AUTO_ANSWER:-true}
+      RESTAURANT_AUTO_DELAY: ${RESTAURANT_AUTO_DELAY:-0s}
+      # Share of the automatic answers that are a rejection, from 0 to 1.
       RESTAURANT_REJECT_RATE: ${RESTAURANT_REJECT_RATE:-0}
+    ports:
+      - 127.0.0.1:8081:8081
+    healthcheck:
+      test: ["CMD", "/service", "healthcheck"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
     restart: unless-stopped
     depends_on:
       postgres:

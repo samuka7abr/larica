@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "additionalProperties": false,
-  "required": ["replicas", "image", "kafka", "tracing", "api", "env", "secrets", "resources", "podMonitor"],
+  "required": ["replicas", "image", "kafka", "tracing", "api", "grpc", "env", "secrets", "resources", "podMonitor"],
   "properties": {
     "global": {},
     "replicas": { "type": "integer", "minimum": 0 },
@@ -27,6 +27,11 @@
       "properties": { "endpoint": { "type": "string" } }
     },
     "api": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": { "enabled": { "type": "boolean" } }
+    },
+    "grpc": {
       "type": "object",
       "additionalProperties": false,
       "properties": { "enabled": { "type": "boolean" } }
