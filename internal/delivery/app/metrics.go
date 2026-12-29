@@ -13,6 +13,10 @@ const (
 	outcomeAssigned   = "assigned"
 	outcomeNoDriver   = "no_driver"
 	outcomeLatePickup = "late_pickup"
+
+	// The other results of a ping are the reasons to discard it.
+	resultAccepted  = "accepted"
+	resultNotStored = "not_stored" // it was good, but Redis did not answer
 )
 
 var (
@@ -25,12 +29,26 @@ var (
 		Help:    "Time from the request of a delivery to its first driver.",
 		Buckets: []float64{.1, .25, .5, 1, 2.5, 5, 10, 20, 30, 60, 90, 120, 180},
 	})
+	pings = promauto.NewCounterVec(prometheus.CounterOpts{
+		Name: "larica_pings_total",
+		Help: "Positions sent by the drivers, by whether they were accepted or why not.",
+	}, []string{"result"})
+	connectedDrivers = promauto.NewGauge(prometheus.GaugeOpts{
+		Name: "larica_connected_drivers",
+		Help: "Open streams of drivers. A driver with two of them counts twice.",
+	})
 )
 
 // A counter that starts at zero shows its first increase.
 func init() {
 	for _, outcome := range []string{outcomeAssigned, outcomeNoDriver, outcomeLatePickup} {
 		outcomes.WithLabelValues(outcome)
+	}
+	for _, result := range []string{
+		resultAccepted, resultNotStored, string(delivery.DiscardInvalid), string(delivery.DiscardFuture),
+		string(delivery.DiscardStale), string(delivery.DiscardOutOfOrder), string(delivery.DiscardTooFast),
+	} {
+		pings.WithLabelValues(result)
 	}
 }
 
