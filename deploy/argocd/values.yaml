@@ -28,6 +28,11 @@ apps:
     version: 1.4.0
     values:
       watchAnyNamespace: true
+  external-secrets:
+    namespace: external-secrets
+    repoURL: https://charts.external-secrets.io
+    chart: external-secrets
+    version: 3.0.0
   monitoring:
     namespace: monitoring
     repoURL: https://prometheus-community.github.io/helm-charts
@@ -92,3 +97,8 @@ apps:
     namespace: larica
     path: deploy/environments/kind
     include: redis.yaml # a plain manifest, not a chart
+  # The Secrets of the services, read from a secret manager by External Secrets.
+  secrets:
+    enabled: false
+    namespace: larica
+    path: deploy/secrets
