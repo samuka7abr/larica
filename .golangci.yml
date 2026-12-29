@@ -28,6 +28,8 @@ linters:
               desc: services only talk through Kafka
             - pkg: github.com/samuka7abr/larica/internal/delivery
               desc: services only talk through Kafka
+            - pkg: github.com/samuka7abr/larica/internal/simulator
+              desc: the simulator is only a client of the services
             - pkg: github.com/samuka7abr/larica/internal/realtime
               desc: services only talk through Kafka
             - pkg: github.com/samuka7abr/larica/internal/notification
@@ -41,6 +43,8 @@ linters:
               desc: services only talk through Kafka
             - pkg: github.com/samuka7abr/larica/internal/delivery
               desc: services only talk through Kafka
+            - pkg: github.com/samuka7abr/larica/internal/simulator
+              desc: the simulator is only a client of the services
             - pkg: github.com/samuka7abr/larica/internal/realtime
               desc: services only talk through Kafka
             - pkg: github.com/samuka7abr/larica/internal/notification
@@ -54,6 +58,8 @@ linters:
               desc: services only talk through Kafka
             - pkg: github.com/samuka7abr/larica/internal/delivery
               desc: services only talk through Kafka
+            - pkg: github.com/samuka7abr/larica/internal/simulator
+              desc: the simulator is only a client of the services
             - pkg: github.com/samuka7abr/larica/internal/realtime
               desc: services only talk through Kafka
             - pkg: github.com/samuka7abr/larica/internal/notification
@@ -67,10 +73,27 @@ linters:
               desc: services only talk through Kafka
             - pkg: github.com/samuka7abr/larica/internal/restaurant
               desc: services only talk through Kafka
+            - pkg: github.com/samuka7abr/larica/internal/simulator
+              desc: the simulator is only a client of the services
             - pkg: github.com/samuka7abr/larica/internal/realtime
               desc: services only talk through Kafka
             - pkg: github.com/samuka7abr/larica/internal/notification
               desc: services only talk through Kafka
+        simulator:
+          files: ["**/internal/simulator/**"]
+          deny:
+            - pkg: github.com/samuka7abr/larica/internal/order
+              desc: the simulator only talks to Delivery over gRPC
+            - pkg: github.com/samuka7abr/larica/internal/payment
+              desc: the simulator only talks to Delivery over gRPC
+            - pkg: github.com/samuka7abr/larica/internal/restaurant
+              desc: the simulator only talks to Delivery over gRPC
+            - pkg: github.com/samuka7abr/larica/internal/delivery
+              desc: the simulator only talks to Delivery over gRPC
+            - pkg: github.com/samuka7abr/larica/internal/realtime
+              desc: the simulator only talks to Delivery over gRPC
+            - pkg: github.com/samuka7abr/larica/internal/notification
+              desc: the simulator only talks to Delivery over gRPC
         realtime:
           files: ["**/internal/realtime/**"]
           deny:
@@ -82,6 +105,8 @@ linters:
               desc: services only talk through Kafka
             - pkg: github.com/samuka7abr/larica/internal/delivery
               desc: services only talk through Kafka
+            - pkg: github.com/samuka7abr/larica/internal/simulator
+              desc: the simulator is only a client of the services
             - pkg: github.com/samuka7abr/larica/internal/notification
               desc: services only talk through Kafka
         notification:
@@ -97,6 +122,8 @@ linters:
               desc: services only talk through Kafka
             - pkg: github.com/samuka7abr/larica/internal/realtime
               desc: services only talk through Kafka
+            - pkg: github.com/samuka7abr/larica/internal/simulator
+              desc: the simulator is only a client of the services
         # Its domain has no I/O. The adapters are in the packages below it.
         realtime-domain:
           files: ["**/internal/realtime/*.go"]
