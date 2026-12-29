@@ -21,7 +21,7 @@ import (
 
 const charts = "../../charts"
 
-var services = []string{"order", "payment", "restaurant", "delivery"}
+var services = []string{"order", "payment", "restaurant", "delivery", "realtime", "simulator"}
 
 type manifest struct {
 	APIVersion string `yaml:"apiVersion"`
@@ -149,18 +149,26 @@ func forEachService(t *testing.T, test func(t *testing.T, service string)) {
 }
 
 func TestSecretsAreOnlyReferences(t *testing.T) {
+	// The secrets of each service, the first of which the test renames.
+	secrets := map[string][]string{
+		"order":      {"DATABASE_URL", "JWT_SECRET"},
+		"payment":    {"DATABASE_URL"},
+		"restaurant": {"DATABASE_URL"},
+		"delivery":   {"DATABASE_URL", "JWT_SECRET", "REDIS_URL"},
+		"realtime":   {"JWT_SECRET", "REDIS_URL"},
+		"simulator":  {"JWT_SECRET"},
+	}
 	forEachService(t, func(t *testing.T, service string) {
-		manifests := render(t, service, "--set", "common.secrets.DATABASE_URL.name=other", "--set", "common.secrets.DATABASE_URL.key=url")
+		renamed := secrets[service][0]
+		manifests := render(t, service, "--set", "common.secrets."+renamed+".name=other", "--set", "common.secrets."+renamed+".key=url")
 		if len(ofKind(manifests, "Secret")) != 0 {
 			t.Error("the chart creates a Secret")
 		}
-		want := map[string][2]string{"DATABASE_URL": {"other", "url"}}
-		if service == "order" || service == "delivery" {
-			want["JWT_SECRET"] = [2]string{service, "JWT_SECRET"}
+		want := map[string][2]string{}
+		for _, name := range secrets[service] {
+			want[name] = [2]string{service, name}
 		}
-		if service == "delivery" {
-			want["REDIS_URL"] = [2]string{service, "REDIS_URL"}
-		}
+		want[renamed] = [2]string{"other", "url"}
 		got := map[string][2]string{}
 		_, c := deployed(t, manifests)
 		for _, v := range c.Env {
@@ -210,7 +218,7 @@ func TestProbesUseTheMetricsPort(t *testing.T) {
 	})
 }
 
-// Only the API of order is reachable by name, and /metrics never is.
+// Only the APIs of order and realtime are reachable by name, and /metrics never is.
 func TestNoServiceExposesTheMetrics(t *testing.T) {
 	forEachService(t, func(t *testing.T, service string) {
 		var exposed []string
@@ -220,7 +228,7 @@ func TestNoServiceExposesTheMetrics(t *testing.T) {
 			}
 		}
 		var want []string
-		if service == "order" {
+		if service == "order" || service == "realtime" {
 			want = []string{"http"}
 		}
 		if !slices.Equal(exposed, want) {
@@ -326,7 +334,11 @@ func TestSameVariablesAsCompose(t *testing.T) {
 		t.Fatal(err)
 	}
 	forEachService(t, func(t *testing.T, service string) {
-		_, c := deployed(t, render(t, service, "--set", "common.tracing.endpoint=http://tempo:4318"))
+		var args []string
+		if service != "simulator" { // it does not send traces in compose
+			args = []string{"--set", "common.tracing.endpoint=http://tempo:4318"}
+		}
+		_, c := deployed(t, render(t, service, args...))
 		var got []string
 		for _, v := range c.Env {
 			got = append(got, v.Name)

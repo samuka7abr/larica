@@ -17,7 +17,9 @@
     "kafka": {
       "type": "object",
       "additionalProperties": false,
-      "properties": { "brokers": { "type": "string", "minLength": 1 } }
+      "properties": { "enabled": { "type": "boolean" }, "brokers": { "type": "string" } },
+      "if": { "properties": { "enabled": { "const": true } } },
+      "then": { "properties": { "brokers": { "minLength": 1 } } }
     },
     "tracing": {
       "type": "object",

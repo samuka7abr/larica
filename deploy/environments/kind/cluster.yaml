@@ -8,3 +8,7 @@ nodes:
       - listenAddress: 127.0.0.1
         hostPort: 8080
         containerPort: 30080
+      # The API of realtime.
+      - listenAddress: 127.0.0.1
+        hostPort: 8082
+        containerPort: 30082

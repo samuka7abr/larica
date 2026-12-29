@@ -13,6 +13,21 @@ spec:
       targetPort: http
       nodePort: 30080
 ---
+# Order tracking, also until there is a gateway.
+apiVersion: v1
+kind: Service
+metadata:
+  name: realtime-node
+spec:
+  type: NodePort
+  selector:
+    app.kubernetes.io/name: realtime
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+      nodePort: 30082
+---
 # Where the drivers connect. The gateway of task 13 of M3 will route to it.
 apiVersion: v1
 kind: Service
