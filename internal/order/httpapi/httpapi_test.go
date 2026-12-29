@@ -1,8 +1,10 @@
 package httpapi_test
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -27,6 +29,21 @@ const body = `{
 	"dropoff": {"address": "Rua Augusta, 100", "latitude": -23.55, "longitude": -46.66}
 }`
 
+// restaurant is the menu in memory, which can be made to fail.
+type restaurant struct {
+	catalog.Memory
+	failure error
+	lookups int
+}
+
+func (r *restaurant) Lookup(ctx context.Context, id string, itemIDs []string) (catalog.Restaurant, error) {
+	r.lookups++
+	if r.failure != nil {
+		return catalog.Restaurant{}, r.failure
+	}
+	return r.Memory.Lookup(ctx, id, itemIDs)
+}
+
 type server struct {
 	t       *testing.T
 	handler http.Handler
@@ -34,6 +51,7 @@ type server struct {
 	tokens  *auth.Tokens
 	pool    *pgxpool.Pool
 	menu    catalog.Memory
+	remote  *restaurant
 }
 
 type response struct {
@@ -59,8 +77,9 @@ func newServer(t *testing.T) *server {
 		t.Fatal(err)
 	}
 	menu := catalog.Default()
-	service := app.NewService(postgres.NewStore(pool, uuid.New), menu, order.Timeouts{Payment: time.Minute}, uuid.New, time.Now)
-	return &server{t: t, handler: httpapi.New(service, tokens), secret: secret, tokens: tokens, pool: pool, menu: menu}
+	remote := &restaurant{Memory: menu}
+	service := app.NewService(postgres.NewStore(pool, uuid.New), remote, order.Timeouts{Payment: time.Minute}, uuid.New, time.Now)
+	return &server{t: t, handler: httpapi.New(service, tokens), secret: secret, tokens: tokens, pool: pool, menu: menu, remote: remote}
 }
 
 func (s *server) do(customer, method, path, key, body string) response {
@@ -227,5 +246,28 @@ func TestRefusedRequests(t *testing.T) {
 	}
 	if n := s.orders(); n != 0 {
 		t.Errorf("%d orders were created", n)
+	}
+}
+
+func TestUnavailableMenuRecordsNothing(t *testing.T) {
+	s := newServer(t)
+	s.remote.failure = fmt.Errorf("%w: connection refused", catalog.ErrUnavailable)
+
+	got := s.create("alice", "k", body)
+	if got.status != http.StatusServiceUnavailable || got.code != "menu_unavailable" || got.header.Get("Retry-After") != "5" {
+		t.Fatalf("got %d %s, Retry-After %q", got.status, got.code, got.header.Get("Retry-After"))
+	}
+	if n := s.orders(); n != 0 {
+		t.Fatalf("%d orders", n)
+	}
+
+	s.remote.failure = nil
+	created := s.mustCreate("alice", "k", body)
+
+	// An order that exists is answered without the restaurant.
+	s.remote.failure = catalog.ErrUnavailable
+	lookups := s.remote.lookups
+	if repeated := s.mustCreate("alice", "k", body); repeated.order != created.order || s.remote.lookups != lookups {
+		t.Fatalf("got %+v after %d lookups", repeated.order, s.remote.lookups-lookups)
 	}
 }
