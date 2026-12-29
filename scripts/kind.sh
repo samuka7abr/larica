@@ -11,6 +11,8 @@ export KUBECONFIG="$PWD/bin/kind.kubeconfig"
 name=larica
 strimzi=1.4.0
 services="order payment restaurant delivery"
+# No database. The simulator plays the drivers.
+others="realtime simulator"
 environment=deploy/environments/kind
 
 kubectl() {
@@ -35,6 +37,11 @@ secrets() {
 		case $service in order | delivery) printf '  JWT_SECRET: "%s"\n' "$JWT_SECRET" ;; esac
 		[ "$service" != delivery ] || printf '  REDIS_URL: "redis://:%s@redis:6379"\n' "$REDIS_PASSWORD"
 	done
+	secret realtime
+	printf '  JWT_SECRET: "%s"\n' "$JWT_SECRET"
+	printf '  REDIS_URL: "redis://:%s@redis:6379"\n' "$REDIS_PASSWORD"
+	secret simulator
+	printf '  JWT_SECRET: "%s"\n' "$JWT_SECRET"
 	secret redis
 	printf '  REDISCLI_AUTH: "%s"\n' "$REDIS_PASSWORD"
 }
@@ -55,23 +62,23 @@ up() {
 	install postgres deploy/postgres
 
 	# shellcheck disable=SC2086
-	BUILDX_NO_DEFAULT_ATTESTATIONS=1 docker compose build $services simulator
+	BUILDX_NO_DEFAULT_ATTESTATIONS=1 docker compose build $services $others
 
 	kubectl rollout status statefulset/postgres --timeout 3m
 	kubectl wait kafka/larica --for condition=Ready --timeout 5m
 	kubectl wait kafkatopic --all --for condition=Ready --timeout 1m
 
-	# Redis and the drivers are plain manifests until task 13 of M3.
 	kubectl apply -f - <"$environment/redis.yaml"
-	for service in $services; do
+	for service in $services $others; do
 		tag=$(load "$service")
 		$HELM dependency build "charts/$service"
-		install "$service" "charts/$service" --values "$environment/services.yaml" --set-string "common.image.tag=$tag"
+		values="--values $environment/services.yaml"
+		[ ! -f "$environment/$service.yaml" ] || values="$values --values $environment/$service.yaml"
+		# shellcheck disable=SC2086
+		install "$service" "charts/$service" $values --set-string "common.image.tag=$tag"
 	done
 	kubectl apply -f - <"$environment/api.yaml"
-	tag=$(load simulator)
-	sed "s/TAG/$tag/" "$environment/simulator.yaml" | kubectl apply -f -
-	for service in redis $services simulator; do
+	for service in redis $services $others; do
 		kubectl rollout status "deployment/$service" --timeout 2m
 	done
 }

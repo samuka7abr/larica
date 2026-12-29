@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "global": {},
+    "common": {
+      "properties": {
+        "env": { "propertyNames": { "enum": ["MAP_TILE_URL"] } },
+        "secrets": { "required": ["JWT_SECRET", "REDIS_URL"], "propertyNames": { "enum": ["JWT_SECRET", "REDIS_URL"] } }
+      }
+    }
+  }
+}

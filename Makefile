@@ -66,7 +66,7 @@ routes: ## Grava as rotas do simulador (servidor OSRM em OSRM_URL)
 
 .PHONY: charts
 charts: ## Valida os charts (sem Docker e sem cluster)
-	@set -e; for chart in order payment restaurant delivery; do \
+	@set -e; for chart in order payment restaurant delivery realtime simulator; do \
 		$(HELM) dependency build charts/$$chart; \
 		$(HELM) lint --strict charts/$$chart --values test/charts/values.yaml; \
 		$(HELM) template $$chart charts/$$chart --values test/charts/values.yaml --set common.podMonitor.enabled=true --set common.replicas=2 | \

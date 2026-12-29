@@ -1,47 +1,6 @@
-# The drivers of the cluster. kind.sh sets the tag of the image.
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: simulator
-spec:
-  replicas: 1
-  selector:
-    matchLabels:
-      app.kubernetes.io/name: simulator
-  template:
-    metadata:
-      labels:
-        app.kubernetes.io/name: simulator
-        app.kubernetes.io/part-of: larica
-    spec:
-      automountServiceAccountToken: false
-      securityContext:
-        runAsNonRoot: true
-        seccompProfile:
-          type: RuntimeDefault
-      containers:
-        - name: simulator
-          image: ghcr.io/samuka7abr/larica-simulator:TAG
-          env:
-            - name: DELIVERY_GRPC_ADDR
-              value: delivery-grpc:9090
-            # Enough for the orders of the load test to end in a few minutes.
-            - name: SIM_DRIVERS
-              value: "200"
-            - name: SIM_SPEEDUP
-              value: "40"
-            - name: SIM_PING_INTERVAL
-              value: 1s
-            - name: JWT_SECRET
-              valueFrom:
-                secretKeyRef:
-                  name: delivery
-                  key: JWT_SECRET
-          securityContext:
-            allowPrivilegeEscalation: false
-            readOnlyRootFilesystem: true
-            capabilities:
-              drop: [ALL]
-          resources:
-            requests: {cpu: 50m, memory: 32Mi}
-            limits: {cpu: 1, memory: 128Mi}
+# Enough drivers for the orders of the load test to end in a few minutes.
+common:
+  env:
+    SIM_DRIVERS: 200
+    SIM_SPEEDUP: 40
+    SIM_PING_INTERVAL: 1s
