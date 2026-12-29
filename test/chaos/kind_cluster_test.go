@@ -20,10 +20,10 @@ import (
 // kubectl is the one inside the node, so nothing has to be installed.
 const controlPlane = "larica-chaos-control-plane"
 
-// The services with two replicas. All but realtime publish through an outbox.
+// The services with two replicas. Only the publishers have an outbox.
 var (
 	publishers = []string{"order", "payment", "restaurant", "delivery"}
-	replicated = append([]string{"realtime"}, publishers...)
+	replicated = append([]string{"notification", "realtime"}, publishers...)
 )
 
 // How long a pod has to stop and the next one to be ready.
