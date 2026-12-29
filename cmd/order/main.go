@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"os"
 	"time"
 
 	"github.com/google/uuid"
@@ -14,6 +15,7 @@ import (
 	orderpg "github.com/samuka7abr/larica/internal/order/postgres"
 	"github.com/samuka7abr/larica/internal/order/restaurantclient"
 	"github.com/samuka7abr/larica/internal/platform/auth"
+	"github.com/samuka7abr/larica/internal/platform/cors"
 	"github.com/samuka7abr/larica/internal/platform/postgres"
 	"github.com/samuka7abr/larica/internal/platform/service"
 	"github.com/samuka7abr/larica/internal/platform/worker"
@@ -39,6 +41,11 @@ func run(ctx context.Context, ready func()) error {
 		return err
 	}
 	restaurantAddress, err := service.Env("RESTAURANT_ADDR")
+	if err != nil {
+		return err
+	}
+	// The page orders from another origin. Without it, no page can.
+	allowPage, err := cors.New(os.Getenv("WEB_ORIGIN"))
 	if err != nil {
 		return err
 	}
@@ -82,7 +89,7 @@ func run(ctx context.Context, ready func()) error {
 			return worker.Run(ctx, brokers, "order", pool, events.Routes(saga.Apply)...)
 		},
 		func(ctx context.Context) error {
-			return service.ServeHTTP(ctx, address, httpapi.New(orders, tokens), ready)
+			return service.ServeHTTP(ctx, address, allowPage(httpapi.New(orders, tokens)), ready)
 		},
 	)
 }
