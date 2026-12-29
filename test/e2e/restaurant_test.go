@@ -83,13 +83,13 @@ func TestRestaurantDown(t *testing.T) {
 		}
 		return nil
 	})
-	compose(t, nil, "stop", "restaurant")
+	stopService(t, "restaurant")
 	if code, _ := postOrder(t); code != http.StatusServiceUnavailable {
 		t.Errorf("got %d with Restaurant down, want 503", code)
 	}
 
 	// Back with the automatic answer, as by default.
-	compose(t, nil, "up", "--detach", "--no-build", "--no-deps", "--wait", "restaurant")
+	startService(t, "restaurant")
 	var next string
 	testenv.Eventually(t, patience, func() error {
 		code, id := postOrder(t)
