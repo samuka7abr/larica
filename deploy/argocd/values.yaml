@@ -1,0 +1,113 @@
+# The Git repository that the cluster follows, and where. The environment to
+# install is chosen by the file of values: deploy/environments/<name>/gitops.yaml.
+repoURL: https://github.com/samuka7abr/larica.git
+revision: main
+
+# What the service charts receive, besides the tag in image.yaml.
+services:
+  names: [order, payment, restaurant, delivery, realtime, simulator]
+  namespace: larica
+  # A second file of values of one service, by name.
+  files: {}
+  values:
+    common:
+      kafka:
+        brokers: larica-kafka-bootstrap:9092
+      tracing:
+        endpoint: http://tempo.monitoring:4318
+      podMonitor:
+        enabled: true
+
+# Each entry is an Application with its name. With "chart" it comes from a Helm
+# repository, at a fixed version. With "path" it comes from this repository.
+apps:
+  strimzi:
+    namespace: strimzi
+    repoURL: https://strimzi.io/charts/
+    chart: strimzi-kafka-operator
+    version: 1.4.0
+    values:
+      watchAnyNamespace: true
+  external-secrets:
+    namespace: external-secrets
+    repoURL: https://charts.external-secrets.io
+    chart: external-secrets
+    version: 3.0.0
+  monitoring:
+    namespace: monitoring
+    repoURL: https://prometheus-community.github.io/helm-charts
+    chart: kube-prometheus-stack
+    version: 96.11.1
+    values:
+      # Only what the dashboards of larica need: Prometheus and Grafana.
+      alertmanager: {enabled: false}
+      nodeExporter: {enabled: false}
+      kubeStateMetrics: {enabled: false}
+      defaultRules: {create: false}
+      kubeApiServer: {enabled: false}
+      kubelet: {enabled: false}
+      kubeControllerManager: {enabled: false}
+      coreDns: {enabled: false}
+      kubeEtcd: {enabled: false}
+      kubeScheduler: {enabled: false}
+      kubeProxy: {enabled: false}
+      prometheusOperator:
+        # The webhooks need a job that makes certificates on each sync.
+        admissionWebhooks: {enabled: false}
+        tls: {enabled: false}
+      prometheus:
+        prometheusSpec:
+          scrapeInterval: 5s
+          # The PodMonitors of the services have no label of this release.
+          podMonitorSelectorNilUsesHelmValues: false
+      grafana:
+        # From a Secret, so that no password is in Git or changes on each sync.
+        admin:
+          existingSecret: grafana-admin
+          userKey: admin-user
+          passwordKey: admin-password
+        defaultDashboardsEnabled: false
+        additionalDataSources:
+          - name: Tempo
+            uid: tempo
+            type: tempo
+            url: http://tempo:3200
+  tempo:
+    namespace: monitoring
+    repoURL: https://grafana-community.github.io/helm-charts
+    chart: tempo
+    version: 3.2.2
+    values:
+      tempo:
+        reportingEnabled: false
+  # Brings the CRDs of the Gateway API with it.
+  envoy-gateway:
+    namespace: envoy-gateway-system
+    repoURL: oci://docker.io/envoyproxy/gateway-helm
+    path: .
+    version: 1.10.1
+  gateway:
+    namespace: larica
+    path: deploy/gateway
+  dashboards:
+    namespace: monitoring
+    path: deploy/dashboards
+  kafka:
+    namespace: larica
+    path: deploy/kafka
+  # Only for disposable clusters: in a real environment the database and Redis
+  # are part of the infrastructure.
+  postgres:
+    enabled: false
+    namespace: larica
+    path: deploy/postgres
+  redis:
+    enabled: false
+    namespace: larica
+    path: deploy/environments/kind
+    include: redis.yaml # a plain manifest, not a chart
+  # The Secrets of the services, read from a secret manager by External Secrets.
+  secrets:
+    enabled: false
+    namespace: larica
+    path: deploy/secrets
