@@ -33,9 +33,9 @@ const (
 	// maxFetchBytes is the most that one fetch brings from a partition, a few
 	// hundred events. Without it, a partition with a backlog fills the next
 	// poll alone, and the others wait while its events are applied one by one.
-	maxFetchBytes  = 64 << 10
-	minRetryDelay  = 100 * time.Millisecond
-	maxRetryDelay  = 5 * time.Second
+	maxFetchBytes = 64 << 10
+	minRetryDelay = 100 * time.Millisecond
+	maxRetryDelay = 5 * time.Second
 )
 
 //go:embed migrations/*.sql
