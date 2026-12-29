@@ -1,0 +1,13 @@
+{{- range $name, $app := .Values.apps }}
+{{- if ne $app.enabled false }}
+{{ include "larica.application" (dict "root" $ "name" $name "app" $app) }}
+{{- end }}
+{{- end }}
+{{- range $name := .Values.services.names }}
+{{- $app := dict
+      "namespace" $.Values.services.namespace
+      "path" (printf "charts/%s" $name)
+      "valueFiles" (compact (list "../../deploy/environments/image.yaml" (get $.Values.services.files $name)))
+      "values" $.Values.services.values }}
+{{ include "larica.application" (dict "root" $ "name" $name "app" $app) }}
+{{- end }}
