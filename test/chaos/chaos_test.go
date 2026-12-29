@@ -202,6 +202,12 @@ func (l *load) verify(t *testing.T, allNotices bool) {
 	// Some orders after the failure, to prove that the system takes them again.
 	l.waitAccepted(t, 5)
 	l.stop()
+	l.check(t, allNotices)
+}
+
+// check is verify for a load that was already stopped.
+func (l *load) check(t *testing.T, allNotices bool) {
+	t.Helper()
 	checker := invariants.New(database(t, "order"), database(t, "payment"), broker)
 	started := time.Now()
 	report, err := checker.Wait(t.Context(), invariants.Options{
