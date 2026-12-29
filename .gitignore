@@ -9,3 +9,4 @@
 /test/web/node_modules/
 /test/web/test-results/
 /test/web/playwright-report/
+/test/web/screenshots-out/

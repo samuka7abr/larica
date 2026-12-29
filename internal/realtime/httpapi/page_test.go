@@ -30,6 +30,9 @@ func TestPageHeadersAndFiles(t *testing.T) {
 	for path, contentType := range map[string]string{
 		"/tracking/":                    "text/html",
 		"/tracking/app.js":              "text/javascript",
+		"/tracking/icons.js":            "text/javascript",
+		"/tracking/map.js":              "text/javascript",
+		"/tracking/order.js":            "text/javascript",
 		"/tracking/style.css":           "text/css",
 		"/tracking/leaflet/leaflet.js":  "text/javascript",
 		"/tracking/leaflet/leaflet.css": "text/css",

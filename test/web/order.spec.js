@@ -1,5 +1,5 @@
-// The order made on the page. Order and Restaurant are faked here; the gateway
-// is the one of the other tests.
+// The order made on the page: restaurants, menu, cart and address. Order and
+// Restaurant are faked here; the gateway is the one of the other tests.
 import { ORDER, TOKEN, expect, test } from './gateway.js';
 import { API_ORIGIN, PAGE_WITH_APIS } from './playwright.config.js';
 
@@ -42,16 +42,34 @@ async function open(page, gateway) {
 const title = (page) => page.getByRole('heading', { level: 1 });
 const burger = (page) => page.getByRole('spinbutton', { name: /Classic burger/ });
 const button = (page) => page.getByRole('button', { name: /Fazer pedido|Enviando/ });
+const tab = (page, name) => page.getByRole('navigation', { name: 'Principal' }).getByRole('button', { name });
+const restaurant = (page) => page.getByRole('list', { name: 'Restaurantes' }).getByRole('button', { name: /Burger House/ });
+const add = (page) => page.getByRole('button', { name: 'Adicionar um Classic burger' });
+const toCart = (page) => page.getByRole('button', { name: /Ver carrinho/ });
+
+// Opens the menu, chooses burgers and goes to the cart.
+async function fill(page, quantity) {
+  await restaurant(page).click();
+  await burger(page).fill(String(quantity));
+  await toCart(page).click();
+}
 
 test('orders from the menu and follows the order, without sending a price', async ({ page, gateway }) => {
   const orders = await fakeAPIs(page, {});
   await open(page, gateway);
   await expect(title(page)).toHaveText('Faça o seu pedido');
-  await expect(button(page)).toBeDisabled();
-  await expect(page.getByRole('spinbutton', { name: /Milkshake/ })).toBeDisabled();
+  await restaurant(page).click();
+  await expect(title(page)).toHaveText('Burger House');
+  await expect(page.getByRole('spinbutton', { name: /Milkshake/ })).toHaveCount(0);
   await expect(page.getByText('Indisponível')).toBeVisible();
+  await expect(toCart(page)).toBeHidden();
 
-  await burger(page).fill('2');
+  await add(page).click();
+  await add(page).click();
+  await expect(burger(page)).toHaveValue('2');
+  await expect(toCart(page)).toContainText(/2 itens.*R\$\s51,80/);
+  await toCart(page).click();
+  await expect(title(page)).toHaveText('Seu carrinho');
   await button(page).click();
   const stream = await gateway.connection();
   expect(stream.url).toBe(`/tracking/orders/${ORDER}`);
@@ -73,7 +91,7 @@ test('a double click makes one order', async ({ page, gateway }) => {
   let answer;
   const orders = await fakeAPIs(page, { wait: new Promise((resolve) => (answer = resolve)) });
   await open(page, gateway);
-  await burger(page).fill('1');
+  await fill(page, 1);
   await button(page).dblclick();
   await expect(button(page)).toBeDisabled();
   await burger(page).press('Enter');
@@ -90,7 +108,7 @@ test('a refusal is shown, and trying again keeps the key', async ({ page, gatewa
     {},
   );
   await open(page, gateway);
-  await burger(page).fill('1');
+  await fill(page, 1);
   await button(page).click();
   await expect(page.getByRole('alert').filter({ hasText: 'fora do ar' })).toBeVisible();
   await button(page).click();
@@ -104,4 +122,30 @@ test('a refusal is shown, and trying again keeps the key', async ({ page, gatewa
   const keys = orders.map((order) => order.headers['idempotency-key']);
   expect(keys[1]).toBe(keys[0]);
   expect(keys[2]).not.toBe(keys[0]);
+});
+
+test('the cart survives a reload and can be emptied', async ({ page, gateway }) => {
+  await fakeAPIs(page, {});
+  await open(page, gateway);
+  await fill(page, 1);
+  await page.reload();
+  await tab(page, /Carrinho/).click();
+  await expect(burger(page)).toHaveValue('1');
+  await page.getByRole('button', { name: 'Remover um Classic burger' }).click();
+  await expect(page.getByText('O carrinho está vazio.')).toBeVisible();
+  await expect(button(page)).toHaveCount(0);
+});
+
+test('after ordering, the menu is only read', async ({ page, gateway }) => {
+  await fakeAPIs(page, {});
+  await open(page, gateway);
+  await fill(page, 2);
+  await button(page).click();
+  await gateway.connection();
+  await page.getByText('Itens do pedido').click();
+  await expect(page.getByText('2 × Classic burger')).toBeVisible();
+  await tab(page, 'Início').click();
+  await restaurant(page).click();
+  await expect(page.getByText('Você já fez o seu pedido.')).toBeVisible();
+  await expect(add(page)).toHaveCount(0);
 });
