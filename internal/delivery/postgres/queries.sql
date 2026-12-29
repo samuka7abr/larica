@@ -12,6 +12,24 @@ SELECT * FROM deliveries WHERE id = $1 FOR UPDATE;
 -- name: GetDeliveryByOrderForUpdate :one
 SELECT * FROM deliveries WHERE order_id = $1 FOR UPDATE;
 
+-- name: ReserveSearch :one
+UPDATE deliveries SET next_attempt_at = @next_attempt::timestamptz
+WHERE id = (
+    SELECT id FROM deliveries
+    WHERE next_attempt_at <= @now::timestamptz
+    ORDER BY next_attempt_at
+    LIMIT 1
+    FOR UPDATE SKIP LOCKED
+)
+RETURNING *;
+
+-- name: NextLatePickup :one
+SELECT * FROM deliveries
+WHERE status = 'assigned' AND deadline_at <= @now::timestamptz
+ORDER BY deadline_at
+LIMIT 1
+FOR UPDATE SKIP LOCKED;
+
 -- name: UpdateDelivery :exec
 UPDATE deliveries
 SET status = $2, driver_id = $3, former_drivers = $4, updated_at = $5,
@@ -24,3 +42,6 @@ ON CONFLICT DO NOTHING;
 
 -- name: ReleaseDriver :exec
 DELETE FROM busy_drivers WHERE delivery_id = $1;
+
+-- name: ListActive :many
+SELECT deliveries.* FROM busy_drivers JOIN deliveries ON deliveries.id = busy_drivers.delivery_id;

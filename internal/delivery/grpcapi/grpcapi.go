@@ -18,16 +18,16 @@ import (
 )
 
 // Register returns what rpc.Serve needs. The tokens must be those of drivers.
-func Register(service *app.Service) func(grpc.ServiceRegistrar) {
+func Register(service *app.Service, tracker *app.Tracker) func(grpc.ServiceRegistrar) {
 	return func(registrar grpc.ServiceRegistrar) {
-		deliveryv1.RegisterDriverServiceServer(registrar, &api{service: service})
+		deliveryv1.RegisterDriverServiceServer(registrar, &api{service: service, tracker: tracker})
 	}
 }
 
-// api answers Unimplemented to Track until task 5 of M3.
 type api struct {
 	deliveryv1.UnimplementedDriverServiceServer
 	service *app.Service
+	tracker *app.Tracker
 }
 
 func (a *api) ConfirmPickup(ctx context.Context, request *deliveryv1.ConfirmPickupRequest) (*deliveryv1.ConfirmPickupResponse, error) {

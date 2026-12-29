@@ -119,6 +119,81 @@ func (q *Queries) InsertDelivery(ctx context.Context, arg InsertDeliveryParams) 
 	return result.RowsAffected(), nil
 }
 
+const listActive = `-- name: ListActive :many
+SELECT deliveries.id, deliveries.order_id, deliveries.status, deliveries.driver_id, deliveries.former_drivers, deliveries.pickup_latitude, deliveries.pickup_longitude, deliveries.dropoff_address, deliveries.dropoff_latitude, deliveries.dropoff_longitude, deliveries.traceparent, deliveries.tracestate, deliveries.requested_at, deliveries.updated_at, deliveries.deadline_at, deliveries.next_attempt_at, deliveries.nearby_at FROM busy_drivers JOIN deliveries ON deliveries.id = busy_drivers.delivery_id
+`
+
+func (q *Queries) ListActive(ctx context.Context) ([]Delivery, error) {
+	rows, err := q.db.Query(ctx, listActive)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Delivery
+	for rows.Next() {
+		var i Delivery
+		if err := rows.Scan(
+			&i.ID,
+			&i.OrderID,
+			&i.Status,
+			&i.DriverID,
+			&i.FormerDrivers,
+			&i.PickupLatitude,
+			&i.PickupLongitude,
+			&i.DropoffAddress,
+			&i.DropoffLatitude,
+			&i.DropoffLongitude,
+			&i.Traceparent,
+			&i.Tracestate,
+			&i.RequestedAt,
+			&i.UpdatedAt,
+			&i.DeadlineAt,
+			&i.NextAttemptAt,
+			&i.NearbyAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const nextLatePickup = `-- name: NextLatePickup :one
+SELECT id, order_id, status, driver_id, former_drivers, pickup_latitude, pickup_longitude, dropoff_address, dropoff_latitude, dropoff_longitude, traceparent, tracestate, requested_at, updated_at, deadline_at, next_attempt_at, nearby_at FROM deliveries
+WHERE status = 'assigned' AND deadline_at <= $1::timestamptz
+ORDER BY deadline_at
+LIMIT 1
+FOR UPDATE SKIP LOCKED
+`
+
+func (q *Queries) NextLatePickup(ctx context.Context, now time.Time) (Delivery, error) {
+	row := q.db.QueryRow(ctx, nextLatePickup, now)
+	var i Delivery
+	err := row.Scan(
+		&i.ID,
+		&i.OrderID,
+		&i.Status,
+		&i.DriverID,
+		&i.FormerDrivers,
+		&i.PickupLatitude,
+		&i.PickupLongitude,
+		&i.DropoffAddress,
+		&i.DropoffLatitude,
+		&i.DropoffLongitude,
+		&i.Traceparent,
+		&i.Tracestate,
+		&i.RequestedAt,
+		&i.UpdatedAt,
+		&i.DeadlineAt,
+		&i.NextAttemptAt,
+		&i.NearbyAt,
+	)
+	return i, err
+}
+
 const occupyDriver = `-- name: OccupyDriver :execrows
 INSERT INTO busy_drivers (driver_id, delivery_id) VALUES ($1, $2)
 ON CONFLICT DO NOTHING
@@ -144,6 +219,48 @@ DELETE FROM busy_drivers WHERE delivery_id = $1
 func (q *Queries) ReleaseDriver(ctx context.Context, deliveryID uuid.UUID) error {
 	_, err := q.db.Exec(ctx, releaseDriver, deliveryID)
 	return err
+}
+
+const reserveSearch = `-- name: ReserveSearch :one
+UPDATE deliveries SET next_attempt_at = $1::timestamptz
+WHERE id = (
+    SELECT id FROM deliveries
+    WHERE next_attempt_at <= $2::timestamptz
+    ORDER BY next_attempt_at
+    LIMIT 1
+    FOR UPDATE SKIP LOCKED
+)
+RETURNING id, order_id, status, driver_id, former_drivers, pickup_latitude, pickup_longitude, dropoff_address, dropoff_latitude, dropoff_longitude, traceparent, tracestate, requested_at, updated_at, deadline_at, next_attempt_at, nearby_at
+`
+
+type ReserveSearchParams struct {
+	NextAttempt time.Time
+	Now         time.Time
+}
+
+func (q *Queries) ReserveSearch(ctx context.Context, arg ReserveSearchParams) (Delivery, error) {
+	row := q.db.QueryRow(ctx, reserveSearch, arg.NextAttempt, arg.Now)
+	var i Delivery
+	err := row.Scan(
+		&i.ID,
+		&i.OrderID,
+		&i.Status,
+		&i.DriverID,
+		&i.FormerDrivers,
+		&i.PickupLatitude,
+		&i.PickupLongitude,
+		&i.DropoffAddress,
+		&i.DropoffLatitude,
+		&i.DropoffLongitude,
+		&i.Traceparent,
+		&i.Tracestate,
+		&i.RequestedAt,
+		&i.UpdatedAt,
+		&i.DeadlineAt,
+		&i.NextAttemptAt,
+		&i.NearbyAt,
+	)
+	return i, err
 }
 
 const updateDelivery = `-- name: UpdateDelivery :exec

@@ -1,0 +1,26 @@
+# Tempo as a single binary, keeping the traces on a local volume.
+server:
+  http_listen_port: 3200
+
+distributor:
+  receivers:
+    otlp:
+      protocols:
+        http:
+          endpoint: 0.0.0.0:4318
+
+# The default leaves the last 30 seconds out of a search, which suits large
+# volumes. Here an order that has just finished must be found.
+query_frontend:
+  query_end_cutoff: 1s
+
+storage:
+  trace:
+    backend: local
+    wal:
+      path: /var/tempo/wal
+    local:
+      path: /var/tempo/blocks
+
+usage_report:
+  reporting_enabled: false
