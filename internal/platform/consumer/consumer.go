@@ -30,8 +30,12 @@ const (
 	maxPollRecords = 500
 	attemptTimeout = 30 * time.Second
 	commitTimeout  = 5 * time.Second
-	minRetryDelay  = 100 * time.Millisecond
-	maxRetryDelay  = 5 * time.Second
+	// maxFetchBytes is the most that one fetch brings from a partition, a few
+	// hundred events. Without it, a partition with a backlog fills the next
+	// poll alone, and the others wait while its events are applied one by one.
+	maxFetchBytes = 64 << 10
+	minRetryDelay = 100 * time.Millisecond
+	maxRetryDelay = 5 * time.Second
 )
 
 //go:embed migrations/*.sql
@@ -64,6 +68,7 @@ func New(brokers, group string, pool *pgxpool.Pool, routes ...Route) (*Consumer,
 		kgo.ConsumeTopics(topics...),
 		kgo.ConsumeResetOffset(kgo.NewOffset().AtStart()),
 		kgo.DisableAutoCommit(),
+		kgo.FetchMaxPartitionBytes(maxFetchBytes),
 	)
 	if err != nil {
 		return nil, err
@@ -90,7 +95,8 @@ func (c *Consumer) Run(ctx context.Context) error {
 	watching.Go(func() { watchLag(ctx, func(ctx context.Context) error { return c.measureLag(ctx, admin) }) })
 
 	for {
-		fetches := c.client.PollRecords(ctx, maxPollRecords)
+		// Everything that is buffered, so that every partition has its turn.
+		fetches := c.client.PollFetches(ctx)
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
