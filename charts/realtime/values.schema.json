@@ -5,7 +5,7 @@
     "global": {},
     "common": {
       "properties": {
-        "env": { "propertyNames": { "enum": ["MAP_TILE_URL"] } },
+        "env": { "propertyNames": { "enum": ["MAP_TILE_URL", "ORDER_API_URL", "RESTAURANT_API_URL"] } },
         "secrets": { "required": ["JWT_SECRET", "REDIS_URL"], "propertyNames": { "enum": ["JWT_SECRET", "REDIS_URL"] } }
       }
     }
