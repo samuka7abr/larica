@@ -22,6 +22,18 @@ spec:
         runAsNonRoot: true
         seccompProfile:
           type: RuntimeDefault
+      # Only a preference, so a cluster with one node still runs every replica.
+      # By revision, so that the pods of a rollout end up spread too.
+      topologySpreadConstraints:
+        {{- range list "kubernetes.io/hostname" "topology.kubernetes.io/zone" }}
+        - maxSkew: 1
+          topologyKey: {{ . }}
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              {{- include "common.selector" $ | nindent 14 }}
+          matchLabelKeys: [pod-template-hash]
+        {{- end }}
       containers:
         - name: {{ .Chart.Name }}
           image: "{{ $values.image.repository }}:{{ $values.image.tag }}"
