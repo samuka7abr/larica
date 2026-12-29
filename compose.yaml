@@ -21,7 +21,7 @@ services:
     ports:
       - 127.0.0.1:5432:5432
     volumes:
-      - ./compose/postgres/init.sh:/docker-entrypoint-initdb.d/init.sh:ro
+      - ./deploy/postgres/init.sh:/docker-entrypoint-initdb.d/init.sh:ro
       - postgres:/var/lib/postgresql/data
     healthcheck:
       # Over TCP: the server used during init listens only on the Unix socket.
@@ -64,9 +64,10 @@ services:
     entrypoint: ["/bin/sh", "/init.sh"]
     environment:
       BOOTSTRAP_SERVER: kafka:19092
-      TOPICS: orders payments restaurants deliveries orders.payment.dlq payments.order.dlq restaurants.order.dlq deliveries.order.dlq orders.restaurant.dlq orders.delivery.dlq
+      TOPICS_FILE: /topics.txt
     volumes:
       - ./compose/kafka/init.sh:/init.sh:ro
+      - ./deploy/kafka/topics.txt:/topics.txt:ro
     depends_on:
       kafka:
         condition: service_healthy

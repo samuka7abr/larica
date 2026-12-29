@@ -1,4 +1,4 @@
-// Command token prints a JWT for a test customer or driver.
+// Command token prints a JWT for a test customer, driver or restaurant.
 package main
 
 import (
@@ -23,14 +23,18 @@ func issue(arguments []string, secret string) (string, error) {
 	flags := flag.NewFlagSet("token", flag.ExitOnError)
 	customer := flags.String("customer", "alice", "customer ID")
 	driver := flags.String("driver", "", "driver ID, instead of a customer")
+	restaurant := flags.String("restaurant", "", "restaurant ID, instead of a customer")
 	ttl := flags.Duration("ttl", time.Hour, "time until the token expires")
 	if err := flags.Parse(arguments); err != nil {
 		return "", err
 	}
 
 	subject, audience := *customer, auth.Customer
-	if *driver != "" {
+	switch {
+	case *driver != "":
 		subject, audience = *driver, auth.Driver
+	case *restaurant != "":
+		subject, audience = *restaurant, auth.Restaurant
 	}
 	tokens, err := auth.NewTokens(secret, audience, time.Now)
 	if err != nil {

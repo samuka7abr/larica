@@ -5,7 +5,7 @@
     "global": {},
     "common": {
       "properties": {
-        "env": { "propertyNames": { "enum": ["PAYMENT_DECLINE_RATE", "PAYMENT_ERROR_RATE", "PAYMENT_LATENCY"] } },
+        "env": { "propertyNames": { "enum": ["PAYMENT_DECLINE_RATE", "PAYMENT_ERROR_RATE", "PAYMENT_LATENCY", "OUTBOX_RETENTION", "PROCESSED_EVENTS_RETENTION"] } },
         "secrets": { "required": ["DATABASE_URL"], "propertyNames": { "enum": ["DATABASE_URL"] } }
       }
     }

@@ -37,6 +37,24 @@ jobs:
           go-version-file: go.mod
       - run: make test
 
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: test/web/package-lock.json
+      - name: Install the browser
+        run: npm ci && npx playwright install --with-deps chromium
+        working-directory: test/web
+      - run: make web-test
+
   contracts:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -76,6 +94,18 @@ jobs:
       - run: make e2e
       - if: failure()
         run: docker compose logs --tail 200
+
+  kind:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: make kind-e2e
+      - if: failure()
+        run: make kind-logs
 
   # Builds and scans the image of each service. It runs on pull requests too and
   # has no permission to publish.
@@ -127,7 +157,7 @@ jobs:
 
   # Only on main, and only when every other job passed for the commit.
   publish:
-    needs: [lint, test, contracts, charts, e2e, images]
+    needs: [lint, test, web, contracts, charts, e2e, kind, images]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10

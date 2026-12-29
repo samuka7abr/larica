@@ -7,7 +7,7 @@ Event-driven food delivery platform in Go. Kafka, saga orchestration, real-time 
 - [Product requirements](docs/PRD.md) (Portuguese)
 - [Decisions made along the way](docs/DECISOES.md) (Portuguese)
 - [What the cluster must provide](docs/PLATAFORMA.md) (Portuguese)
-- [M1 plan](docs/M1.md) and [M2 plan](docs/M2.md) (Portuguese)
+- Plans of each milestone: [M1](docs/M1.md), [M2](docs/M2.md), [M3](docs/M3.md), [M4](docs/M4.md) and [M5](docs/M5.md) (Portuguese)
 
 Study project. All payments are simulated. The infrastructure lives in another repository: larica is the workload that validates it.
 
@@ -40,6 +40,8 @@ The dashboard at <http://localhost:3000/d/larica> shows consumer lag, saga durat
 
 To see the trace of an order, open <http://localhost:3000/d/larica-traces>, type its ID, click the trace ID and choose *Show the trace below*. Traces reach Grafana Tempo about 10 seconds after the fact.
 
+`make token` also takes `CUSTOMER=name`, `DRIVER=name` or `RESTAURANT=id`.
+
 `POST /orders/<id>/cancel` cancels it until the restaurant accepts. `make down` stops everything and `make clean` also deletes the data.
 
 ## How it works
@@ -70,7 +72,7 @@ flowchart LR
 | Payment | Done: at most one charge and one refund per order, against a simulated provider |
 | Restaurant | Stub: accepts every order, or rejects a configurable share. Real in M5 |
 | Delivery | Stub: assigns, picks up and delivers at once. Real in M3 |
-| Real-time gateway | Not started (M3) |
+| Real-time gateway | Streams the status of an order (SSE). Not in `make up` yet (M3) |
 | Notification | Not started (M5) |
 
 ## Breaking it
@@ -89,8 +91,11 @@ docker compose stop payment         # orders wait, then go on or expire
 ```sh
 make lint test   # linters and tests, against real containers
 make e2e         # end-to-end scenarios, about 2 minutes
+make kind-e2e    # the same system on Kubernetes, in a disposable kind cluster
 make proto       # validates the contracts and regenerates gen/
 make charts      # lints, renders and checks the Helm charts
 make sqlc        # regenerates the code of the SQL queries
 make help        # everything else
 ```
+
+`make kind` only starts the cluster, with the API on the same port as Compose, so stop one before starting the other. `make kind-down` deletes it. Nothing else has to be installed: kind and Helm run through Go, and the cluster never touches your own kubeconfig.

@@ -1,0 +1,4 @@
+apiVersion: v2
+name: kafka
+description: Kafka cluster and topics, run by the Strimzi operator
+version: 0.1.0

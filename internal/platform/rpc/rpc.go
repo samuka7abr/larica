@@ -3,22 +3,25 @@ package rpc
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"strings"
+	"time"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 
+	"github.com/samuka7abr/larica/internal/platform/auth"
 	"github.com/samuka7abr/larica/internal/platform/service"
 	"github.com/samuka7abr/larica/internal/platform/telemetry"
 )
 
-// Verifier returns the subject of a valid token.
+// Verifier tells who a valid token stands for.
 type Verifier interface {
-	Verify(token string) (string, error)
+	Session(token string) (auth.Session, error)
 }
 
 type subjectKey struct{}
@@ -32,8 +35,8 @@ func Subject(ctx context.Context) string {
 // Serve serves the registered methods until ctx is done, then waits for the
 // calls in progress. It calls ready when the port accepts connections.
 //
-// The context of a stream ends with ctx, and its method must return then. A
-// blocked Recv does not notice it.
+// The context of a stream ends with ctx, or when the token expires, and its
+// method must return then. A blocked Recv does not notice it.
 func Serve(ctx context.Context, address string, tokens Verifier, register func(grpc.ServiceRegistrar), ready func(), options ...grpc.ServerOption) error {
 	streams := map[string]bool{}
 	server := grpc.NewServer(append([]grpc.ServerOption{
@@ -76,7 +79,7 @@ func Serve(ctx context.Context, address string, tokens Verifier, register func(g
 
 func authenticateUnary(tokens Verifier) grpc.UnaryServerInterceptor {
 	return func(ctx context.Context, request any, _ *grpc.UnaryServerInfo, next grpc.UnaryHandler) (any, error) {
-		ctx, err := authenticate(ctx, tokens)
+		ctx, _, err := authenticate(ctx, tokens)
 		if err != nil {
 			return nil, err
 		}
@@ -86,25 +89,36 @@ func authenticateUnary(tokens Verifier) grpc.UnaryServerInterceptor {
 
 func authenticateStream(tokens Verifier) grpc.StreamServerInterceptor {
 	return func(server any, stream grpc.ServerStream, _ *grpc.StreamServerInfo, next grpc.StreamHandler) error {
-		ctx, err := authenticate(stream.Context(), tokens)
+		ctx, expiresAt, err := authenticate(stream.Context(), tokens)
 		if err != nil {
 			return err
 		}
-		return next(server, streamWith{stream, ctx})
+		ctx, cancel := context.WithDeadline(ctx, expiresAt)
+		defer cancel()
+		err = next(server, streamWith{stream, ctx})
+		switch ended := stream.Context().Err(); {
+		case ended != nil && err == nil:
+			// The deadline of the client runs here too, and can fire first. A
+			// nil answer would then reach the client as a stream that ended well.
+			return status.FromContextError(ended).Err()
+		case ended == nil && errors.Is(ctx.Err(), context.DeadlineExceeded):
+			return status.Error(codes.Unauthenticated, "the token has expired")
+		}
+		return err
 	}
 }
 
-func authenticate(ctx context.Context, tokens Verifier) (context.Context, error) {
+func authenticate(ctx context.Context, tokens Verifier) (context.Context, time.Time, error) {
 	var header string
 	if values := metadata.ValueFromIncomingContext(ctx, "authorization"); len(values) == 1 {
 		header = values[0]
 	}
 	scheme, token, _ := strings.Cut(header, " ")
-	subject, err := tokens.Verify(token)
+	session, err := tokens.Session(token)
 	if err != nil || !strings.EqualFold(scheme, "Bearer") {
-		return nil, status.Error(codes.Unauthenticated, "a valid bearer token is required")
+		return nil, time.Time{}, status.Error(codes.Unauthenticated, "a valid bearer token is required")
 	}
-	return context.WithValue(ctx, subjectKey{}, subject), nil
+	return context.WithValue(ctx, subjectKey{}, session.Subject), session.ExpiresAt, nil
 }
 
 // endWith keeps the open streams from using up the time to shut down. The

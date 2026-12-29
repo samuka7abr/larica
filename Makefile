@@ -3,6 +3,7 @@ BUF ?= go run github.com/bufbuild/buf/cmd/buf@v1.76.0
 SQLC ?= go run github.com/sqlc-dev/sqlc/cmd/sqlc@v1.32.0
 GOLANGCI_LINT ?= go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
 HELM ?= go run helm.sh/helm/v4/cmd/helm@v4.3.3
+KIND ?= go run sigs.k8s.io/kind@v0.33.0
 KUBECONFORM ?= go run github.com/yannh/kubeconform/cmd/kubeconform@v0.8.0
 
 # Contracts are compared with this branch.
@@ -12,6 +13,8 @@ BREAKING_AGAINST ?= .git\#branch=origin/main
 CUSTOMER ?= alice
 # Set it to print the token of a driver instead.
 DRIVER ?=
+# Or the token of a restaurant. DRIVER wins if both are set.
+RESTAURANT ?=
 
 .PHONY: help
 help: ## Lista os comandos
@@ -34,11 +37,15 @@ sqlc: ## Gera o código Go das consultas SQL
 .PHONY: lint
 lint: ## Roda os linters
 	go vet ./...
-	$(GOLANGCI_LINT) run --build-tags e2e,charts
+	$(GOLANGCI_LINT) run --build-tags e2e,charts,kind
 
 .PHONY: test
 test: ## Roda todos os testes (precisa do Docker)
 	go test -race ./...
+
+.PHONY: web-test
+web-test: ## Testa a página de acompanhamento (precisa do Node e de um Chromium)
+	cd test/web && npm ci --no-audit --no-fund && npx playwright test $(PLAYWRIGHT_FLAGS)
 
 .PHONY: e2e
 e2e: up ## Sobe tudo e roda os cenários de ponta a ponta (cerca de 2 minutos)
@@ -48,16 +55,43 @@ e2e: up ## Sobe tudo e roda os cenários de ponta a ponta (cerca de 2 minutos)
 KUBERNETES_VERSION ?= 1.37.0
 CRD_SCHEMAS = https://raw.githubusercontent.com/datreeio/CRDs-catalog/b2fda0af6c83ddb67f0f3190d0170c5daac622e6/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json
 
+.PHONY: routes
+routes: ## Grava as rotas do simulador (servidor OSRM em OSRM_URL)
+	go run ./cmd/routes
+
 .PHONY: charts
 charts: ## Valida os charts (sem Docker e sem cluster)
 	@set -e; for chart in order payment restaurant delivery; do \
 		$(HELM) dependency build charts/$$chart; \
 		$(HELM) lint --strict charts/$$chart --values test/charts/values.yaml; \
-		$(HELM) template $$chart charts/$$chart --values test/charts/values.yaml --set common.podMonitor.enabled=true | \
+		$(HELM) template $$chart charts/$$chart --values test/charts/values.yaml --set common.podMonitor.enabled=true --set common.replicas=2 | \
 			$(KUBECONFORM) -strict -summary -kubernetes-version $(KUBERNETES_VERSION) \
 				-schema-location default -schema-location '$(CRD_SCHEMAS)'; \
 	done
+	@set -e; for chart in kafka postgres; do \
+		$(HELM) lint --strict deploy/$$chart; \
+		$(HELM) template deploy/$$chart | $(KUBECONFORM) -strict -summary -kubernetes-version $(KUBERNETES_VERSION) \
+			-schema-location default -schema-location '$(CRD_SCHEMAS)'; \
+	done
 	HELM='$(HELM)' go test -tags charts -count 1 ./test/charts
+
+RUN_KIND = @set -a; . ./.env; KIND='$(KIND)'; HELM='$(HELM)'; set +a; ./scripts/kind.sh
+
+.PHONY: kind
+kind: env ## Sobe tudo em um cluster kind descartável
+	$(RUN_KIND) up
+
+.PHONY: kind-e2e
+kind-e2e: kind ## Sobe tudo no kind e roda os testes do cluster
+	$(RUN_KIND) e2e
+
+.PHONY: kind-logs
+kind-logs: env ## Imprime o estado, os eventos e os logs do cluster kind
+	$(RUN_KIND) logs
+
+.PHONY: kind-down
+kind-down: env ## Apaga o cluster kind
+	$(RUN_KIND) down
 
 .PHONY: env
 env: ## Gera o .env com segredos locais aleatórios
@@ -68,8 +102,8 @@ up: env ## Sobe o ambiente local
 	docker compose up --build --detach --wait
 
 .PHONY: token
-token: env ## Imprime um JWT de teste; use CUSTOMER=nome ou DRIVER=nome
-	@set -a; . ./.env; set +a; go run ./cmd/token $(if $(DRIVER),-driver '$(DRIVER)',-customer '$(CUSTOMER)')
+token: env ## Imprime um JWT de teste; use CUSTOMER=nome, DRIVER=nome ou RESTAURANT=id
+	@set -a; . ./.env; set +a; go run ./cmd/token $(if $(DRIVER),-driver '$(DRIVER)',$(if $(RESTAURANT),-restaurant '$(RESTAURANT)',-customer '$(CUSTOMER)'))
 
 .PHONY: down
 down: env ## Derruba o ambiente local e mantém os dados

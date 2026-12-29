@@ -25,13 +25,13 @@ env: {}
 # DATABASE_URL: {name: order, key: DATABASE_URL}
 secrets: {}
 
-# A first guess, to be corrected with what is measured in the kind cluster.
+# From what was measured in the kind cluster: docs/PLATAFORMA.md.
 resources:
   requests:
     cpu: 50m
-    memory: 64Mi
+    memory: 32Mi
   limits:
-    cpu: 500m
+    cpu: 1
     memory: 128Mi
 
 podMonitor:

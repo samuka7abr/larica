@@ -24,6 +24,10 @@ var (
 	topicName = regexp.MustCompile(`\w*[tT]opic\s*=\s*"([^"]+)"`)
 )
 
+// Commands that run only on the machine of a developer or in a test, never in
+// the cluster.
+var localCommands = map[string]bool{"invariants": true, "routes": true, "token": true}
+
 // docs/PLATAFORMA.md is all that whoever builds the cluster reads, so whatever
 // the code and the charts use has to be named there, as `name`.
 func TestPlatformDocumentNamesEverything(t *testing.T) {
@@ -54,8 +58,7 @@ func read(t *testing.T, path string) string {
 	return string(content)
 }
 
-// deployedServices returns what has a chart or a command, and its image. The
-// token command runs only on the machine of a developer.
+// deployedServices returns what has a chart or a command, and its image.
 func deployedServices(t *testing.T) []string {
 	t.Helper()
 	found := map[string]bool{}
@@ -65,7 +68,7 @@ func deployedServices(t *testing.T) []string {
 			t.Fatal(err)
 		}
 		for _, path := range paths {
-			if name := filepath.Base(path); name != "common" && name != "token" {
+			if name := filepath.Base(path); name != "common" && !localCommands[name] {
 				found[name] = true
 			}
 		}
@@ -91,7 +94,7 @@ func sources(t *testing.T) []string {
 			switch {
 			case err != nil:
 				return err
-			case entry.IsDir() && entry.Name() == "testenv":
+			case entry.IsDir() && (entry.Name() == "testenv" || dir == "cmd" && localCommands[entry.Name()]):
 				return fs.SkipDir
 			case entry.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go"):
 				return nil

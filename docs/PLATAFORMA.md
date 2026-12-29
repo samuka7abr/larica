@@ -8,11 +8,10 @@ Um teste (`make charts`) falha quando um serviço, variável, segredo ou tópico
 
 | Falta | Tarefa | Efeito neste documento |
 | --- | --- | --- |
-| kind, com Strimzi e Postgres | 4 | Sem RAM e CPU medidas, e nada aqui foi testado em um cluster |
-| GitOps com Argo CD | 6 | Sem manifestos de instalação |
+| GitOps com Argo CD | 6 | Sem manifestos de instalação para um ambiente real |
 | Entrada com Envoy Gateway | 8 | Sem acesso de fora ao Order |
 
-O M3 (Redis, posição dos entregadores, tempo real) está em andamento e ainda não tem chart. Veja [Redis](#redis-m3).
+O [M3](M3.md) (Redis, posição dos entregadores, tempo real) já tem o código do `realtime` e do `simulator` na `main`, mas nenhum dos dois tem chart ou imagem publicada, e o `delivery` que sobe ainda é o stub. Veja [M3](#m3-realtime-simulator-e-redis).
 
 ## O que o larica entrega
 
@@ -21,6 +20,7 @@ O M3 (Redis, posição dos entregadores, tempo real) está em andamento e ainda 
 | Imagens | `ghcr.io/samuka7abr/larica-order`, `ghcr.io/samuka7abr/larica-payment`, `ghcr.io/samuka7abr/larica-restaurant`, `ghcr.io/samuka7abr/larica-delivery` |
 | Charts | `charts/order`, `charts/payment`, `charts/restaurant`, `charts/delivery`, sobre a biblioteca `charts/common` |
 | Painéis do Grafana | `deploy/dashboards/larica.json` e `deploy/dashboards/traces.json` |
+| Cluster local | `deploy/kafka`, `deploy/postgres`, `deploy/strimzi` e `deploy/environments/kind` (`make kind`) |
 | Manifestos de GitOps | Pendente, veja [GitOps](#gitops-pendente) |
 
 - A tag é o SHA completo do commit na `main`, sem `latest`. Só a `main` publica.
@@ -38,7 +38,7 @@ O M3 (Redis, posição dos entregadores, tempo real) está em andamento e ainda 
 | Validado | Manifestos contra os schemas de 1.29, 1.30, 1.34 e 1.37 (kubeconform). O CI usa 1.37. Schema não prova que roda |
 | Permissões na API do Kubernetes | Nenhuma: os pods não montam token de `ServiceAccount` |
 | Segurança do pod | `runAsNonRoot`, `seccompProfile: RuntimeDefault`, raiz só de leitura, sem capabilities |
-| Volumes | Nenhum para os quatro serviços. Só Kafka e Postgres precisam de disco |
+| Volumes | Nenhum para os quatro serviços. Só Kafka e Postgres precisam de disco (no kind, 1 GiB cada; o padrão de `deploy/kafka` é 10 GiB) |
 | Namespace | Um para os quatro. Os nomes de `Deployment` e `Secret` são fixos, então cabe uma instalação por namespace |
 
 ### CRDs
@@ -46,7 +46,7 @@ O M3 (Redis, posição dos entregadores, tempo real) está em andamento e ainda 
 | CRD | Obrigatória | Para quê |
 | --- | --- | --- |
 | `PodMonitor` (Prometheus Operator) | Não | Só com `common.podMonitor.enabled=true` |
-| Strimzi (`Kafka`, `KafkaNodePool`, `KafkaTopic`) | Não para os charts | O PRD escolheu Strimzi. Entra com as tarefas 4 e 6 |
+| Strimzi (`Kafka`, `KafkaNodePool`, `KafkaTopic`) | Não para os charts | `deploy/kafka` usa. O kind instala o Strimzi 1.4.0 |
 | External Secrets | Não para os charts | O PRD escolheu para o ambiente na AWS |
 | Gateway API e Envoy Gateway | Ainda não | Tarefa 8 |
 
@@ -57,7 +57,7 @@ O M3 (Redis, posição dos entregadores, tempo real) está em andamento e ainda 
 | Versão | 17 (a usada no compose e nos testes) |
 | Databases | Um por serviço: `order`, `payment`, `restaurant`, `delivery` |
 | Usuários | Um por serviço, dono do próprio database. Ele cria tabelas: as migrações rodam quando o serviço sobe |
-| Isolamento | `REVOKE ALL ON DATABASE ... FROM PUBLIC` em cada um, e `REVOKE CONNECT` em `postgres` e `template1`. Modelo em `compose/postgres/init.sh` |
+| Isolamento | `REVOKE ALL ON DATABASE ... FROM PUBLIC` em cada um, e `REVOKE CONNECT` em `postgres` e `template1`. Modelo em `deploy/postgres/init.sh` |
 | Extensões e superusuário | Nenhum |
 | Conexões por pod | Até `max(4, CPUs do nó) + 1`; o `payment` usa dois pools (`2 × max(4, CPUs) + 1`). Limite com `?pool_max_conns=N` na URL |
 | TLS | Pela URL. `sslmode=require` funciona. `verify-ca` e `verify-full` com CA própria não: o chart não monta o arquivo da CA |
@@ -68,20 +68,20 @@ As conexões contam os CPUs do nó, e não o limite do pod. Confira o `max_conne
 
 | Ponto | Valor |
 | --- | --- |
-| Versão | 4.1.0 (a usada no compose e nos testes) |
+| Versão | 4.1.0 no compose e nos testes; 4.4.0 no Kubernetes (`version` de `deploy/kafka`) |
 | Acesso | **Sem TLS e sem autenticação.** O cliente não tem como configurar nenhum dos dois: o cluster precisa de um listener `PLAINTEXT` interno |
 | Endereço | `common.kafka.brokers` (`host:porta`, separados por vírgula), obrigatório |
 | Criação automática de tópicos | Desligada (`auto.create.topics.enable=false`) |
 | Quem cria os tópicos | A infraestrutura (ou o GitOps). Os serviços nunca criam |
-| Grupos de consumo | `order`, `payment`, `restaurant`, `delivery` |
+| Grupos de consumo | `order`, `payment`, `restaurant`, `delivery`. O `realtime` lê sem grupo |
 | Brokers | Um, fora dos testes de carga (PRD) |
 
 | Tópico | Produtor | Consumidor |
 | --- | --- | --- |
-| `orders` | order | payment, restaurant, delivery |
+| `orders` | order | payment, restaurant, delivery, realtime |
 | `payments` | payment | order |
 | `restaurants` | restaurant | order |
-| `deliveries` | delivery | order |
+| `deliveries` | delivery | order, realtime |
 | `orders.payment.dlq` | payment | ninguém (DLQ) |
 | `orders.restaurant.dlq` | restaurant | ninguém (DLQ) |
 | `orders.delivery.dlq` | delivery | ninguém (DLQ) |
@@ -91,7 +91,7 @@ As conexões contam os CPUs do nó, e não o limite do pod. Confira o `max_conne
 
 - **Partições:** 3 em todos, o que dá no máximo 3 réplicas úteis por serviço consumidor. A chave é o `order_id`: aumentar partições com o sistema no ar quebra a ordem por pedido.
 - **Replicação:** 1 no compose. Com 3 brokers, use 3 e `min.insync.replicas=2`; o produtor já espera todas as réplicas em sincronia.
-- **Retenção:** o projeto não define, e vale o padrão do broker (7 dias). Para o M3 precisa ser maior que 24 horas.
+- **Retenção:** o projeto não define, e vale o padrão do broker (7 dias). O `realtime` relê as últimas 24 horas na partida, então precisa ser maior que isso. A retenção de `processed_events` precisa continuar maior que a dos tópicos (veja [Limpeza](#limpeza-do-outbox-e-do-processed_events)).
 - **DLQ:** não há reprocessamento. A mensagem fica até a retenção vencer.
 
 ### Traces
@@ -108,7 +108,7 @@ As conexões contam os CPUs do nó, e não o limite do pod. Confira o `max_conne
 | --- | --- |
 | Endpoint | `/metrics` na porta 9100 (`metrics`) de cada pod. Não está em nenhum `Service` |
 | Coleta | `PodMonitor`, ou descoberta de pods. O chart não põe rótulos extras no `PodMonitor`: o Prometheus precisa selecioná-lo mesmo assim |
-| Métricas próprias | `larica_consumer_lag`, `larica_dead_letters_total`, `larica_order_transitions_total`, `larica_saga_duration_seconds`, `larica_order_oldest_seconds` |
+| Métricas próprias | `larica_consumer_lag`, `larica_dead_letters_total`, `larica_order_transitions_total`, `larica_saga_duration_seconds`, `larica_order_oldest_seconds`, `larica_cleanup_deleted_rows_total` |
 | Painéis | Esperam fontes de dados do Grafana com uid `prometheus` e `tempo` (modelo em `compose/grafana/datasources.yml`) |
 
 Cada réplica informa o lag do grupo inteiro: agregue com `max`, não com `sum`.
@@ -123,18 +123,32 @@ A tarefa 8 traz o Envoy Gateway. O que já vale:
 
 Como o gateway recebe a chave e quais rotas ele cria será escrito na tarefa 8.
 
-### Redis (M3)
+### M3: realtime, simulator e Redis
 
-Nenhum chart usa Redis hoje. Quando o M3 chegar ([M3](M3.md)), o cluster vai precisar de:
+O código está na `main`, mas não há chart nem imagem publicada para o `realtime` e o `simulator` (tarefa 13 do M3), e nenhum chart usa Redis. O que o cluster vai precisar:
 
-| Ponto | Valor |
+| Redis | Valor |
 | --- | --- |
 | Versão | 8.12 (a do compose) |
 | Modo | Uma instância, **sem modo cluster** (um script usa chaves que não declara) |
-| Persistência | Nenhuma. Só guarda a última posição, que pode ser perdida |
-| Autenticação | Com senha |
+| Persistência | Nenhuma. Só guarda a última posição de cada entregador, por 60 s |
+| Autenticação | Com senha, na URL (`redis://:<senha>@<host>:6379`) |
 
-Os nomes das variáveis e do segredo entram junto com o chart.
+| Variável | Serviço | Padrão no código | Para quê |
+| --- | --- | --- | --- |
+| `REDIS_URL` | realtime | obrigatória | Posições. Tem senha: vai em `Secret` |
+| `HTTP_ADDR` | realtime | obrigatória | `GET /tracking/orders/{id}` (SSE), a página em `/tracking/` e `/healthz` |
+| `KAFKA_BROKERS` | realtime | obrigatória | Lê `orders` e `deliveries` |
+| `JWT_SECRET` | realtime, simulator | obrigatória | A mesma chave do Order. Vai em `Secret` |
+| `MAP_TILE_URL` | realtime | servidor público de mapas | Fundo do mapa, baixado pelo navegador. Vazia, o mapa fica sem fundo |
+| `DELIVERY_GRPC_ADDR` | simulator | obrigatória | Endereço do gRPC do Delivery |
+| `SIM_DRIVERS` | simulator | `10` | Quantos entregadores |
+| `SIM_SPEEDUP` | simulator | `1` | Multiplica a velocidade |
+| `SIM_PING_INTERVAL` | simulator | `4s` | Intervalo entre posições |
+| `SIM_SEED` | simulator | `1` | Semente dos sorteios |
+
+- O `delivery` publicado hoje não serve gRPC: a troca do stub é a tarefa 10 do M3, e o `simulator` só funciona depois dela.
+- A entrada (tarefa 8) vai precisar expor `/tracking/` e deixar o SSE passar sem buffer nem prazo curto.
 
 ## Segredos
 
@@ -190,12 +204,12 @@ Outros valores: `common.image.tag` (obrigatório), `common.image.repository`, `c
 
 ### Recursos
 
-Iguais nos quatro. São um chute inicial, a corrigir com a medição do kind.
+Iguais nos quatro, escolhidos a partir da [medição do kind](#consumo-medido-no-kind).
 
 | | CPU | RAM |
 | --- | --- | --- |
-| Request | 50m | 64Mi |
-| Limite | 500m | 128Mi |
+| Request | 50m | 32Mi |
+| Limite | 1 | 128Mi |
 
 ### Quando uma dependência cai
 
@@ -217,11 +231,22 @@ O prazo do pedido corre mesmo com o Kafka fora: uma queda mais longa que os praz
 - `terminationGracePeriodSeconds: 30` em todos.
 - O Order espera 5 s (`preStop`), termina as requisições em até 10 s e envia os últimos spans em até 3 s.
 - Os outros interrompem o consumo, confirmam o que já foi aplicado (até 5 s) e enviam os spans.
-- Pode ter mais de uma réplica: um advisory lock deixa um relay ativo por serviço. Não há HPA, `PodDisruptionBudget` nem regra de espalhamento.
+- Pode ter mais de uma réplica: um advisory lock deixa um relay ativo por serviço. Com 2 ou mais, o chart cria um `PodDisruptionBudget` (`maxUnavailable: 1`). Os pods têm preferência de espalhamento por nó e zona. Não há HPA.
+
+### Limpeza do `outbox` e do `processed_events`
+
+Cada serviço apaga sozinho, em lotes e a cada minuto, o que já venceu. Não precisa de job externo.
+
+| Variável | Padrão no código | Mínimo | Valor |
+| --- | --- | --- | --- |
+| `OUTBOX_RETENTION` | `72h` | maior que zero | `common.env.OUTBOX_RETENTION` |
+| `PROCESSED_EVENTS_RETENTION` | `336h` (14 dias) | `192h` (8 dias) | `common.env.PROCESSED_EVENTS_RETENTION` |
+
+O mínimo supõe tópicos com 7 dias de retenção: um evento relido depois que o registro foi apagado é aplicado de novo. Se os tópicos guardarem mais, aumente `PROCESSED_EVENTS_RETENTION` junto.
 
 ## Rede
 
-Os serviços não se chamam entre si: só falam com Postgres, Kafka e o coletor.
+Os quatro serviços não se chamam entre si: só falam com Postgres, Kafka e o coletor. Com o M3, o `simulator` chama o `delivery` por gRPC, e o `delivery` e o `realtime` falam com o Redis (6379).
 
 | De | Para | Porta |
 | --- | --- | --- |
@@ -280,17 +305,33 @@ O `larica` não faz nada disto e espera que exista:
 | Assunto | Observação |
 | --- | --- |
 | Backup e restauração do Postgres | A verdade dos pedidos e pagamentos está só ali |
-| Limpeza de `outbox` e `processed_events` | As duas crescem sem parar; o projeto ainda não limpa |
 | TLS e certificados | Os serviços falam HTTP puro |
 | DNS e endereço público | Entra com a tarefa 8 |
 | Alertas e retenção de métricas, logs e traces | Os logs saem em JSON no `stdout` |
-| Tamanho e quantidade de nós | Depende da medição abaixo |
+| Tamanho e quantidade de nós | Parta da medição abaixo, somando observabilidade e Argo CD, que não foram medidos |
 | Custo e alerta de orçamento | No repositório de infraestrutura |
 
 ## Consumo medido no kind
 
-**Lacuna:** a medição é da tarefa 4, ainda em andamento. Sem RAM e CPU medidas de cada componente, não há base para escolher os nós.
+Uma réplica de cada componente e um broker, com 2.000 pedidos criados em sequência, cerca de 75 por segundo, até todos chegarem ao fim, no runner do GitHub Actions.
+
+| Container | CPU parado | CPU pico | RAM parado | RAM pico | Request | Limite |
+| --- | --- | --- | --- | --- | --- | --- |
+| order | 4m | 362m | 12Mi | 21Mi | 50m, 32Mi | 1, 128Mi |
+| payment | 4m | 223m | 7Mi | 12Mi | 50m, 32Mi | 1, 128Mi |
+| restaurant | 4m | 189m | 7Mi | 21Mi | 50m, 32Mi | 1, 128Mi |
+| delivery | 4m | 212m | 7Mi | 12Mi | 50m, 32Mi | 1, 128Mi |
+| kafka | 28m | 427m | 390Mi | 450Mi | 200m, 1Gi | 1, 1Gi |
+| topic-operator | 11m | 5m | 151Mi | 151Mi | 50m, 256Mi | 500m, 256Mi |
+| strimzi-cluster-operator | 5m | 803m | 236Mi | 238Mi | 200m, 384Mi | 1, 384Mi |
+| postgres | 25m | 991m | 70Mi | 110Mi | 100m, 128Mi | 1, 256Mi |
+
+- **Como foi medido:** `make kind-e2e` lê `crictl stats` no nó a cada 2 segundos. A RAM é o *working set*, o valor que o Kubernetes compara com o limite. Um pico mais curto que 2 segundos pode não aparecer.
+- **O teste falha** se algum container do namespace `larica` passar de 80% do limite de RAM ou reiniciar.
+- **Gargalo:** o Postgres chegou ao limite de 1 CPU. No kind ele divide a máquina com todo o resto.
+- **Kafka:** o heap é de 512 MiB e só enche com mais carga, por isso o pedido é o dobro do que foi medido.
+- **Ficaram de fora:** Prometheus, Grafana, Tempo e Argo CD, que entram na tarefa 6, e os componentes do próprio Kubernetes.
 
 ## GitOps (pendente)
 
-A tarefa 6 traz os manifestos do Argo CD em `deploy/`. Falta escrever aqui: o que aplicar primeiro, quais valores mudam por ambiente e o que o repositório de infraestrutura precisa instalar antes.
+A tarefa 6 traz os manifestos do Argo CD em `deploy/`. Falta escrever aqui: o que aplicar primeiro, quais valores mudam por ambiente e o que o repositório de infraestrutura precisa instalar antes. O kind hoje instala por script (`scripts/kind.sh`); o `deploy/postgres` dele espera um `Secret` `postgres` com `POSTGRES_PASSWORD` e `<SERVIÇO>_DB_PASSWORD`, um por serviço.

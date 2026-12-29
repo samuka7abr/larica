@@ -5,7 +5,7 @@
     "global": {},
     "common": {
       "properties": {
-        "env": { "propertyNames": { "enum": ["DELIVERY_FAILURE_RATE"] } },
+        "env": { "propertyNames": { "enum": ["DELIVERY_FAILURE_RATE", "OUTBOX_RETENTION", "PROCESSED_EVENTS_RETENTION"] } },
         "secrets": { "required": ["DATABASE_URL"], "propertyNames": { "enum": ["DATABASE_URL"] } }
       }
     }
