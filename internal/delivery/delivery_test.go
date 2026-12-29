@@ -3,6 +3,7 @@ package delivery_test
 import (
 	"errors"
 	"math"
+	"slices"
 	"testing"
 	"time"
 
@@ -66,10 +67,36 @@ func TestDriverWhoDoesNotPickUpIsReplaced(t *testing.T) {
 	if _, err := d.GiveUp(end.Add(24 * time.Hour)); !errors.Is(err, delivery.ErrNotExpired) {
 		t.Errorf("the second search has a deadline: %v", err)
 	}
-	if _, err := d.Assign("ana", timeouts, end); !errors.Is(err, delivery.ErrDriverUnavailable) {
-		t.Errorf("back to the same driver: %v", err)
+	if ranked := d.Rank([]string{"ana", "bia", "caio"}); !slices.Equal(ranked, []string{"bia", "caio", "ana"}) {
+		t.Errorf("order of preference is %v", ranked)
 	}
 	if event, err := d.Assign("bia", timeouts, end); err != nil || event != (delivery.Assigned{DriverID: "bia"}) {
+		t.Errorf("got %#v, %v", event, err)
+	}
+	if _, err := d.ConfirmPickup("ana", end); !errors.Is(err, delivery.ErrWrongStatus) {
+		t.Errorf("picked up by the former driver: %v", err)
+	}
+}
+
+func TestFormerDriverWhoGetsTheDeliveryBackIsTheCurrentOne(t *testing.T) {
+	d := assigned(t, "ana")
+	now := start
+	for range 2 {
+		now = now.Add(timeouts.Pickup)
+		if _, err := d.TakeBack(now); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(d.FormerDrivers, []string{"ana"}) {
+			t.Fatalf("former drivers are %v", d.FormerDrivers)
+		}
+		if event, err := d.Assign("ana", timeouts, now); err != nil || event != (delivery.Assigned{DriverID: "ana"}) {
+			t.Fatalf("got %#v, %v", event, err)
+		}
+		if len(d.FormerDrivers) != 0 {
+			t.Fatalf("the current driver is also a former one: %v", d.FormerDrivers)
+		}
+	}
+	if event, err := d.ConfirmPickup("ana", now); err != nil || event != (delivery.PickedUp{}) {
 		t.Errorf("got %#v, %v", event, err)
 	}
 }

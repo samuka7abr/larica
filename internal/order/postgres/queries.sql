@@ -33,3 +33,9 @@ WHERE deadline_at <= @now::timestamptz
 ORDER BY deadline_at
 LIMIT 1
 FOR UPDATE SKIP LOCKED;
+
+-- name: OldestOpenOrders :many
+-- When the order stuck the longest entered each status that is not final.
+SELECT status, min(updated_at)::timestamptz AS since FROM orders
+WHERE status NOT IN ('delivered', 'cancelled')
+GROUP BY status;
