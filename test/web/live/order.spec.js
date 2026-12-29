@@ -1,12 +1,8 @@
 // An order made on the page, with every service running. It crosses origins: the
 // page is of Realtime, and the APIs are of Order and Restaurant.
-import { execFile } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
-import { promisify } from 'node:util';
-
 import { expect, test } from '@playwright/test';
 
-const root = fileURLToPath(new URL('../../..', import.meta.url));
+import { orderPage, run } from './system.js';
 
 test('chooses items, orders and sees the order move', async ({ page }) => {
   await page.route(
@@ -15,8 +11,8 @@ test('chooses items, orders and sees the order move', async ({ page }) => {
   );
   // The secret of the tokens is in .env, as scripts/demo.sh reads it.
   const issue = 'set -a; . ./.env; go run ./cmd/token -customer alice';
-  const { stdout } = await promisify(execFile)('sh', ['-c', issue], { cwd: root });
-  await page.goto(`http://localhost:8082/tracking/#token=${stdout.trim()}`);
+  const token = await run('sh', ['-c', issue]);
+  await page.goto(`${orderPage}#token=${token}`);
 
   await page.getByLabel('Restaurante').selectOption('burger-house');
   await page.getByRole('spinbutton', { name: /Classic burger/ }).fill('1');

@@ -1,20 +1,12 @@
 // An order followed on the page, with every service running.
-import { execFile } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
-import { promisify } from 'node:util';
-
 import { expect, test } from '@playwright/test';
 
-const root = fileURLToPath(new URL('../../..', import.meta.url));
-const run = async (command, args, env = {}) =>
-  (await promisify(execFile)(command, args, { cwd: root, env: { ...process.env, ...env } })).stdout.trim();
-const compose = (args, env) => run('docker', ['compose', ...args], env);
-const up = ['up', '--detach', '--no-build', '--no-deps', '--wait', 'simulator'];
+import { restart, run, slowDrivers, usualDrivers } from './system.js';
 
 // Slow enough to see the driver on the way, and to restart services before the
 // arrival.
-test.beforeAll(() => compose(up, { SIM_SPEEDUP: '6' }));
-test.afterAll(() => compose(up));
+test.beforeAll(() => slowDrivers('6'));
+test.afterAll(() => usualDrivers());
 
 // The trip takes a few minutes at most.
 const onTheWay = { timeout: 4 * 60_000 };
@@ -58,14 +50,14 @@ test('the marker moves and the arrival is announced once', async ({ page }) => {
 test('restarts during the delivery neither lose nor repeat the arrival', async ({ page }) => {
   await follow(page);
   expect(await arrivals(page)).toBe(0);
-  await compose(['restart', 'realtime', 'delivery']);
+  await restart('realtime', 'delivery');
   // The driver is still on the way, so the warning was not given to a service
   // that was about to stop.
   expect(await arrivals(page)).toBe(0);
 
   await expect(notice(page)).toContainText('Seu entregador está chegando!', onTheWay);
   // The new gateway reads the arrival again from Kafka.
-  await compose(['restart', 'realtime']);
+  await restart('realtime');
   await expect(title(page)).toHaveText('Pedido entregue', onTheWay);
   expect(await arrivals(page)).toBe(1);
 });
