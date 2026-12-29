@@ -27,13 +27,14 @@ const (
 type Assigner struct {
 	service *Service
 	index   *positions.Index
-	// indexDown avoids repeating the same warning in every round.
-	indexDown bool
+	redis   outage
 }
 
 // NewAssigner uses the clock of the service.
 func NewAssigner(service *Service, index *positions.Index) *Assigner {
-	return &Assigner{service: service, index: index}
+	return &Assigner{service: service, index: index, redis: outage{
+		lost: "no driver can be found without Redis", back: "Redis is answering again",
+	}}
 }
 
 // Run starts a round after each interval, until ctx is done. All the state is in
@@ -138,7 +139,7 @@ func (a *Assigner) nearest(ctx context.Context, d delivery.Delivery) ([]string, 
 	limited, cancel := context.WithTimeout(ctx, indexTimeout)
 	defer cancel()
 	drivers, err := a.index.Nearest(limited, d.Pickup, a.service.timestamp())
-	a.report(ctx, err)
+	a.redis.report(ctx, err)
 	return d.Rank(drivers), err == nil
 }
 
@@ -150,20 +151,7 @@ func (a *Assigner) remove(ctx context.Context, drivers []string) {
 	}
 	limited, cancel := context.WithTimeout(ctx, indexTimeout)
 	defer cancel()
-	a.report(ctx, a.index.Remove(limited, drivers...))
-}
-
-// report logs only when Redis stops or starts answering.
-func (a *Assigner) report(ctx context.Context, err error) {
-	if ctx.Err() != nil || a.indexDown == (err != nil) {
-		return
-	}
-	a.indexDown = err != nil
-	if a.indexDown {
-		slog.WarnContext(ctx, "no driver can be found without Redis", "error", err)
-	} else {
-		slog.InfoContext(ctx, "Redis is answering again")
-	}
+	a.redis.report(ctx, a.index.Remove(limited, drivers...))
 }
 
 func expired(d delivery.Delivery, now time.Time) bool {

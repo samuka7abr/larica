@@ -79,6 +79,21 @@ func LockLatePickup(ctx context.Context, tx pgx.Tx, now time.Time) (delivery.Del
 	return load(sqlcgen.New(tx).NextLatePickup(ctx, now))
 }
 
+// Active returns every delivery that has a driver.
+func Active(ctx context.Context, pool *pgxpool.Pool) ([]delivery.Delivery, error) {
+	rows, err := sqlcgen.New(pool).ListActive(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("read active deliveries: %w", err)
+	}
+	active := make([]delivery.Delivery, len(rows))
+	for i, row := range rows {
+		if active[i], err = load(row, nil); err != nil {
+			return nil, err
+		}
+	}
+	return active, nil
+}
+
 // Update stores a delivery that is locked by tx, and releases its driver when
 // they are no longer needed.
 func Update(ctx context.Context, tx pgx.Tx, d delivery.Delivery) error {
