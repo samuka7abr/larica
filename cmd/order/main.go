@@ -23,6 +23,9 @@ import (
 
 func main() { service.Main("order", run) }
 
+// connections is the least the pool of the database can grow to.
+const connections = 12
+
 func run(ctx context.Context, ready func()) error {
 	address, err := service.Env("HTTP_ADDR")
 	if err != nil {
@@ -69,7 +72,9 @@ func run(ctx context.Context, ready func()) error {
 	}
 	defer func() { _ = menu.Close() }()
 
-	pool, err := postgres.Open(ctx, databaseURL)
+	// Order applies the answers of three services and takes the requests of the
+	// customers at once: with the default of 4 connections it falls behind.
+	pool, err := postgres.Open(ctx, databaseURL, postgres.AtLeast(connections))
 	if err != nil {
 		return err
 	}
