@@ -184,8 +184,8 @@ function handle({ event, id, data }) {
   } else if (event === 'location' && !isFinal(state.status)) {
     state.position = content;
     if (state.status === 'picked_up') {
+      byId('distance').textContent = distance(); // before the camera looks at its space
       map.drive(content);
-      byId('distance').textContent = distance();
     }
   }
   if (id) state.lastId = id;

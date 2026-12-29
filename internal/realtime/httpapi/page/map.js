@@ -40,7 +40,8 @@ export function createMap(element, tileURL, onFollow) {
   const release = () => follow(false);
   map.on('dragstart', release);
   for (const type of ['wheel', 'dblclick']) element.addEventListener(type, release, { passive: true });
-  element.querySelector('.leaflet-control-zoom').addEventListener('click', release);
+  // In the capture phase: Leaflet keeps the click from going up.
+  element.querySelector('.leaflet-control-zoom').addEventListener('click', release, true);
 
   // Moves the camera only when a pin appears or leaves, or one leaves the view.
   // With force, it always does.

@@ -67,7 +67,7 @@ test('orders from the menu and follows the order, without sending a price', asyn
   await add(page).click();
   await add(page).click();
   await expect(burger(page)).toHaveValue('2');
-  await expect(toCart(page)).toContainText(/2 itens.*R\$\s51,80/);
+  await expect(toCart(page)).toContainText(/2 itens[\s\S]*R\$\s51,80/);
   await toCart(page).click();
   await expect(title(page)).toHaveText('Seu carrinho');
   await button(page).click();
