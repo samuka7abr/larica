@@ -8,7 +8,6 @@ Um teste (`make charts`) falha quando um serviço, variável, segredo ou tópico
 
 | Falta | Tarefa | Efeito neste documento |
 | --- | --- | --- |
-| GitOps com Argo CD | 6 | Sem manifestos de instalação para um ambiente real |
 | Entrada com Envoy Gateway | 8 | Sem acesso de fora ao Order |
 
 O [M3](M3.md) (Redis, posição dos entregadores, tempo real) já tem chart e imagem de todos os serviços. Falta a entrada pelo Envoy (tarefa 13 do M3, junto com a 8 do M2). Veja [M3](#m3-realtime-simulator-e-redis).
@@ -21,7 +20,7 @@ O [M3](M3.md) (Redis, posição dos entregadores, tempo real) já tem chart e im
 | Charts | `charts/order`, `charts/payment`, `charts/restaurant`, `charts/delivery`, `charts/realtime`, `charts/simulator`, sobre a biblioteca `charts/common` |
 | Painéis do Grafana | `deploy/dashboards/larica.json`, `deploy/dashboards/realtime.json` e `deploy/dashboards/traces.json` |
 | Cluster local | `deploy/kafka`, `deploy/postgres`, `deploy/strimzi` e `deploy/environments/kind` (`make kind`) |
-| Manifestos de GitOps | Pendente, veja [GitOps](#gitops-pendente) |
+| Manifestos de GitOps | `deploy/argocd`, com os valores de cada ambiente em `deploy/environments` (veja [GitOps](#gitops)) |
 
 - A tag é o SHA completo do commit na `main`, sem `latest`. Só a `main` publica.
 - As imagens são públicas (sem `imagePullSecret`), para `linux/amd64` e `linux/arm64`.
@@ -48,7 +47,7 @@ O [M3](M3.md) (Redis, posição dos entregadores, tempo real) já tem chart e im
 | --- | --- | --- |
 | `PodMonitor` (Prometheus Operator) | Não | Só com `common.podMonitor.enabled=true` |
 | Strimzi (`Kafka`, `KafkaNodePool`, `KafkaTopic`) | Não para os charts | `deploy/kafka` usa. O kind instala o Strimzi 1.4.0 |
-| External Secrets | Não para os charts | O PRD escolheu para o ambiente na AWS |
+| External Secrets | Não para os charts | O GitOps instala a 3.0.0; `deploy/secrets` usa no EKS |
 | Gateway API e Envoy Gateway | Ainda não | Tarefa 8 |
 
 ### Postgres
@@ -167,6 +166,7 @@ Os charts não criam `Secret`: eles precisam existir antes, no mesmo namespace. 
 | `realtime` | `JWT_SECRET` | A mesma chave do `order` |
 | `realtime` | `REDIS_URL` | Como a do `delivery` |
 | `simulator` | `JWT_SECRET` | A mesma chave do `order` |
+| `grafana-admin` (namespace `monitoring`) | `admin-user`, `admin-password` | Acesso de administrador do Grafana |
 
 - A senha na URL precisa estar codificada para URL (hexadecimal dispensa isso).
 - Nome e chave mudam em `common.secrets.<VARIAVEL>.name` e `.key`.
@@ -344,6 +344,31 @@ Uma réplica de cada componente e um broker, com 2.000 pedidos criados em sequê
 - **Kafka:** o heap é de 512 MiB e só enche com mais carga, por isso o pedido é o dobro do que foi medido.
 - **Ficaram de fora:** Prometheus, Grafana, Tempo e Argo CD, que entram na tarefa 6, e os componentes do próprio Kubernetes.
 
-## GitOps (pendente)
+## GitOps
 
-A tarefa 6 traz os manifestos do Argo CD em `deploy/`. Falta escrever aqui: o que aplicar primeiro, quais valores mudam por ambiente e o que o repositório de infraestrutura precisa instalar antes. O kind hoje instala por script (`scripts/kind.sh`); o `deploy/postgres` dele espera um `Secret` `postgres` com `POSTGRES_PASSWORD` e `<SERVIÇO>_DB_PASSWORD`, um por serviço.
+O Argo CD instala o resto a partir deste repositório, na `main`: Strimzi, External Secrets, Prometheus, Grafana, Tempo, o Kafka com os tópicos, os painéis e os seis serviços. A versão dos serviços é o SHA em `deploy/environments/image.yaml`, escrito pelo CI depois de publicar as imagens.
+
+No EKS, antes de aplicar, a infraestrutura precisa ter:
+
+| Item | Detalhe |
+| --- | --- |
+| Argo CD | Só ele é instalado à mão. No kind, chart `argo-cd` 10.20.14 |
+| Postgres | Como na seção [Postgres](#postgres) |
+| Redis | Como na seção do [M3](#m3-realtime-simulator-e-redis) |
+| `ClusterSecretStore` | Nome `aws-secrets-manager`, com acesso ao AWS Secrets Manager |
+| Segredos no Secrets Manager | Um por `Secret` da tabela de [Segredos](#segredos), com o nome `larica/<Secret>` e um JSON com as chaves |
+| `StorageClass` padrão | Para o disco do Kafka |
+
+Depois: `kubectl apply -n argocd -f deploy/environments/eks/root.yaml`.
+
+| O que muda por ambiente | Onde |
+| --- | --- |
+| Aplicações ligadas | `deploy/environments/<ambiente>/gitops.yaml`: o kind liga `postgres` e `redis`; o EKS liga `secrets` |
+| Valores de um serviço | `services.files` no mesmo arquivo |
+| Nome do store e prefixo dos segredos | `deploy/secrets/values.yaml` |
+
+- **Ordem:** não há. Cada aplicação repete até o que ela precisa existir.
+- **Mudança manual:** o Argo CD desfaz (`selfHeal` e `prune`).
+- **Medido no kind (CI):** 112 s de um cluster vazio, com o Argo CD já instalado, até todas as aplicações saudáveis.
+- **Ainda não roda no EKS:** o `simulator` chama `delivery-grpc:9090`, um `Service` que só o kind cria (`deploy/environments/kind/api.yaml`). A entrada é a tarefa 8.
+- **kind:** `make gitops-e2e` cria os `Secret` a partir do `.env`, inclusive o `postgres` (`POSTGRES_PASSWORD` e `<SERVIÇO>_DB_PASSWORD`), no papel do gerenciador de segredos.
