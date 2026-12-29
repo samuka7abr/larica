@@ -67,3 +67,6 @@ Registro curto do que foi decidido sem estar no PRD, para o autor auditar. Não 
 | 28/12/2026 | `make token` com `DRIVER` e `RESTAURANT` juntos vale o `DRIVER` | Recusar a combinação | Segue a regra que já valia entre `DRIVER` e `CUSTOMER` |
 | 28/12/2026 | Espalhamento fixo no library chart, com `maxSkew: 1` | Configurar no `values.yaml` | Nenhum ambiente pede outra coisa |
 | 29/12/2026 | Antes do merge, o conjunto dos PRs revisados passa `make lint test charts` na máquina do agente; o e2e roda no CI de cada PR | Rodar o e2e na máquina do agente | O build das imagens não confia no proxy do ambiente do agente |
+| 29/12/2026 | O kind ganha Redis, simulador e o gRPC do Delivery por manifestos simples já na troca do stub | Manter o stub no kind até a tarefa 13 | O `cmd/delivery` é um só, e sem eles o job `kind` pararia de entregar. A tarefa 13 troca por charts |
+| 29/12/2026 | `DRIVER_SEARCH_TIMEOUT` (2 min) e `PICKUP_TIMEOUT` (15 min) configuram os prazos do Delivery | Constantes no código | O e2e testa o pedido sem entregador sem esperar 2 minutos |
+| 29/12/2026 | No compose, 30 entregadores a 40 vezes a velocidade real, com ping a cada 1 s | Velocidade real | Um pedido chega em cerca de 20 s, dentro do prazo dos cenários que já existem |
