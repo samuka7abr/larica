@@ -1,4 +1,0 @@
-apiVersion: v2
-name: gateway
-description: The way in from outside, by Envoy Gateway, to the APIs of larica
-version: 0.1.0

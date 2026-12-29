@@ -56,7 +56,7 @@ cmd/<servico>/        ponto de entrada
 internal/<servico>/   domínio, casos de uso e adaptadores do serviço
 internal/platform/    outbox, consumidor, postgres, telemetria
 proto/  gen/          contratos e código gerado
-charts/ deploy/       Helm e GitOps; o Terraform fica em outro repositório
+compose/              configuração do ambiente local e da observabilidade
 ```
 
 Um serviço nunca importa `internal/` de outro.

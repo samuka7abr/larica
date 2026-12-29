@@ -1,8 +1,7 @@
-//go:build e2e || kind
+//go:build e2e
 
 // Package e2e_test drives the whole system from the outside, breaking it on
-// purpose. Run it on Docker Compose with "make e2e" and on Kubernetes with
-// "make kind-e2e".
+// purpose. Run it on Docker Compose with "make e2e".
 package e2e_test
 
 import (
@@ -61,8 +60,8 @@ func request(t *testing.T, method, path, body string) (id, status string) {
 		reply, err = io.ReadAll(response.Body)
 		return err
 	}
-	// A read is safe to repeat, and a connection to a pod that was deleted can
-	// be reset for a moment after another one took its place.
+	// A read is safe to repeat, and a connection to a service that was restarted
+	// can be reset for a moment.
 	if method == http.MethodGet {
 		testenv.Eventually(t, patience, send)
 	} else if err := send(); err != nil {

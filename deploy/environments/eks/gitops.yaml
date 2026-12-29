@@ -1,5 +1,0 @@
-# Values of deploy/argocd for EKS. The cluster, the database, Redis and the
-# ClusterSecretStore come from the infrastructure repository.
-apps:
-  secrets:
-    enabled: true
