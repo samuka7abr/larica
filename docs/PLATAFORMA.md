@@ -19,7 +19,7 @@ O [M3](M3.md) (Redis, posição dos entregadores, tempo real) já tem chart e im
 | --- | --- |
 | Imagens | `ghcr.io/samuka7abr/larica-order`, `ghcr.io/samuka7abr/larica-payment`, `ghcr.io/samuka7abr/larica-restaurant`, `ghcr.io/samuka7abr/larica-delivery`, `ghcr.io/samuka7abr/larica-realtime`, `ghcr.io/samuka7abr/larica-simulator` |
 | Charts | `charts/order`, `charts/payment`, `charts/restaurant`, `charts/delivery`, `charts/realtime`, `charts/simulator`, sobre a biblioteca `charts/common` |
-| Painéis do Grafana | `deploy/dashboards/larica.json` e `deploy/dashboards/traces.json` |
+| Painéis do Grafana | `deploy/dashboards/larica.json`, `deploy/dashboards/realtime.json` e `deploy/dashboards/traces.json` |
 | Cluster local | `deploy/kafka`, `deploy/postgres`, `deploy/strimzi` e `deploy/environments/kind` (`make kind`) |
 | Manifestos de GitOps | Pendente, veja [GitOps](#gitops-pendente) |
 
@@ -109,7 +109,7 @@ As conexões contam os CPUs do nó, e não o limite do pod. Confira o `max_conne
 | --- | --- |
 | Endpoint | `/metrics` na porta 9100 (`metrics`) de cada pod. Não está em nenhum `Service` |
 | Coleta | `PodMonitor`, ou descoberta de pods. O chart não põe rótulos extras no `PodMonitor`: o Prometheus precisa selecioná-lo mesmo assim |
-| Métricas próprias | `larica_consumer_lag`, `larica_dead_letters_total`, `larica_order_transitions_total`, `larica_saga_duration_seconds`, `larica_order_oldest_seconds`, `larica_cleanup_deleted_rows_total` |
+| Métricas próprias | `larica_consumer_lag`, `larica_dead_letters_total`, `larica_order_transitions_total`, `larica_saga_duration_seconds`, `larica_order_oldest_seconds`, `larica_cleanup_deleted_rows_total`; do tempo real, `larica_location_latency_seconds`, `larica_connected_drivers`, `larica_tracking_clients`, `larica_pings_total`, `larica_assignment_duration_seconds` |
 | Painéis | Esperam fontes de dados do Grafana com uid `prometheus` e `tempo` (modelo em `compose/grafana/datasources.yml`) |
 
 Cada réplica informa o lag do grupo inteiro: agregue com `max`, não com `sum`.
@@ -308,7 +308,7 @@ curl -i localhost:8080/orders \
 curl localhost:8080/orders/<id> -H "Authorization: Bearer $TOKEN"
 ```
 
-O esperado é `202` e, em poucos segundos, o status `delivered`. Depois, o pedido aparece nos painéis `/d/larica` e `/d/larica-traces`.
+O esperado é `202` e, em poucos segundos, o status `delivered`. Depois, o pedido aparece nos painéis `/d/larica`, `/d/larica-realtime` e `/d/larica-traces`.
 
 ## O que fica com a plataforma
 

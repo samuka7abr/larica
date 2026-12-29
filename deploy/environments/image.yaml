@@ -1,0 +1,5 @@
+# The version that runs in the clusters. CI writes it after publishing the
+# images of a commit on main: scripts/release.sh. Do not edit by hand.
+common:
+  image:
+    tag: 6ead74452f3190b6316e03b7f776f9ae827b63f5
