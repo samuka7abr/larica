@@ -84,7 +84,7 @@ charts: ## Valida os charts (sem Docker e sem cluster)
 		$(HELM) template deploy/$$chart | $(KUBECONFORM) -strict -summary -kubernetes-version $(KUBERNETES_VERSION) \
 			-schema-location default -schema-location '$(CRD_SCHEMAS)'; \
 	done
-	@set -e; for chart in dashboards secrets; do \
+	@set -e; for chart in dashboards secrets gateway; do \
 		$(HELM) lint --strict deploy/$$chart; \
 		$(HELM) template deploy/$$chart | $(KUBECONFORM) -strict -summary -kubernetes-version $(KUBERNETES_VERSION) \
 			-schema-location default -schema-location '$(CRD_SCHEMAS)'; \

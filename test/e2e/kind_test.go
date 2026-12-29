@@ -17,6 +17,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/samuka7abr/larica/internal/platform/auth"
 	"github.com/samuka7abr/larica/internal/platform/testenv"
 )
@@ -111,15 +113,11 @@ func replacePod(t *testing.T, service string) {
 		return fmt.Errorf("no other pod of %s is ready", service)
 	})
 	testenv.Eventually(t, patience, func() error { // the way to the pod may take longer
-		r, err := http.NewRequestWithContext(t.Context(), http.MethodGet, api+"/healthz", nil)
-		if err != nil {
-			return err
+		valid := token(t, os.Getenv("JWT_SECRET"), auth.Customer, time.Now())
+		if status, body := call(t, "/orders/"+uuid.NewString(), valid); status >= http.StatusInternalServerError {
+			return fmt.Errorf("got %d %s", status, body)
 		}
-		response, err := http.DefaultClient.Do(r)
-		if err != nil {
-			return err
-		}
-		return response.Body.Close()
+		return nil
 	})
 }
 

@@ -14,6 +14,7 @@ services="order payment restaurant delivery"
 # No database. The simulator plays the drivers.
 others="realtime simulator"
 argocd=10.20.14
+envoy_gateway=1.10.1
 environment=deploy/environments/kind
 
 kubectl() {
@@ -45,6 +46,14 @@ secrets() {
 	printf '  JWT_SECRET: "%s"\n' "$JWT_SECRET"
 	secret redis
 	printf '  REDISCLI_AUTH: "%s"\n' "$REDIS_PASSWORD"
+	jwks
+}
+
+# The same key for the gateway, which reads it only from a ConfigMap.
+jwks() {
+	key=$(printf '%s' "$JWT_SECRET" | base64 | tr '+/' '-_' | tr -d '=\n')
+	printf -- '---\napiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: larica-jwks\ndata:\n'
+	printf '  jwks: |\n    {"keys":[{"kty":"oct","alg":"HS256","k":"%s"}]}\n' "$key"
 }
 
 secret() {
@@ -62,6 +71,8 @@ up() {
 
 	$HELM upgrade --install strimzi oci://quay.io/strimzi-helm/strimzi-kafka-operator --version "$strimzi" \
 		--namespace strimzi --create-namespace --values deploy/strimzi/values.yaml
+	$HELM upgrade --install envoy-gateway oci://docker.io/envoyproxy/gateway-helm --version "$envoy_gateway" \
+		--namespace envoy-gateway-system --create-namespace --wait --timeout 5m
 	install kafka deploy/kafka --values "$environment/kafka.yaml"
 	secrets | kubectl apply -f -
 	install postgres deploy/postgres
@@ -83,9 +94,11 @@ up() {
 		install "$service" "charts/$service" $values --set-string "common.image.tag=$tag"
 	done
 	kubectl apply -f - <"$environment/api.yaml"
+	install gateway deploy/gateway --values "$environment/gateway.yaml"
 	for service in redis $services $others; do
 		kubectl rollout status "deployment/$service" --timeout 2m
 	done
+	gateway_ready
 }
 
 # Puts the image of a service in the cluster and prints its tag, which changes
@@ -123,6 +136,11 @@ gitops() {
 	converge
 	elapsed=$(($(date +%s) - started))
 	echo "From an empty cluster to every application healthy: ${elapsed}s" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
+	gateway_ready
+}
+
+gateway_ready() {
+	kubectl wait gateway/larica --for condition=Programmed --timeout 5m
 }
 
 # Waits until the root application created the others and all are in sync and
@@ -148,7 +166,7 @@ converge() {
 }
 
 gitops_e2e() {
-	go test -tags kind,gitops -count 1 -timeout 10m -v -run 'TestGitOps|TestOrderIsDelivered' ./test/e2e
+	go test -tags kind,gitops -count 1 -timeout 10m -v -run 'TestGitOps|TestOrderIsDelivered|Gateway|Reachable' ./test/e2e
 }
 
 e2e() {

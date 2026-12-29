@@ -25,6 +25,7 @@ type application struct {
 	Spec     struct {
 		Source struct {
 			Chart, Path    string
+			RepoURL        string `yaml:"repoURL"`
 			TargetRevision string `yaml:"targetRevision"`
 			Helm           struct {
 				ValueFiles []string `yaml:"valueFiles"`
@@ -76,7 +77,7 @@ func applications(t *testing.T, environment string) map[string]application {
 // Postgres and Redis are only for disposable clusters, and only a real
 // environment has a secret manager to read from.
 func TestEveryEnvironmentHasThePlatformAndTheServices(t *testing.T) {
-	common := []string{"dashboards", "external-secrets", "kafka", "monitoring", "strimzi", "tempo"}
+	common := []string{"dashboards", "envoy-gateway", "external-secrets", "gateway", "kafka", "monitoring", "strimzi", "tempo"}
 	common = append(common, services...)
 	for environment, own := range map[string][]string{"kind": {"postgres", "redis"}, "eks": {"secrets"}} {
 		got := slices.Sorted(maps.Keys(applications(t, environment)))
@@ -104,7 +105,7 @@ func TestApplicationSourcesAreExact(t *testing.T) {
 	for _, environment := range environments {
 		for name, a := range applications(t, environment) {
 			source := a.Spec.Source
-			if source.Chart != "" {
+			if source.Chart != "" || strings.HasPrefix(source.RepoURL, "oci://") {
 				if !exact.MatchString(source.TargetRevision) {
 					t.Errorf("%s/%s: version %q is not exact", environment, name, source.TargetRevision)
 				}
