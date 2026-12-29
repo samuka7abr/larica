@@ -164,6 +164,9 @@ func (r *runner) read(ctx context.Context, result *report.Result) error {
 		}
 		used, _, _ := strings.Cut(fields[2], " / ")
 		name := strings.TrimPrefix(fields[0], project+"-")
+		if strings.HasPrefix(name, "k6-run-") {
+			name = "k6" // the generator, named at random
+		}
 		peak := result.Containers[name]
 		result.Containers[name] = report.Usage{CPU: max(peak.CPU, cpu), MemoryMiB: max(peak.MemoryMiB, mebibytes(used))}
 	}

@@ -34,9 +34,9 @@ export const options = {
       rate: rate,
       timeUnit: '1s',
       duration: duration,
-      // Each order holds a VU until it ends, and allocating one during the
-      // test is slow.
-      preAllocatedVUs: rate * Math.min(20, finalTimeout),
+      // Each order holds a VU until it ends, some 30 s, and allocating one
+      // during the test is slow enough to drop orders.
+      preAllocatedVUs: rate * Math.min(40, finalTimeout),
       maxVUs: rate * finalTimeout,
       // An interrupted iteration would not count its order as unfinished.
       gracefulStop: `${finalTimeout + 30}s`,
