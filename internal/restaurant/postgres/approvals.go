@@ -60,6 +60,21 @@ func LockApproval(ctx context.Context, tx pgx.Tx, orderID uuid.UUID) (restaurant
 	return toApproval(row)
 }
 
+// LockNextPending locks the oldest open order created until createdBefore,
+// skipping the locked ones. It returns restaurant.ErrOrderNotFound if there is none.
+func LockNextPending(ctx context.Context, tx pgx.Tx, now, createdBefore time.Time) (restaurant.Approval, error) {
+	row, err := sqlcgen.New(tx).LockNextPendingApproval(ctx, sqlcgen.LockNextPendingApprovalParams{
+		Now: now, CreatedBefore: createdBefore,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return restaurant.Approval{}, restaurant.ErrOrderNotFound
+	}
+	if err != nil {
+		return restaurant.Approval{}, fmt.Errorf("lock next approval: %w", err)
+	}
+	return toApproval(row)
+}
+
 // SaveAnswer writes the state of an approval locked by tx.
 func SaveAnswer(ctx context.Context, tx pgx.Tx, approval restaurant.Approval) error {
 	err := sqlcgen.New(tx).SaveAnswer(ctx, sqlcgen.SaveAnswerParams{

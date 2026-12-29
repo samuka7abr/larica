@@ -18,3 +18,11 @@ UPDATE approvals SET state = $2, reason = $3, updated_at = $4 WHERE order_id = $
 SELECT * FROM approvals
 WHERE restaurant_id = sqlc.arg(restaurant_id) AND state = 'pending' AND expires_at > sqlc.arg(now)
 ORDER BY created_at, order_id;
+
+-- The oldest order still open that no other instance is answering.
+-- name: LockNextPendingApproval :one
+SELECT * FROM approvals
+WHERE state = 'pending' AND expires_at > sqlc.arg(now) AND created_at <= sqlc.arg(created_before)
+ORDER BY created_at
+LIMIT 1
+FOR UPDATE SKIP LOCKED;

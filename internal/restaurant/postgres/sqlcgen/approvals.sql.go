@@ -129,6 +129,37 @@ func (q *Queries) LockApproval(ctx context.Context, orderID uuid.UUID) (Approval
 	return i, err
 }
 
+const lockNextPendingApproval = `-- name: LockNextPendingApproval :one
+SELECT order_id, restaurant_id, items, expires_at, state, reason, traceparent, created_at, updated_at FROM approvals
+WHERE state = 'pending' AND expires_at > $1 AND created_at <= $2
+ORDER BY created_at
+LIMIT 1
+FOR UPDATE SKIP LOCKED
+`
+
+type LockNextPendingApprovalParams struct {
+	Now           time.Time
+	CreatedBefore time.Time
+}
+
+// The oldest order still open that no other instance is answering.
+func (q *Queries) LockNextPendingApproval(ctx context.Context, arg LockNextPendingApprovalParams) (Approval, error) {
+	row := q.db.QueryRow(ctx, lockNextPendingApproval, arg.Now, arg.CreatedBefore)
+	var i Approval
+	err := row.Scan(
+		&i.OrderID,
+		&i.RestaurantID,
+		&i.Items,
+		&i.ExpiresAt,
+		&i.State,
+		&i.Reason,
+		&i.Traceparent,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const saveAnswer = `-- name: SaveAnswer :exec
 UPDATE approvals SET state = $2, reason = $3, updated_at = $4 WHERE order_id = $1
 `
