@@ -1,8 +1,9 @@
 // Package invariants judges, after a failure or a load test, what must still be
 // true of the whole system (docs/M4.md). It is a test tool, not a service: it
-// reads the databases of Order and Payment and changes nothing in them.
+// reads the databases of Order and Payment and the topics of Kafka, and changes
+// nothing in any of them.
 //
-// It knows the tables of the services by name, because it imports
+// It knows the tables and topics of the services by name, because it imports
 // none of them.
 package invariants
 
@@ -25,11 +26,14 @@ const (
 
 // Options chooses what to check.
 type Options struct {
-	// Since is when the test started. Orders created before it are not judged,
-	// but no event may be waiting in an outbox.
+	// Since is when the test started. Orders created and messages sent before
+	// it are not judged, but no event may be waiting in an outbox.
 	Since time.Time
 	// Accepted has the orders that the API accepted. They must all exist.
 	Accepted []uuid.UUID
+	// RequireNearby asks for one arrival notice for each delivered order, which
+	// only holds if nothing interrupted the positions of the drivers.
+	RequireNearby bool
 }
 
 // Violation is one thing that does not hold.
@@ -59,13 +63,14 @@ func (r *Report) add(orderID, format string, arguments ...any) {
 // Checker looks at the system.
 type Checker struct {
 	orders, payments *pgxpool.Pool
+	brokers          string
 	// Retrying, if set, is called by Wait before looking again.
 	Retrying func(Report, error)
 }
 
-// New takes the databases of Order and Payment.
-func New(orders, payments *pgxpool.Pool) *Checker {
-	return &Checker{orders: orders, payments: payments}
+// New takes the databases of Order and Payment and the list of brokers.
+func New(orders, payments *pgxpool.Pool, brokers string) *Checker {
+	return &Checker{orders: orders, payments: payments, brokers: brokers}
 }
 
 // Wait looks until everything holds or the time is over, and returns the last
@@ -106,6 +111,10 @@ func (c *Checker) Check(ctx context.Context, options Options) (Report, error) {
 	if err != nil {
 		return Report{}, fmt.Errorf("read payment database: %w", err)
 	}
+	nearby, err := c.readTopics(ctx, &report, options.Since)
+	if err != nil {
+		return Report{}, fmt.Errorf("read kafka: %w", err)
+	}
 
 	for _, id := range options.Accepted {
 		if _, ok := orders[id.String()]; !ok {
@@ -114,6 +123,13 @@ func (c *Checker) Check(ctx context.Context, options Options) (Report, error) {
 	}
 	for id, status := range orders {
 		judge(&report, id, status, money[id])
+		notices := len(nearby[id])
+		switch {
+		case notices > 1:
+			report.add(id, "%d different delivery.driver_nearby events", notices)
+		case notices == 0 && options.RequireNearby && status == "delivered":
+			report.add(id, "delivered without delivery.driver_nearby")
+		}
 	}
 	slices.SortFunc(report.Violations, func(a, b Violation) int {
 		return cmp.Or(strings.Compare(a.OrderID, b.OrderID), strings.Compare(a.Problem, b.Problem))

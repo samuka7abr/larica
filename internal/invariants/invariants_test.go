@@ -1,6 +1,7 @@
 package invariants_test
 
 import (
+	"context"
 	"os"
 	"slices"
 	"strings"
@@ -9,17 +10,26 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/twmb/franz-go/pkg/kadm"
+	"github.com/twmb/franz-go/pkg/kgo"
+	"google.golang.org/protobuf/proto"
 
+	commonv1 "github.com/samuka7abr/larica/gen/larica/common/v1"
+	deliveriesv1 "github.com/samuka7abr/larica/gen/larica/events/deliveries/v1"
 	"github.com/samuka7abr/larica/internal/invariants"
 	"github.com/samuka7abr/larica/internal/platform/outbox"
 	"github.com/samuka7abr/larica/internal/platform/postgres"
 	"github.com/samuka7abr/larica/internal/platform/testenv"
 )
 
-// system has the databases that the checker reads, empty.
+const dlq = "orders.payment.dlq"
+
+// system has the databases and topics that the checker reads, empty.
 type system struct {
 	t                *testing.T
 	orders, payments *pgxpool.Pool
+	kafka            *testenv.Kafka
+	client           *kgo.Client
 	checker          *invariants.Checker
 	since            time.Time
 }
@@ -29,8 +39,11 @@ type system struct {
 func newSystem(t *testing.T) *system {
 	t.Helper()
 	s := &system{t: t, orders: database(t, "../order/postgres"),
-		payments: database(t, "../payment/postgres", "../payment/simulator")}
-	s.checker = invariants.New(s.orders, s.payments)
+		payments: database(t, "../payment/postgres", "../payment/simulator"), kafka: testenv.SharedKafka(t)}
+	s.kafka.CreateTopics(t, "deliveries", dlq)
+	s.client = s.kafka.Client(t)
+	s.checker = invariants.New(s.orders, s.payments, s.kafka.Broker)
+	// The broker is shared: messages of the earlier tests are older than this.
 	s.since = time.Now()
 	return s
 }
@@ -84,6 +97,28 @@ func (s *system) operation(operation string, orderID uuid.UUID, approved bool) {
 	s.exec(s.payments, "INSERT INTO simulated_provider_operations VALUES ($1, 'ref', 100, $2, '', now())", key, approved)
 }
 
+func (s *system) publish(topic string, orderID uuid.UUID, value []byte) {
+	s.t.Helper()
+	record := &kgo.Record{Topic: topic, Key: []byte(orderID.String()), Value: value}
+	if err := s.client.ProduceSync(s.t.Context(), record).FirstErr(); err != nil {
+		s.t.Fatal(err)
+	}
+}
+
+func (s *system) nearby(orderID, eventID uuid.UUID) {
+	s.t.Helper()
+	value, err := proto.Marshal(&deliveriesv1.DeliveryEvent{
+		Metadata: &commonv1.EventMetadata{EventId: eventID.String(), OrderId: orderID.String(), Type: "delivery.driver_nearby"},
+		Payload: &deliveriesv1.DeliveryEvent_DeliveryDriverNearby{
+			DeliveryDriverNearby: &deliveriesv1.DeliveryDriverNearby{},
+		},
+	})
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	s.publish("deliveries", orderID, value)
+}
+
 func (s *system) check(options invariants.Options) []string {
 	s.t.Helper()
 	options.Since = s.since
@@ -120,7 +155,17 @@ func TestCleanStatePasses(t *testing.T) {
 	s.operation("charge", declined, false)
 	s.exec(s.orders, `INSERT INTO outbox (event_id, topic, key, payload, published_at)
 		VALUES (gen_random_uuid(), 'orders', $1, '', now())`, delivered.String())
-	s.expect(s.check(invariants.Options{Accepted: []uuid.UUID{delivered, refunded, declined}}))
+	// The relay may publish an event twice: it is still one notice.
+	notice := uuid.New()
+	s.nearby(delivered, notice)
+	s.nearby(delivered, notice)
+
+	s.expect(s.check(invariants.Options{Accepted: []uuid.UUID{delivered, refunded, declined}, RequireNearby: true}))
+
+	groups, err := kadm.NewClient(s.client).ListGroups(t.Context())
+	if err != nil || len(groups) != 0 {
+		t.Errorf("the checker must not join a group: %v, %v", groups.Groups(), err)
+	}
 }
 
 func TestAcceptedOrdersMustExistAndEnd(t *testing.T) {
@@ -172,17 +217,46 @@ func TestOrderThatPaymentNeverSaw(t *testing.T) {
 	s.expect(s.check(invariants.Options{}), id.String()+": Payment has not processed the order")
 }
 
-func TestNothingIsStuckInAnOutbox(t *testing.T) {
+func TestOneArrivalNotice(t *testing.T) {
 	s := newSystem(t)
+	twice := s.order("delivered", "charge")
+	s.nearby(twice, uuid.New())
+	s.nearby(twice, uuid.New())
+	never := s.order("delivered", "charge")
+
+	s.expect(s.check(invariants.Options{}), twice.String()+": 2 different delivery.driver_nearby events")
+	s.expect(s.check(invariants.Options{RequireNearby: true}),
+		twice.String()+": 2 different delivery.driver_nearby events",
+		never.String()+": delivered without delivery.driver_nearby")
+}
+
+func TestNothingIsStuck(t *testing.T) {
+	s := newSystem(t)
+	old, letter := uuid.New(), uuid.New()
+	s.publish(dlq, old, []byte("from before the test"))
+	s.since = time.Now().Add(10 * time.Millisecond)
+	testenv.Eventually(t, time.Second, func() error { // the timestamps have milliseconds
+		if time.Now().Before(s.since) {
+			return context.DeadlineExceeded
+		}
+		return nil
+	})
+
 	id := s.order("delivered", "charge")
 	order, payment := uuid.New(), uuid.New()
 	insert := "INSERT INTO outbox (event_id, topic, key, payload) VALUES ($1, $2, $3, '')"
 	s.exec(s.orders, insert, order, "orders", id.String())
 	s.exec(s.payments, insert, payment, "payments", id.String())
+	s.publish(dlq, letter, []byte("Secret Street"))
 
-	s.expect(s.check(invariants.Options{}),
+	got := s.check(invariants.Options{})
+	for i := range got { // the partition depends on the key
+		got[i], _, _ = strings.Cut(got[i], ", partition")
+	}
+	s.expect(got,
 		id.String()+": event "+order.String()+" for topic orders not published by Order",
-		id.String()+": event "+payment.String()+" for topic payments not published by Payment")
+		id.String()+": event "+payment.String()+" for topic payments not published by Payment",
+		letter.String()+": message in "+dlq)
 }
 
 func TestWaitsForTheConditionToHold(t *testing.T) {
