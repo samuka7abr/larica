@@ -229,7 +229,7 @@ func TestNoServiceExposesTheMetrics(t *testing.T) {
 			}
 		}
 		want := map[string][]string{
-			"order": {"http"}, "realtime": {"http"}, "restaurant": {"http", "grpc"},
+			"order": {"http"}, "realtime": {"http"}, "restaurant": {"http", "grpc"}, "delivery": {"grpc"},
 		}[service]
 		if !slices.Equal(exposed, want) {
 			t.Errorf("got ports %v, want %v", exposed, want)

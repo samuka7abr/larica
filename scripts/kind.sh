@@ -94,7 +94,6 @@ up() {
 		# shellcheck disable=SC2086
 		install "$service" "charts/$service" $values --set-string "common.image.tag=$tag"
 	done
-	kubectl apply -f - <"$environment/api.yaml"
 	install gateway deploy/gateway --values "$environment/gateway.yaml"
 	for service in redis $services $others; do
 		kubectl rollout status "deployment/$service" --timeout 2m
@@ -125,8 +124,6 @@ gitops() {
 		secret grafana-admin
 		printf '  admin-user: admin\n  admin-password: "%s"\n' "$GRAFANA_ADMIN_PASSWORD"
 	} | kubectl --namespace monitoring apply -f -
-	# The ways in that are not in a chart yet.
-	kubectl apply -f - <"$environment/api.yaml"
 
 	# The Redis of Argo CD comes from Docker Hub: the registry that the chart
 	# uses by default refused pulls from CI for too many requests.

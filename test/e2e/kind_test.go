@@ -308,7 +308,7 @@ func TestOrderIsTrackedInTheCluster(t *testing.T) {
 	defer cancel()
 	var response *http.Response
 	testenv.Eventually(t, patience, func() error { // realtime may not know the order yet
-		r, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://localhost:8082/tracking/orders/"+id, nil)
+		r, err := http.NewRequestWithContext(ctx, http.MethodGet, api+"/tracking/orders/"+id, nil)
 		if err != nil {
 			return err
 		}
