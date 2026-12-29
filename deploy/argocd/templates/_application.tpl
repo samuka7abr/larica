@@ -18,9 +18,9 @@ spec:
     chart: {{ $app.chart }}
     targetRevision: {{ $app.version }}
     {{- else }}
-    repoURL: {{ .root.Values.repoURL }}
+    repoURL: {{ $app.repoURL | default .root.Values.repoURL }}
     path: {{ $app.path }}
-    targetRevision: {{ .root.Values.revision }}
+    targetRevision: {{ $app.version | default .root.Values.revision }}
     {{- end }}
     {{- if $app.include }}
     directory:
