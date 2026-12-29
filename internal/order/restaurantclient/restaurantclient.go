@@ -20,8 +20,9 @@ import (
 )
 
 const (
-	// A customer is waiting for the answer.
-	timeout = time.Second
+	// A customer is waiting for the answer. The room above a second is for the
+	// bursts, when the restaurant is slow to answer but not down.
+	timeout = 3 * time.Second
 	// The longest wait to try a connection again, so that orders are accepted
 	// soon after the restaurant comes back.
 	reconnectDelay = 5 * time.Second
