@@ -4,13 +4,7 @@ O que o `larica` precisa que o cluster ofereça e o que ele entrega. É para que
 
 Um teste (`make charts`) falha quando um serviço, variável, segredo ou tópico do código ou dos charts não aparece aqui. Ele confere só os nomes: versões, portas e recursos são revisados à mão.
 
-**Ainda falta** (tarefas do [M2](M2.md)):
-
-| Falta | Tarefa | Efeito neste documento |
-| --- | --- | --- |
-| Entrada com Envoy Gateway | 8 | Sem acesso de fora ao Order |
-
-O [M3](M3.md) (Redis, posição dos entregadores, tempo real) já tem chart e imagem de todos os serviços. Falta a entrada pelo Envoy (tarefa 13 do M3, junto com a 8 do M2). Veja [M3](#m3-realtime-simulator-e-redis).
+O [M3](M3.md) (Redis, posição dos entregadores, tempo real) já tem chart e imagem de todos os serviços. O Envoy já dá entrada ao Order; falta a rota do `realtime` e do gRPC (tarefa 13 do M3). Veja [M3](#m3-realtime-simulator-e-redis).
 
 ## O que o larica entrega
 
@@ -48,7 +42,7 @@ O [M3](M3.md) (Redis, posição dos entregadores, tempo real) já tem chart e im
 | `PodMonitor` (Prometheus Operator) | Não | Só com `common.podMonitor.enabled=true` |
 | Strimzi (`Kafka`, `KafkaNodePool`, `KafkaTopic`) | Não para os charts | `deploy/kafka` usa. O kind instala o Strimzi 1.4.0 |
 | External Secrets | Não para os charts | O GitOps instala a 3.0.0; `deploy/secrets` usa no EKS |
-| Gateway API e Envoy Gateway | Ainda não | Tarefa 8 |
+| Gateway API e Envoy Gateway | Não para os charts | `deploy/gateway` usa. O GitOps e o kind instalam o Envoy Gateway 1.10.1, que traz os CRDs |
 
 ### Postgres
 
@@ -113,15 +107,19 @@ As conexões contam os CPUs do nó, e não o limite do pod. Confira o `max_conne
 
 Cada réplica informa o lag do grupo inteiro: agregue com `max`, não com `sum`.
 
-### Entrada (pendente)
+### Entrada
 
-A tarefa 8 traz o Envoy Gateway. O que já vale:
+`deploy/gateway` põe o Envoy Gateway na frente do Order.
 
-- Só o Order tem API: `Service` `order`, porta 8080 (`POST /orders`, `GET /orders/{id}`, `POST /orders/{id}/cancel`).
-- Essa porta também responde `/healthz`; a rota de fora não deve expô-lo, nem a porta 9100.
-- O Order já valida o token sozinho: HS256 com `JWT_SECRET`, `iss` = `larica-dev`, `aud` = `larica`, com `sub` e `exp`.
+| Ponto | Valor |
+| --- | --- |
+| Rota | Só o prefixo `/orders` (`POST /orders`, `GET /orders/{id}`, `POST /orders/{id}/cancel`), para o `Service` `order`, porta 8080. `/healthz`, `/readyz` e `/metrics` não têm rota |
+| Token | O gateway exige um JWT HS256 com `iss` = `larica-dev` e `aud` = `larica`. O Order valida de novo, e também `sub` e `exp` |
+| Chave | `ConfigMap` `larica-jwks`, chave `jwks`: um JWKS com uma chave `oct`, que é o `JWT_SECRET` em base64url. Criado pela plataforma (no kind, `scripts/kind.sh`) |
+| `Service` do proxy | `LoadBalancer` no EKS; `NodePort` em `localhost:8080` no kind (`deploy/environments/kind/gateway.yaml`) |
+| TLS e nome público | Da plataforma: o listener é HTTP na porta 80 |
 
-Como o gateway recebe a chave e quais rotas ele cria será escrito na tarefa 8.
+O Envoy Gateway só lê o JWKS de um `ConfigMap`, então a chave fica fora de um `Secret`: quem lê `ConfigMap` no namespace consegue assinar um token de teste. Restrinja esse acesso.
 
 ### M3: realtime, simulator e Redis
 
@@ -148,7 +146,7 @@ O `realtime` e o `simulator` têm chart. O Redis no kind é um manifesto simples
 | `SIM_PING_INTERVAL` | simulator | `4s` | Intervalo entre posições |
 | `SIM_SEED` | simulator | `1` | Semente dos sorteios |
 
-- A entrada (tarefa 8) vai precisar expor `/tracking/` e deixar o SSE passar sem buffer nem prazo curto.
+- A entrada ainda precisa expor `/tracking/` e deixar o SSE passar sem buffer nem prazo curto (tarefa 13 do M3).
 
 ## Segredos
 
@@ -262,7 +260,7 @@ Os serviços só falam com Postgres, Kafka e o coletor, com duas exceções do M
 
 | De | Para | Porta |
 | --- | --- | --- |
-| Gateway (tarefa 8) | `order` | 8080 |
+| Gateway (Envoy) | `order` | 8080 |
 | Prometheus | todos os serviços | 9100 |
 | Kubelet (probes) | os quatro serviços | 9100 |
 | Os quatro serviços | Postgres | 5432 |
@@ -281,7 +279,7 @@ Nada sai para a internet. Só os nós precisam alcançar o `ghcr.io`.
 5. Observabilidade: coletor, Prometheus, Grafana com as fontes e os painéis. Pode vir depois.
 6. `Secret` de cada serviço.
 7. Os quatro charts, em qualquer ordem.
-8. Entrada (tarefa 8).
+8. Entrada: `ConfigMap` `larica-jwks`, Envoy Gateway e `deploy/gateway`.
 
 ## Como saber que funciona
 
@@ -318,7 +316,7 @@ O `larica` não faz nada disto e espera que exista:
 | --- | --- |
 | Backup e restauração do Postgres | A verdade dos pedidos e pagamentos está só ali |
 | TLS e certificados | Os serviços falam HTTP puro |
-| DNS e endereço público | Entra com a tarefa 8 |
+| DNS e endereço público | Apontam para o `Service` `LoadBalancer` do gateway |
 | Alertas e retenção de métricas, logs e traces | Os logs saem em JSON no `stdout` |
 | Tamanho e quantidade de nós | Parta da medição abaixo, somando observabilidade e Argo CD, que não foram medidos |
 | Custo e alerta de orçamento | No repositório de infraestrutura |
@@ -346,7 +344,7 @@ Uma réplica de cada componente e um broker, com 2.000 pedidos criados em sequê
 
 ## GitOps
 
-O Argo CD instala o resto a partir deste repositório, na `main`: Strimzi, External Secrets, Prometheus, Grafana, Tempo, o Kafka com os tópicos, os painéis e os seis serviços. A versão dos serviços é o SHA em `deploy/environments/image.yaml`, escrito pelo CI depois de publicar as imagens.
+O Argo CD instala o resto a partir deste repositório, na `main`: Strimzi, External Secrets, Envoy Gateway, Prometheus, Grafana, Tempo, o Kafka com os tópicos, a entrada, os painéis e os seis serviços. A versão dos serviços é o SHA em `deploy/environments/image.yaml`, escrito pelo CI depois de publicar as imagens.
 
 No EKS, antes de aplicar, a infraestrutura precisa ter:
 
@@ -356,6 +354,7 @@ No EKS, antes de aplicar, a infraestrutura precisa ter:
 | Postgres | Como na seção [Postgres](#postgres) |
 | Redis | Como na seção do [M3](#m3-realtime-simulator-e-redis) |
 | `ClusterSecretStore` | Nome `aws-secrets-manager`, com acesso ao AWS Secrets Manager |
+| `ConfigMap` `larica-jwks` | Como na seção [Entrada](#entrada) |
 | Segredos no Secrets Manager | Um por `Secret` da tabela de [Segredos](#segredos), com o nome `larica/<Secret>` e um JSON com as chaves |
 | `StorageClass` padrão | Para o disco do Kafka |
 
@@ -370,5 +369,5 @@ Depois: `kubectl apply -n argocd -f deploy/environments/eks/root.yaml`.
 - **Ordem:** não há. Cada aplicação repete até o que ela precisa existir.
 - **Mudança manual:** o Argo CD desfaz (`selfHeal` e `prune`).
 - **Medido no kind (CI):** 112 s de um cluster vazio, com o Argo CD já instalado, até todas as aplicações saudáveis.
-- **Ainda não roda no EKS:** o `simulator` chama `delivery-grpc:9090`, um `Service` que só o kind cria (`deploy/environments/kind/api.yaml`). A entrada é a tarefa 8.
+- **Ainda não roda no EKS:** o `simulator` chama `delivery-grpc:9090`, um `Service` que só o kind cria (`deploy/environments/kind/api.yaml`).
 - **kind:** `make gitops-e2e` cria os `Secret` a partir do `.env`, inclusive o `postgres` (`POSTGRES_PASSWORD` e `<SERVIÇO>_DB_PASSWORD`), no papel do gerenciador de segredos.
