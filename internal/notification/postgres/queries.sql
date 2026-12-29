@@ -9,14 +9,16 @@ VALUES (@order_id, @kind, @message, @step, 'pending', @occurred_at, @now, @trace
 ON CONFLICT (order_id, kind) DO NOTHING;
 
 -- name: ClaimOrder :one
--- Reserves the order that waits the longest among those with something to send.
+-- Reserves the order of the oldest pending notice that can be sent now. It walks
+-- the pending notices in the order of their index and stops at the first one, so
+-- a backlog does not make each claim slower.
 UPDATE orders SET next_attempt_at = @lease_until
 WHERE order_id = (
-    SELECT o.order_id FROM orders o
-    WHERE o.customer_id IS NOT NULL AND o.next_attempt_at <= @now
-        AND EXISTS (SELECT 1 FROM notifications n WHERE n.order_id = o.order_id AND n.state = 'pending')
-    ORDER BY o.next_attempt_at
-    FOR UPDATE SKIP LOCKED
+    SELECT o.order_id FROM notifications n
+    JOIN orders o ON o.order_id = n.order_id
+    WHERE n.state = 'pending' AND o.customer_id IS NOT NULL AND o.next_attempt_at <= @now
+    ORDER BY n.created_at
+    FOR UPDATE OF o SKIP LOCKED
     LIMIT 1
 )
 RETURNING order_id, customer_id::text AS customer_id, attempts, next_attempt_at;
