@@ -15,11 +15,11 @@ import (
 const claimOrder = `-- name: ClaimOrder :one
 UPDATE orders SET next_attempt_at = $1
 WHERE order_id = (
-    SELECT o.order_id FROM orders o
-    WHERE o.customer_id IS NOT NULL AND o.next_attempt_at <= $2
-        AND EXISTS (SELECT 1 FROM notifications n WHERE n.order_id = o.order_id AND n.state = 'pending')
-    ORDER BY o.next_attempt_at
-    FOR UPDATE SKIP LOCKED
+    SELECT o.order_id FROM notifications n
+    JOIN orders o ON o.order_id = n.order_id
+    WHERE n.state = 'pending' AND o.customer_id IS NOT NULL AND o.next_attempt_at <= $2
+    ORDER BY n.created_at
+    FOR UPDATE OF o SKIP LOCKED
     LIMIT 1
 )
 RETURNING order_id, customer_id::text AS customer_id, attempts, next_attempt_at
@@ -37,7 +37,9 @@ type ClaimOrderRow struct {
 	NextAttemptAt time.Time
 }
 
-// Reserves the order that waits the longest among those with something to send.
+// Reserves the order of the oldest pending notice that can be sent now. It walks
+// the pending notices in the order of their index and stops at the first one, so
+// a backlog does not make each claim slower.
 func (q *Queries) ClaimOrder(ctx context.Context, arg ClaimOrderParams) (ClaimOrderRow, error) {
 	row := q.db.QueryRow(ctx, claimOrder, arg.LeaseUntil, arg.Now)
 	var i ClaimOrderRow
