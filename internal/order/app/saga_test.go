@@ -30,7 +30,7 @@ type clock struct{ now time.Time }
 
 func (c *clock) Now() time.Time { return c.now }
 
-var timeouts = order.Timeouts{Payment: 2 * time.Minute, Restaurant: 5 * time.Minute}
+var timeouts = order.Timeouts{Payment: 2 * time.Minute, Restaurant: 5 * time.Minute, Delivery: 10 * time.Minute}
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()

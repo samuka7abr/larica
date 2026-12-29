@@ -1,0 +1,56 @@
+{
+  "uid": "larica-traces",
+  "title": "larica: trace of an order",
+  "tags": ["larica"],
+  "schemaVersion": 41,
+  "editable": false,
+  "time": { "from": "now-1h", "to": "now" },
+  "templating": {
+    "list": [
+      { "name": "order_id", "label": "Order ID", "type": "textbox", "query": "" },
+      { "name": "trace_id", "label": "Trace ID", "type": "textbox", "query": "" }
+    ]
+  },
+  "links": [{ "title": "Metrics", "type": "link", "url": "/d/larica" }],
+  "panels": [
+    {
+      "id": 1,
+      "type": "table",
+      "title": "Traces of the order",
+      "description": "Type the ID of an order above, or leave it empty to see the latest ones. Click a trace ID and choose 'Show the trace below'.",
+      "gridPos": { "x": 0, "y": 0, "w": 24, "h": 6 },
+      "datasource": { "type": "tempo", "uid": "tempo" },
+      "targets": [
+        {
+          "refId": "A",
+          "queryType": "traceql",
+          "query": "{ span.order_id =~ \".*${order_id}.*\" }",
+          "tableType": "traces",
+          "limit": 20
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": { "id": "byName", "options": "traceID" },
+            "properties": [
+              {
+                "id": "links",
+                "value": [{ "title": "Show the trace below", "url": "/d/larica-traces?var-order_id=${order_id}&var-trace_id=${__value.raw}&${__url_time_range}" }]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "type": "traces",
+      "title": "Trace $trace_id",
+      "gridPos": { "x": 0, "y": 6, "w": 24, "h": 20 },
+      "datasource": { "type": "tempo", "uid": "tempo" },
+      "targets": [{ "refId": "A", "queryType": "traceql", "query": "${trace_id}" }]
+    }
+  ]
+}

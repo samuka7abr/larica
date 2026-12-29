@@ -74,13 +74,13 @@ func (s *Service) Assign(ctx context.Context, deliveryID uuid.UUID, driverID str
 		if err != nil {
 			return err
 		}
-		err = s.apply(ctx, tx, d, func(d *delivery.Delivery, now time.Time) (delivery.Event, error) {
-			return d.Assign(driverID, s.timeouts, now)
+		return s.apply(ctx, tx, d, func(d *delivery.Delivery, now time.Time) (delivery.Event, error) {
+			event, err := d.Assign(driverID, s.timeouts, now)
+			if err != nil {
+				return nil, err
+			}
+			return event, postgres.Occupy(ctx, tx, driverID, deliveryID)
 		})
-		if err != nil {
-			return err
-		}
-		return postgres.Occupy(ctx, tx, driverID, deliveryID)
 	})
 }
 
@@ -139,6 +139,10 @@ func (s *Service) apply(ctx context.Context, tx pgx.Tx, d delivery.Delivery, tra
 			return err
 		}
 		log = log.With("event_id", message.EventID)
+	}
+	if d.Status == previous {
+		log.InfoContext(ctx, "driver arrived")
+		return nil
 	}
 	log.InfoContext(ctx, "delivery "+string(d.Status))
 	return nil
