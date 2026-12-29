@@ -1,9 +1,10 @@
 name: larica
 
 x-telemetry: &telemetry
-  # Where to send the traces, by OTLP over HTTP. Empty keeps them only as the
-  # trace_id of events and logs.
-  OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+  # Where to send the traces, by OTLP over HTTP. Set it empty to keep them only
+  # as the trace_id of events and logs. The services do not depend on the
+  # collector: they start and work with it down.
+  OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT-http://tempo:4318}
   # Metrics and health, reachable only from the other containers.
   METRICS_ADDR: :9100
 
@@ -186,6 +187,19 @@ services:
       timeout: 3s
       retries: 15
 
+  # Reached only by the services, to send traces, and by Grafana, to read them.
+  tempo:
+    image: grafana/tempo:3.1.1
+    command: -config.file=/etc/tempo/tempo.yaml
+    volumes:
+      - ./compose/tempo/tempo.yaml:/etc/tempo/tempo.yaml:ro
+      - tempo:/var/tempo
+    healthcheck:
+      test: ["CMD", "/tempo", "-health"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
   grafana:
     image: grafana/grafana-oss:13.0.2
     environment:
@@ -212,3 +226,4 @@ services:
 volumes:
   postgres:
   kafka:
+  tempo:

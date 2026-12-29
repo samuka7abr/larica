@@ -7,3 +7,7 @@ datasources:
     isDefault: true
     jsonData:
       timeInterval: 5s
+  - name: Tempo
+    uid: tempo
+    type: tempo
+    url: http://tempo:3200
