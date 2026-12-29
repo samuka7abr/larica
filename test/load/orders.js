@@ -10,6 +10,9 @@ const baseURL = __ENV.BASE_URL || 'http://order:8080';
 const rate = Number(__ENV.RATE || 10); // orders per second
 const duration = __ENV.DURATION || '3m';
 const finalTimeout = Number(__ENV.FINAL_TIMEOUT || 240); // seconds
+// When set, each customer watches the order over the stream of the gateway,
+// as the tracking page does, instead of only polling.
+const trackingURL = __ENV.TRACKING_URL;
 
 const delivered = new Counter('orders_delivered');
 const cancelled = new Counter('orders_cancelled');
@@ -31,9 +34,9 @@ export const options = {
       rate: rate,
       timeUnit: '1s',
       duration: duration,
-      // Each order holds a VU until it ends, and allocating one during the
-      // test is slow.
-      preAllocatedVUs: rate * Math.min(20, finalTimeout),
+      // Each order holds a VU until it ends, some 30 s, and allocating one
+      // during the test is slow enough to drop orders.
+      preAllocatedVUs: rate * Math.min(40, finalTimeout),
       maxVUs: rate * finalTimeout,
       // An interrupted iteration would not count its order as unfinished.
       gracefulStop: `${finalTimeout + 30}s`,
@@ -55,6 +58,17 @@ function token() {
   const claims = { iss: 'larica-dev', aud: ['larica'], sub: 'load', iat: now, exp: now + 3600 };
   const unsigned = `${encode({ alg: 'HS256', typ: 'JWT' })}.${encode(claims)}`;
   return `${unsigned}.${crypto.hmac('sha256', __ENV.JWT_SECRET, unsigned, 'base64rawurl')}`;
+}
+
+// Holds the stream of the order until the server closes it, which it does when
+// the order ends. The body is discarded: the final state is read afterwards.
+// A 404 is expected while the gateway has not heard of the order yet.
+function watch(id, authorization, deadline) {
+  const request = params('track', 200, { Authorization: authorization });
+  request.responseCallback = http.expectedStatuses(200, 404);
+  request.responseType = 'none';
+  request.timeout = `${Math.max(1000, deadline - Date.now())}ms`;
+  http.get(`${trackingURL}/tracking/orders/${id}`, request);
 }
 
 // A failed request has no body to parse, and must not stop the iteration.
@@ -92,6 +106,9 @@ export default function () {
   let status;
   while (Date.now() < deadline) {
     sleep(1);
+    if (trackingURL) {
+      watch(id, authorization, deadline);
+    }
     const read = http.get(`${baseURL}/orders/${id}`, params('read', 200, { Authorization: authorization }));
     status = field(read, 'status');
     if (status === 'delivered') {
