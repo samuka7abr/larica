@@ -37,7 +37,7 @@ sqlc: ## Gera o código Go das consultas SQL
 .PHONY: lint
 lint: ## Roda os linters
 	go vet ./...
-	$(GOLANGCI_LINT) run --build-tags e2e,charts,kind,gitops
+	$(GOLANGCI_LINT) run --build-tags e2e,charts,kind,gitops,chaos
 
 .PHONY: test
 test: ## Roda todos os testes (precisa do Docker)
@@ -52,6 +52,10 @@ e2e: up ## Sobe tudo e roda os cenários de ponta a ponta (cerca de 6 minutos; p
 	@set -a; . ./.env; set +a; go test -tags e2e -count 1 -timeout 15m -v ./test/e2e
 	cd test/web && npm ci --no-audit --no-fund && npx playwright test --config live.config.js $(PLAYWRIGHT_FLAGS)
 
+.PHONY: chaos
+chaos: up ## Sobe tudo e injeta uma falha por teste, sob carga (mais de 10 minutos; precisa do Docker)
+	@set -a; . ./.env; set +a; go test -tags chaos -count 1 -timeout 45m -v ./test/chaos
+
 .PHONY: demo
 demo: export SIM_SPEEDUP ?= 4
 demo: up ## Cria um pedido e imprime o link da página que o acompanha
@@ -61,6 +65,10 @@ demo: up ## Cria um pedido e imprime o link da página que o acompanha
 load-smoke: up ## Cria 5 pedidos por segundo por 30 s e falha por erro ou pedido sem estado final
 	docker compose -f compose.yaml -f test/load/compose.yaml run --rm --no-deps \
 		--env RATE=5 --env DURATION=30s --env CHECK_LATENCY=false k6
+
+.PHONY: load
+load: env ## Mede os degraus de carga e grava docs/CARGA.md (pare o "make up" antes)
+	@set -a; . ./.env; set +a; go run ./test/load/run $(LOAD_FLAGS)
 
 # The schemas of Kubernetes and of the PodMonitor are fetched from GitHub.
 KUBERNETES_VERSION ?= 1.37.0
