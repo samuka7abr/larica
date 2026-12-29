@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="map-tile-url" content="{{.}}">
+  <title>Acompanhe seu pedido · larica</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="leaflet/leaflet.css">
+  <link rel="stylesheet" href="style.css">
+  <script src="leaflet/leaflet.js" defer></script>
+  <script src="app.js" type="module"></script>
+</head>
+<body>
+  <main>
+    <section class="map-area">
+      <div id="map" role="region" aria-label="Mapa da entrega"></div>
+      <p id="connection" class="connection" role="status"></p>
+      <div id="notice" class="notice" role="alert"></div>
+    </section>
+    <section class="sheet">
+      <div id="status" role="status" aria-live="polite" aria-atomic="true">
+        <h1 id="title">Carregando…</h1>
+        <p id="detail"></p>
+      </div>
+      <ol id="steps" class="steps" aria-label="Andamento do pedido" hidden>
+        <li>Pedido</li>
+        <li>Preparo</li>
+        <li>Coleta</li>
+        <li>A caminho</li>
+        <li>Entregue</li>
+      </ol>
+    </section>
+  </main>
+</body>
+</html>
