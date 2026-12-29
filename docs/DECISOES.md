@@ -67,3 +67,5 @@ Registro curto do que foi decidido sem estar no PRD, para o autor auditar. Não 
 | 28/12/2026 | `make token` com `DRIVER` e `RESTAURANT` juntos vale o `DRIVER` | Recusar a combinação | Segue a regra que já valia entre `DRIVER` e `CUSTOMER` |
 | 28/12/2026 | Espalhamento fixo no library chart, com `maxSkew: 1` | Configurar no `values.yaml` | Nenhum ambiente pede outra coisa |
 | 29/12/2026 | Antes do merge, o conjunto dos PRs revisados passa `make lint test charts` na máquina do agente; o e2e roda no CI de cada PR | Rodar o e2e na máquina do agente | O build das imagens não confia no proxy do ambiente do agente |
+| 29/12/2026 | No cardápio por HTTP, campo ausente (`latitude`, `longitude`, `available`) é recusado com 422 | Assumir zero ou `false` | Um campo esquecido tiraria o item do ar ou mudaria o restaurante de lugar |
+| 29/12/2026 | `GET /restaurants` devolve um objeto `{"restaurants": [...]}`, e os `PUT` devolvem 200 com o que foi salvo | Lista solta e 204 | A resposta pode ganhar campos sem quebrar quem lê |
