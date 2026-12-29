@@ -90,3 +90,36 @@ func TestPageIsServedNextToTheStream(t *testing.T) {
 		t.Errorf("without the slash: got %d %v", response.Code, response.Header())
 	}
 }
+
+func TestPageCallsOnlyItsAPIs(t *testing.T) {
+	handler, err := httpapi.Page("", httpapi.WithAPIs(httpapi.APIs{Order: "https://order.example.test/", Restaurant: "http://localhost:8081"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	response := get(handler, "/tracking/")
+	policy := response.Header().Get("Content-Security-Policy")
+	if want := "connect-src 'self' https://order.example.test http://localhost:8081;"; !strings.Contains(policy, want) {
+		t.Errorf("got policy %q, want %q in it", policy, want)
+	}
+	for _, want := range []string{
+		`name="order-api-url" content="https://order.example.test"`,
+		`name="restaurant-api-url" content="http://localhost:8081"`,
+	} {
+		if body := response.Body.String(); !strings.Contains(body, want) {
+			t.Errorf("the page does not have %s:\n%s", want, body)
+		}
+	}
+	// One API is not enough to make an order.
+	alone, err := httpapi.Page("", httpapi.WithAPIs(httpapi.APIs{Order: "https://order.example.test"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if policy := get(alone, "/tracking/").Header().Get("Content-Security-Policy"); !strings.Contains(policy, "connect-src 'self';") {
+		t.Errorf("got policy %q", policy)
+	}
+	for _, base := range []string{"localhost:8080", "https://a;script-src", "https://user@example.test", "ws://example.test"} {
+		if _, err := httpapi.Page("", httpapi.WithAPIs(httpapi.APIs{Order: base, Restaurant: base})); err == nil {
+			t.Errorf("%q was accepted", base)
+		}
+	}
+}

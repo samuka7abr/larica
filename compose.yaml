@@ -103,6 +103,8 @@ services:
       JWT_SECRET: ${JWT_SECRET:?run make env}
       # Where the prices come from, over gRPC.
       RESTAURANT_ADDR: restaurant:9090
+      # The page that makes orders from the browser.
+      WEB_ORIGIN: ${WEB_ORIGIN-http://localhost:8082}
       # How long each step waits before the order is cancelled.
       PAYMENT_TIMEOUT: ${PAYMENT_TIMEOUT:-2m}
       RESTAURANT_TIMEOUT: ${RESTAURANT_TIMEOUT:-5m}
@@ -155,6 +157,8 @@ services:
       HTTP_ADDR: :8081
       # Where Order asks for prices, over gRPC. Not published on the host.
       GRPC_ADDR: :9090
+      # The page that reads the menus from the browser.
+      WEB_ORIGIN: ${WEB_ORIGIN-http://localhost:8082}
       DATABASE_URL: postgres://restaurant:${RESTAURANT_DB_PASSWORD}@postgres:5432/restaurant?sslmode=disable
       KAFKA_BROKERS: kafka:19092
       JWT_SECRET: ${JWT_SECRET:?run make env}
@@ -241,6 +245,10 @@ services:
       # The background of the map. Set it empty for a map without one; unset,
       # it is the server of OpenStreetMap.
       MAP_TILE_URL:
+      # Where the browser lists the menus and makes the orders, as seen from
+      # this machine. Set them empty for a page that only follows orders.
+      ORDER_API_URL: ${ORDER_API_URL-http://localhost:8080}
+      RESTAURANT_API_URL: ${RESTAURANT_API_URL-http://localhost:8081}
     ports:
       - 127.0.0.1:8082:8082
     healthcheck:

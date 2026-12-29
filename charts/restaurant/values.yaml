@@ -7,6 +7,8 @@ common:
   grpc:
     enabled: true
   env:
+    # The origin of the page that reads the menus, for CORS. Empty allows none.
+    WEB_ORIGIN: ""
     # The restaurants of the demonstration answer by themselves.
     RESTAURANT_AUTO_ANSWER: "true"
     RESTAURANT_AUTO_DELAY: 0s

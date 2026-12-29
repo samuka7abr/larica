@@ -143,6 +143,9 @@ O `realtime` e o `simulator` têm chart. O Redis no kind é um manifesto simples
 | `KAFKA_BROKERS` | realtime | obrigatória | Lê `orders` e `deliveries` |
 | `JWT_SECRET` | realtime, simulator | obrigatória | A mesma chave do Order. Vai em `Secret` |
 | `MAP_TILE_URL` | realtime | servidor público de mapas | Fundo do mapa, baixado pelo navegador. Vazia, o mapa fica sem fundo |
+| `ORDER_API_URL` | realtime | vazia | Endereço do Order visto pelo navegador. Com as duas vazias, a página só acompanha pedidos |
+| `RESTAURANT_API_URL` | realtime | vazia | Endereço do Restaurant visto pelo navegador, para os cardápios |
+| `WEB_ORIGIN` | order, restaurant | vazia | Origem da página (`esquema://host[:porta]`). Só ela recebe os cabeçalhos de CORS |
 | `DELIVERY_GRPC_ADDR` | simulator | obrigatória | Endereço do gRPC do Delivery |
 | `SIM_DRIVERS` | simulator | `10` | Quantos entregadores |
 | `SIM_SPEEDUP` | simulator | `1` | Multiplica a velocidade |
