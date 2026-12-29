@@ -52,3 +52,18 @@ func TestOnlyAnsweredApprovalsHaveAnEvent(t *testing.T) {
 		}
 	}
 }
+
+func TestOnlyApprovalsAndStatusesAreWanted(t *testing.T) {
+	for name, test := range map[string]struct {
+		event *ordersv1.OrderEvent
+		want  bool
+	}{
+		"approval": {&ordersv1.OrderEvent{Payload: &ordersv1.OrderEvent_RestaurantApprovalRequested{}}, true},
+		"status":   {&ordersv1.OrderEvent{Payload: &ordersv1.OrderEvent_OrderStatusChanged{}}, true},
+		"charge":   {&ordersv1.OrderEvent{Payload: &ordersv1.OrderEvent_PaymentRequested{}}, false},
+	} {
+		if got := wanted(test.event); got != test.want {
+			t.Errorf("%s: wanted = %v", name, got)
+		}
+	}
+}

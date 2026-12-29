@@ -33,7 +33,19 @@ type Service interface {
 
 // Route delivers to the service the approvals asked for, and the orders that no
 // longer need an answer.
-func Route(service Service) consumer.Route { return consumer.NewRoute(OrdersTopic, handler(service)) }
+func Route(service Service) consumer.Route {
+	return consumer.NewFilteredRoute(OrdersTopic, wanted, handler(service))
+}
+
+// wanted keeps every change of status: the handler picks the ones that matter,
+// and the others cost little, since nothing is written for them.
+func wanted(event *ordersv1.OrderEvent) bool {
+	switch event.GetPayload().(type) {
+	case *ordersv1.OrderEvent_RestaurantApprovalRequested, *ordersv1.OrderEvent_OrderStatusChanged:
+		return true
+	}
+	return false
+}
 
 func handler(service Service) consumer.Handler[*ordersv1.OrderEvent] {
 	return func(ctx context.Context, tx pgx.Tx, meta consumer.Metadata, event *ordersv1.OrderEvent) error {

@@ -30,9 +30,17 @@ type Service interface {
 // Routes delivers to the service the events that concern the customer.
 func Routes(service Service) []consumer.Route {
 	return []consumer.Route{
-		consumer.NewRoute(OrdersTopic, orderHandler(service)),
-		consumer.NewRoute(DeliveriesTopic, deliveryHandler(service)),
+		consumer.NewFilteredRoute(OrdersTopic, wantedOrder, orderHandler(service)),
+		consumer.NewFilteredRoute(DeliveriesTopic, wantedDelivery, deliveryHandler(service)),
 	}
+}
+
+// The commands of the orders topic are meant for other services.
+func wantedOrder(event *ordersv1.OrderEvent) bool { return event.GetOrderStatusChanged() != nil }
+
+// The Order service turns the other events of a delivery into a status.
+func wantedDelivery(event *deliveriesv1.DeliveryEvent) bool {
+	return event.GetDeliveryDriverNearby() != nil
 }
 
 func orderHandler(service Service) consumer.Handler[*ordersv1.OrderEvent] {

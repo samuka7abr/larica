@@ -36,7 +36,20 @@ type Service interface {
 
 // Route delivers the commands of the orders topic to the service.
 func Route(service Service) consumer.Route {
-	return consumer.NewRoute(ordersTopic, func(ctx context.Context, tx pgx.Tx, meta consumer.Metadata, event *ordersv1.OrderEvent) error {
+	return consumer.NewFilteredRoute(ordersTopic, wanted, handler(service))
+}
+
+// wanted tells the commands to Payment apart from the rest of the topic.
+func wanted(event *ordersv1.OrderEvent) bool {
+	switch event.GetPayload().(type) {
+	case *ordersv1.OrderEvent_PaymentRequested, *ordersv1.OrderEvent_PaymentRefundRequested:
+		return true
+	}
+	return false
+}
+
+func handler(service Service) consumer.Handler[*ordersv1.OrderEvent] {
+	return func(ctx context.Context, tx pgx.Tx, meta consumer.Metadata, event *ordersv1.OrderEvent) error {
 		switch payload := event.GetPayload().(type) {
 		case *ordersv1.OrderEvent_PaymentRequested:
 			amount, err := cents(payload.PaymentRequested.GetAmount())
@@ -53,7 +66,7 @@ func Route(service Service) consumer.Route {
 		default:
 			return nil // meant for another service
 		}
-	})
+	}
 }
 
 func cents(money *commonv1.Money) (int64, error) {

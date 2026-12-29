@@ -3,6 +3,7 @@ package consumer_test
 import (
 	"context"
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -265,4 +266,109 @@ func TestStuckPartitionShowsInTheLag(t *testing.T) {
 	}
 	f.waitEffects("1", "2", "3")
 	waitLag(0)
+}
+
+// A commit that waits for the disk costs milliseconds, and most events of a
+// shared topic are meant for someone else.
+func TestEventThatChangesNothingDoesNotWaitForTheDisk(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, testenv.Database(t))
+	// A deferred trigger runs at the commit, and sees how it is going to be.
+	_, err := f.pool.Exec(t.Context(), `
+		CREATE TABLE commits (n serial, setting text);
+		CREATE FUNCTION note() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+			INSERT INTO commits (setting) VALUES (current_setting('synchronous_commit'));
+			RETURN NULL;
+		END $$;
+		CREATE CONSTRAINT TRIGGER note AFTER INSERT ON processed_events
+			DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION note()`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	route := consumer.NewRoute(f.topic, func(ctx context.Context, tx pgx.Tx, _ consumer.Metadata, event *paymentsv1.PaymentEvent) error {
+		var err error
+		switch id := event.GetPaymentApproved().GetPaymentId(); id {
+		case "ignored":
+		case "read": // a handler that decides by what it finds, such as a lock
+			err = tx.QueryRow(ctx, "SELECT count(*) FROM effects").Scan(new(int))
+		default:
+			_, err = tx.Exec(ctx, "INSERT INTO effects VALUES ($1)", id)
+		}
+		return err
+	})
+	c, err := consumer.New(f.kafka.Broker, group, f.pool, route)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		defer c.Close()
+		_ = c.Run(ctx)
+	}()
+	t.Cleanup(func() { cancel(); <-done })
+
+	f.send(f.event("ignored"), f.event("read"), f.event("written"))
+
+	f.waitEffects("written")
+	rows, err := f.pool.Query(t.Context(), "SELECT setting FROM commits ORDER BY n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"off", "on", "on"}; !slices.Equal(got, want) {
+		t.Fatalf("got synchronous_commit %v, want %v", got, want)
+	}
+}
+
+// Most events of a shared topic are meant for someone else: they must cost
+// nothing, and an invalid one is still set aside.
+func TestEventThatIsNotWantedDoesNotReachTheDatabase(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, testenv.Database(t))
+	handled := 0 // one partition, so one goroutine
+	route := consumer.NewFilteredRoute(f.topic,
+		func(event *paymentsv1.PaymentEvent) bool {
+			return event.GetPaymentApproved().GetPaymentId() != "unwanted"
+		},
+		func(ctx context.Context, tx pgx.Tx, _ consumer.Metadata, event *paymentsv1.PaymentEvent) error {
+			handled++
+			_, err := tx.Exec(ctx, "INSERT INTO effects VALUES ($1)", event.GetPaymentApproved().GetPaymentId())
+			return err
+		})
+	c, err := consumer.New(f.kafka.Broker, group, f.pool, route)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		defer c.Close()
+		_ = c.Run(ctx)
+	}()
+	stop := func() { cancel(); <-done }
+	t.Cleanup(stop)
+
+	f.send(f.event("unwanted"), []byte("not protobuf"), f.event("wanted"))
+
+	f.waitEffects("wanted")
+	testenv.Eventually(t, patience, func() error {
+		if n := f.committed(); n != 3 {
+			return fmt.Errorf("committed %d messages, want 3", n)
+		}
+		return nil
+	})
+	stop()
+	var recorded int
+	if err := f.pool.QueryRow(t.Context(), "SELECT count(*) FROM processed_events").Scan(&recorded); err != nil {
+		t.Fatal(err)
+	}
+	if handled != 1 || recorded != 1 || f.deadLetters() != 1 {
+		t.Fatalf("handled %d, recorded %d, dead letters %d, want 1 of each", handled, recorded, f.deadLetters())
+	}
 }

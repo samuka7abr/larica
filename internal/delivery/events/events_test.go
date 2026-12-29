@@ -90,6 +90,9 @@ func TestOnlyRefundsAndCancellationsStopADelivery(t *testing.T) {
 			t.Fatal(err)
 		}
 		want := name == "ORDER_STATUS_REFUNDING" || name == "ORDER_STATUS_CANCELLED"
+		if got := wanted(event); got != want {
+			t.Errorf("%s: wanted = %v", name, got)
+		}
 		if got := len(service.cancelled) == 1; got != want {
 			t.Errorf("%s: cancelled = %v", name, got)
 		}
@@ -117,5 +120,12 @@ func TestEveryEventHasAContract(t *testing.T) {
 		if message.Key != d.OrderID.String() || got.GetMetadata().GetOrderId() != message.Key || message.Topic != Topic {
 			t.Errorf("%T: got %+v in %+v", event, got.GetMetadata(), message)
 		}
+	}
+}
+
+func TestOnlyTheCommandsToDeliveryAreWanted(t *testing.T) {
+	other := &ordersv1.OrderEvent{Payload: &ordersv1.OrderEvent_PaymentRequested{}}
+	if !wanted(requested()) || wanted(other) {
+		t.Error("want the request for a delivery, and no other command")
 	}
 }

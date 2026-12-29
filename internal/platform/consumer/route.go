@@ -50,9 +50,17 @@ type apply func(ctx context.Context, tx pgx.Tx) error
 
 // NewRoute binds a topic to the handler of its envelope.
 func NewRoute[E Envelope](topic string, handle Handler[E]) Route {
+	return NewFilteredRoute(topic, func(E) bool { return true }, handle)
+}
+
+// NewFilteredRoute is NewRoute for a service that reads only some events of the
+// topic. A valid event that is not wanted is committed to Kafka without ever
+// reaching the database: it has no effect, so there is nothing to remember
+// about it. A nil apply tells the consumer that.
+func NewFilteredRoute[E Envelope](topic string, wanted func(E) bool, handle Handler[E]) Route {
 	return Route{topic: topic, decode: func(value []byte) (Metadata, apply, error) {
 		meta, event, err := decode[E](value)
-		if err != nil {
+		if err != nil || !wanted(event) {
 			return meta, nil, err
 		}
 		return meta, func(ctx context.Context, tx pgx.Tx) error { return handle(ctx, tx, meta, event) }, nil
