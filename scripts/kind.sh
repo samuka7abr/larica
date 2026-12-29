@@ -119,7 +119,7 @@ gitops() {
 		--set dex.enabled=false --set notifications.enabled=false --set applicationSet.replicas=0
 
 	started=$(date +%s)
-	sed "s/\(targetRevision\|revision\): main$/\1: ${REVISION:-main}/" "$environment/root.yaml" | kubectl apply -f -
+	sed "s/\(targetRevision\|revision\): main$/\1: ${REVISION:-main}/" "$environment/root.yaml" | kubectl --namespace argocd apply -f -
 	converge
 	elapsed=$(($(date +%s) - started))
 	echo "From an empty cluster to every application healthy: ${elapsed}s" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
