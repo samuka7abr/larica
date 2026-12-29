@@ -32,6 +32,8 @@ linters:
               desc: the simulator is only a client of the services
             - pkg: github.com/samuka7abr/larica/internal/realtime
               desc: services only talk through Kafka
+            - pkg: github.com/samuka7abr/larica/internal/notification
+              desc: services only talk through Kafka
         payment:
           files: ["**/internal/payment/**"]
           deny:
@@ -44,6 +46,8 @@ linters:
             - pkg: github.com/samuka7abr/larica/internal/simulator
               desc: the simulator is only a client of the services
             - pkg: github.com/samuka7abr/larica/internal/realtime
+              desc: services only talk through Kafka
+            - pkg: github.com/samuka7abr/larica/internal/notification
               desc: services only talk through Kafka
         restaurant:
           files: ["**/internal/restaurant/**"]
@@ -58,6 +62,8 @@ linters:
               desc: the simulator is only a client of the services
             - pkg: github.com/samuka7abr/larica/internal/realtime
               desc: services only talk through Kafka
+            - pkg: github.com/samuka7abr/larica/internal/notification
+              desc: services only talk through Kafka
         delivery:
           files: ["**/internal/delivery/**"]
           deny:
@@ -70,6 +76,8 @@ linters:
             - pkg: github.com/samuka7abr/larica/internal/simulator
               desc: the simulator is only a client of the services
             - pkg: github.com/samuka7abr/larica/internal/realtime
+              desc: services only talk through Kafka
+            - pkg: github.com/samuka7abr/larica/internal/notification
               desc: services only talk through Kafka
         simulator:
           files: ["**/internal/simulator/**"]
@@ -84,6 +92,8 @@ linters:
               desc: the simulator only talks to Delivery over gRPC
             - pkg: github.com/samuka7abr/larica/internal/realtime
               desc: the simulator only talks to Delivery over gRPC
+            - pkg: github.com/samuka7abr/larica/internal/notification
+              desc: the simulator only talks to Delivery over gRPC
         realtime:
           files: ["**/internal/realtime/**"]
           deny:
@@ -94,6 +104,23 @@ linters:
             - pkg: github.com/samuka7abr/larica/internal/restaurant
               desc: services only talk through Kafka
             - pkg: github.com/samuka7abr/larica/internal/delivery
+              desc: services only talk through Kafka
+            - pkg: github.com/samuka7abr/larica/internal/simulator
+              desc: the simulator is only a client of the services
+            - pkg: github.com/samuka7abr/larica/internal/notification
+              desc: services only talk through Kafka
+        notification:
+          files: ["**/internal/notification/**"]
+          deny:
+            - pkg: github.com/samuka7abr/larica/internal/order
+              desc: services only talk through Kafka
+            - pkg: github.com/samuka7abr/larica/internal/payment
+              desc: services only talk through Kafka
+            - pkg: github.com/samuka7abr/larica/internal/restaurant
+              desc: services only talk through Kafka
+            - pkg: github.com/samuka7abr/larica/internal/delivery
+              desc: services only talk through Kafka
+            - pkg: github.com/samuka7abr/larica/internal/realtime
               desc: services only talk through Kafka
             - pkg: github.com/samuka7abr/larica/internal/simulator
               desc: the simulator is only a client of the services
