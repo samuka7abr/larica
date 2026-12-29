@@ -32,6 +32,7 @@ Registro curto do que foi decidido sem estar no PRD, para o autor auditar. Não 
 | 28/12/2026 | Kafka 4.4.0 no Kubernetes, e 4.1.0 no Compose | A mesma versão nos dois | O Strimzi 1.4 não aceita a 4.1. Falta subir a do Compose |
 | 28/12/2026 | A lista de tópicos fica em `deploy/kafka/topics.txt`, lida pelo Compose e pelo Strimzi | Uma lista em cada lugar | Um tópico novo não é esquecido em um dos dois |
 | 28/12/2026 | Postgres em um chart simples, só para cluster descartável | Um operador de Postgres | Em um ambiente real, o banco é da infraestrutura |
+| 28/12/2026 | Requests e limites dos serviços vêm do consumo medido no kind: 32 MiB e 50m pedidos, 128 MiB e 1 CPU de limite | Manter o chute inicial (64 MiB, 500m) | O pico medido fica bem abaixo, e o limite de 500m seguraria o Order sob carga |
 | 28/12/2026 | Entregador atribuído depois do prazo do `preparing`, mas antes de o Order expirar o pedido, é aceito | Ignorar, como o aceite atrasado do restaurante | O Delivery não conhece esse prazo, e um entregador achado vale mais que um estorno |
 | 28/12/2026 | A migração dá 10 minutos aos pedidos que já estavam em `preparing` | Vencer na hora, como na migração dos primeiros prazos | Pedido em andamento durante a atualização não é estornado à toa |
 | 28/12/2026 | As decisões do M3 ficam na tabela de `docs/M3.md`; aqui entram só as que surgiram ao implementar | Repetir tudo aqui | Uma fonte só para cada decisão |

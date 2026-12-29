@@ -4,18 +4,18 @@ Por enquanto, só o consumo medido. O restante (banco, segredos, armazenamento, 
 
 ## Consumo medido no kind
 
-Uma réplica de cada componente e um broker, com 2.000 pedidos criados em sequência, cerca de 98 por segundo, até todos chegarem ao fim.
+Uma réplica de cada componente e um broker, com 2.000 pedidos criados em sequência, cerca de 75 por segundo, até todos chegarem ao fim, no runner do GitHub Actions.
 
 | Container | CPU parado | CPU pico | RAM parado | RAM pico | Request | Limite |
 | --- | --- | --- | --- | --- | --- | --- |
-| order | 6m | 402m | 10Mi | 11Mi | 50m, 32Mi | 1, 128Mi |
-| payment | 5m | 244m | 7Mi | 21Mi | 50m, 32Mi | 1, 128Mi |
-| restaurant | 5m | 222m | 6Mi | 17Mi | 50m, 32Mi | 1, 128Mi |
-| delivery | 5m | 237m | 6Mi | 22Mi | 50m, 32Mi | 1, 128Mi |
-| kafka | 41m | 480m | 394Mi | 413Mi | 200m, 1Gi | 1, 1Gi |
-| topic-operator | 4m | 6m | 149Mi | 149Mi | 50m, 256Mi | 500m, 256Mi |
-| strimzi-cluster-operator | 8m | 58m | 235Mi | 235Mi | 200m, 384Mi | 1, 384Mi |
-| postgres | 22m | 992m | 87Mi | 119Mi | 100m, 128Mi | 1, 256Mi |
+| order | 4m | 362m | 12Mi | 21Mi | 50m, 32Mi | 1, 128Mi |
+| payment | 4m | 223m | 7Mi | 12Mi | 50m, 32Mi | 1, 128Mi |
+| restaurant | 4m | 189m | 7Mi | 21Mi | 50m, 32Mi | 1, 128Mi |
+| delivery | 4m | 212m | 7Mi | 12Mi | 50m, 32Mi | 1, 128Mi |
+| kafka | 28m | 427m | 390Mi | 450Mi | 200m, 1Gi | 1, 1Gi |
+| topic-operator | 11m | 5m | 151Mi | 151Mi | 50m, 256Mi | 500m, 256Mi |
+| strimzi-cluster-operator | 5m | 803m | 236Mi | 238Mi | 200m, 384Mi | 1, 384Mi |
+| postgres | 25m | 991m | 70Mi | 110Mi | 100m, 128Mi | 1, 256Mi |
 
 - **Como foi medido:** `make kind-e2e` lê `crictl stats` no nó a cada 2 segundos. A RAM é o *working set*, o valor que o Kubernetes compara com o limite. Um pico mais curto que 2 segundos pode não aparecer.
 - **O teste falha** se algum container do namespace `larica` passar de 80% do limite de RAM ou reiniciar.
