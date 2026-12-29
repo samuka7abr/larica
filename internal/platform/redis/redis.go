@@ -6,16 +6,26 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sync/atomic"
+	"time"
 
 	"github.com/redis/go-redis/v9"
 )
 
-func init() { redis.SetLogger(logger{}) }
+func init() { redis.SetLogger(logger{last: new(atomic.Int64)}) }
+
+// logInterval limits the library, which complains of an outage once for each
+// connection that it cannot open. Whoever calls it gets every error.
+const logInterval = 10 * time.Second
 
 // logger replaces the plain text that the library writes to stderr.
-type logger struct{}
+type logger struct{ last *atomic.Int64 }
 
-func (logger) Printf(ctx context.Context, format string, values ...any) {
+func (l logger) Printf(ctx context.Context, format string, values ...any) {
+	last, now := l.last.Load(), time.Now().UnixNano()
+	if now-last < int64(logInterval) || !l.last.CompareAndSwap(last, now) {
+		return
+	}
 	slog.WarnContext(ctx, fmt.Sprintf(format, values...))
 }
 

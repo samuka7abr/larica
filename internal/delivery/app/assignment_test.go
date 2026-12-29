@@ -67,10 +67,20 @@ func (f *assignment) instance() *app.Assigner {
 // ping puts a driver at that distance from every pickup.
 func (f *assignment) ping(driver string, kilometers float64) {
 	f.t.Helper()
-	position := delivery.Location{Latitude: 1 + kilometers/111.2, Longitude: 2}
-	if err := f.index.Put(f.t.Context(), driver, position, f.clock.Now()); err != nil {
+	if err := f.put(driver, delivery.Location{Latitude: 1 + kilometers/111.2, Longitude: 2}); err != nil {
 		f.t.Fatal(err)
 	}
+}
+
+// put forgets where the driver was, so that no rule about pings applies.
+func (f *assignment) put(driver string, location delivery.Location) error {
+	if err := f.redis.Client(f.t).Del(f.t.Context(), "driver:"+driver).Err(); err != nil {
+		return err
+	}
+	_, err := f.index.Store(f.t.Context(), positions.Update{
+		DriverID: driver, Position: delivery.Position{Location: location, RecordedAt: f.clock.Now()}, Available: true,
+	})
+	return err
 }
 
 func (f *assignment) round() {
@@ -270,7 +280,7 @@ func TestSearchExpiresWithoutRedis(t *testing.T) {
 		t.Fatal(err)
 	}
 	last := f.create()
-	testenv.Eventually(t, patience, func() error { return f.index.Put(t.Context(), "bia", last.Pickup, f.clock.Now()) })
+	testenv.Eventually(t, patience, func() error { return f.put("bia", last.Pickup) })
 	f.round()
 	f.assertDriver(last, "bia")
 	if !strings.Contains(log.String(), "answering again") {
