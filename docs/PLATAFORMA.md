@@ -134,6 +134,7 @@ O `realtime` e o `simulator` têm chart. O Redis no kind é um manifesto simples
 | Modo | Uma instância, **sem modo cluster** (um script usa chaves que não declara) |
 | Persistência | Nenhuma. Só guarda a última posição de cada entregador, por 60 s |
 | Autenticação | Com senha, na URL (`redis://:<senha>@<host>:6379`) |
+| RAM | Medida no kind com 2000 pedidos: 6 MiB parado, 7 MiB no pico |
 
 | Variável | Serviço | Padrão no código | Para quê |
 | --- | --- | --- | --- |
