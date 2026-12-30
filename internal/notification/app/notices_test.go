@@ -52,7 +52,7 @@ func newFixture(t *testing.T) *fixture {
 		consumer.DeadLetterTopic(events.OrdersTopic, f.group), consumer.DeadLetterTopic(events.DeliveriesTopic, f.group))
 
 	service := app.NewNotices(app.DefaultMaxAge, func() time.Time { return now })
-	c, err := consumer.New(broker.Broker, f.group, pool, events.Routes(service)...)
+	c, err := consumer.New(broker.Broker, f.group, pool, events.Routes(service, pg.In)...)
 	if err != nil {
 		t.Fatal(err)
 	}

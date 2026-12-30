@@ -8,34 +8,29 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/samuka7abr/larica/internal/delivery/adapters/events"
-	"github.com/samuka7abr/larica/internal/delivery/adapters/pg"
 	"github.com/samuka7abr/larica/internal/delivery/domain"
-	"github.com/samuka7abr/larica/internal/platform/outbox"
 )
 
 // Service changes deliveries. Every change holds the lock of the delivery, so
 // of two that compete, the second one sees the result of the first.
 type Service struct {
-	pool     *pgxpool.Pool
+	store    Store
 	timeouts domain.Timeouts
 	newID    func() uuid.UUID
 	now      func() time.Time
 }
 
 // NewService receives the clock and the generator of delivery and event IDs.
-func NewService(pool *pgxpool.Pool, timeouts domain.Timeouts, newID func() uuid.UUID, now func() time.Time) *Service {
-	return &Service{pool: pool, timeouts: timeouts, newID: newID, now: now}
+func NewService(store Store, timeouts domain.Timeouts, newID func() uuid.UUID, now func() time.Time) *Service {
+	return &Service{store: store, timeouts: timeouts, newID: newID, now: now}
 }
 
 // Request creates the delivery of an order, inside the transaction of the
 // consumer. An order that has one, even cancelled, does not get another.
-func (s *Service) Request(ctx context.Context, tx pgx.Tx, request domain.Request) error {
+func (s *Service) Request(ctx context.Context, tx Tx, request domain.Request) error {
 	d := domain.New(s.newID(), request, s.timeouts, s.timestamp())
-	inserted, err := pg.Insert(ctx, tx, d)
+	inserted, err := tx.Insert(ctx, d)
 	if err != nil {
 		return err
 	}
@@ -49,8 +44,8 @@ func (s *Service) Request(ctx context.Context, tx pgx.Tx, request domain.Request
 
 // Cancel stops the delivery of an order that was cancelled, inside the
 // transaction of the consumer. Many orders are cancelled before having one.
-func (s *Service) Cancel(ctx context.Context, tx pgx.Tx, orderID uuid.UUID) error {
-	d, err := pg.LockByOrder(ctx, tx, orderID)
+func (s *Service) Cancel(ctx context.Context, tx Tx, orderID uuid.UUID) error {
+	d, err := tx.LockByOrder(ctx, orderID)
 	if errors.Is(err, domain.ErrNotFound) {
 		return nil
 	}
@@ -69,8 +64,8 @@ func (s *Service) Cancel(ctx context.Context, tx pgx.Tx, orderID uuid.UUID) erro
 // next driver can be tried; after delivery.ErrWrongStatus there is nothing left
 // to do.
 func (s *Service) Assign(ctx context.Context, deliveryID uuid.UUID, driverID string) error {
-	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		d, err := pg.Lock(ctx, tx, deliveryID)
+	return s.store.InTx(ctx, func(tx Tx) error {
+		d, err := tx.Lock(ctx, deliveryID)
 		if err != nil {
 			return err
 		}
@@ -79,7 +74,7 @@ func (s *Service) Assign(ctx context.Context, deliveryID uuid.UUID, driverID str
 			if err != nil {
 				return nil, err
 			}
-			return event, pg.Occupy(ctx, tx, driverID, deliveryID)
+			return event, tx.Occupy(ctx, driverID, deliveryID)
 		})
 	})
 }
@@ -104,8 +99,8 @@ func (s *Service) ConfirmDelivery(ctx context.Context, driverID string, delivery
 // change locks a delivery and applies the transition in a transaction of its
 // own.
 func (s *Service) change(ctx context.Context, id uuid.UUID, transition transition) error {
-	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		d, err := pg.Lock(ctx, tx, id)
+	return s.store.InTx(ctx, func(tx Tx) error {
+		d, err := tx.Lock(ctx, id)
 		if err != nil {
 			return err
 		}
@@ -117,7 +112,7 @@ func (s *Service) change(ctx context.Context, id uuid.UUID, transition transitio
 type transition func(d *domain.Delivery, now time.Time) (domain.Event, error)
 
 // apply changes a delivery locked by tx, and stores it with its event.
-func (s *Service) apply(ctx context.Context, tx pgx.Tx, d domain.Delivery, transition transition) error {
+func (s *Service) apply(ctx context.Context, tx Tx, d domain.Delivery, transition transition) error {
 	previous := d.Status
 	event, err := transition(&d, s.timestamp())
 	if err != nil {
@@ -126,19 +121,16 @@ func (s *Service) apply(ctx context.Context, tx pgx.Tx, d domain.Delivery, trans
 	if event == nil && d.Status == previous {
 		return nil // repeated
 	}
-	if err := pg.Update(ctx, tx, d); err != nil {
+	if err := tx.Update(ctx, d); err != nil {
 		return err
 	}
 	log := slog.With("order_id", d.OrderID, "delivery_id", d.ID, "driver_id", d.DriverID)
 	if event != nil {
-		message, err := events.Encode(ctx, s.newID(), d, event)
-		if err != nil {
+		id := s.newID()
+		if err := tx.Publish(ctx, id, d, event); err != nil {
 			return err
 		}
-		if err := outbox.Write(ctx, tx, message); err != nil {
-			return err
-		}
-		log = log.With("event_id", message.EventID)
+		log = log.With("event_id", id)
 	}
 	if d.Status == previous {
 		log.InfoContext(ctx, "driver arrived")

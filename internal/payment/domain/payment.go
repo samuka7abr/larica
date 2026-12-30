@@ -2,7 +2,6 @@
 package domain
 
 import (
-	"context"
 	"errors"
 
 	"github.com/google/uuid"
@@ -53,13 +52,6 @@ type Charge struct {
 	DeclineReason DeclineReason
 }
 
-// Provider moves the money. Repeating a call with the same key returns the
-// first answer and does not move it again.
-type Provider interface {
-	Charge(ctx context.Context, key string, amountCents int64) (Charge, error)
-	Refund(ctx context.Context, key, chargeReference string, amountCents int64) error
-}
-
 // ChargeKey identifies the charge of an order. It depends only on the order,
 // so an attempt after a crash is recognized by the provider.
 func ChargeKey(orderID uuid.UUID) string { return "charge:" + orderID.String() }
@@ -91,3 +83,10 @@ type Refunded struct {
 func (Approved) event() {}
 func (Declined) event() {}
 func (Refunded) event() {}
+
+var (
+	// ErrNotFound means that the order was never charged.
+	ErrNotFound = errors.New("payment not found")
+	// ErrInvalidRefund is a refund that will never be possible.
+	ErrInvalidRefund = errors.New("impossible refund")
+)

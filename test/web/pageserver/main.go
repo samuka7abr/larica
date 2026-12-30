@@ -16,7 +16,7 @@ func main() {
 	tiles := flag.String("tiles", "", "URL of the map tiles")
 	api := flag.String("api", "", "URL of the Order and Restaurant APIs")
 	flag.Parse()
-	page, err := httpapi.Page(*tiles, httpapi.WithAPIs(httpapi.APIs{Order: *api, Restaurant: *api}))
+	page, err := httpapi.Page(*tiles, httpapi.APIs{Order: *api, Restaurant: *api})
 	if err != nil {
 		log.Fatal(err)
 	}

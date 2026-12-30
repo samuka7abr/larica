@@ -12,6 +12,7 @@ import (
 
 	deliveryv1 "github.com/samuka7abr/larica/gen/larica/delivery/v1"
 	"github.com/samuka7abr/larica/internal/delivery/adapters/positions"
+	"github.com/samuka7abr/larica/internal/delivery/app"
 	"github.com/samuka7abr/larica/internal/delivery/domain"
 	"github.com/samuka7abr/larica/internal/platform/testenv"
 )
@@ -40,7 +41,7 @@ func position(kilometers float64, recordedAt time.Time) domain.Position {
 	}
 }
 
-func (f *fixture) store(update positions.Update) domain.Position {
+func (f *fixture) store(update app.Update) domain.Position {
 	f.t.Helper()
 	last, err := f.index.Store(f.t.Context(), update)
 	if err != nil {
@@ -52,7 +53,7 @@ func (f *fixture) store(update positions.Update) domain.Position {
 // put places a free driver, wherever they were before.
 func (f *fixture) put(driver string, kilometers float64, recordedAt time.Time) {
 	f.t.Helper()
-	update := positions.Update{DriverID: driver, Position: position(kilometers, recordedAt), Available: true}
+	update := app.Update{DriverID: driver, Position: position(kilometers, recordedAt), Available: true}
 	if update.Last = f.store(update); update.Last.Same(update.Position) {
 		return
 	}
@@ -150,7 +151,7 @@ func TestPositionIsStoredOnlyIfTheLastOneIsKnownAndOlder(t *testing.T) {
 		{"older", second, first, second},
 		{"repeated", second, second, second},
 	} {
-		if got := f.store(positions.Update{DriverID: "ana", Last: step.last, Position: step.new}); !got.Same(step.now) {
+		if got := f.store(app.Update{DriverID: "ana", Last: step.last, Position: step.new}); !got.Same(step.now) {
 			t.Fatalf("%s: the last position is %v, want %v", step.name, got, step.now)
 		}
 	}
@@ -160,7 +161,7 @@ func TestPositionIsStoredOnlyIfTheLastOneIsKnownAndOlder(t *testing.T) {
 	if err := f.client.FlushAll(t.Context()).Err(); err != nil {
 		t.Fatal(err)
 	}
-	if got := f.store(positions.Update{DriverID: "ana", Last: second, Position: third}); !got.Same(third) {
+	if got := f.store(app.Update{DriverID: "ana", Last: second, Position: third}); !got.Same(third) {
 		t.Fatalf("the last position is %v, want %v", got, third)
 	}
 }
@@ -176,8 +177,8 @@ func TestPositionOfAnOrderIsPublished(t *testing.T) {
 	}
 
 	want := position(1, now)
-	f.store(positions.Update{DriverID: "ana", Position: want, OrderID: orderID})
-	f.store(positions.Update{DriverID: "ana", Position: position(2, now.Add(-time.Second)), OrderID: orderID}) // refused
+	f.store(app.Update{DriverID: "ana", Position: want, OrderID: orderID})
+	f.store(app.Update{DriverID: "ana", Position: position(2, now.Add(-time.Second)), OrderID: orderID}) // refused
 	message, err := channel.ReceiveMessage(t.Context())
 	if err != nil {
 		t.Fatal(err)

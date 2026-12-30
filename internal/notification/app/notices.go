@@ -6,9 +6,6 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/jackc/pgx/v5"
-
-	"github.com/samuka7abr/larica/internal/notification/adapters/pg"
 	"github.com/samuka7abr/larica/internal/notification/domain"
 )
 
@@ -29,29 +26,29 @@ func NewNotices(maxAge time.Duration, now func() time.Time) *Notices {
 }
 
 // StatusChanged records the owner of the order and the notice of its new state.
-func (n *Notices) StatusChanged(ctx context.Context, tx pgx.Tx, change domain.StatusChange) error {
+func (n *Notices) StatusChanged(ctx context.Context, tx Tx, change domain.StatusChange) error {
 	notice, tells := domain.ForStatus(change.Previous, change.Current, change.Reason)
 	if !tells {
 		// The owner is kept anyway: the notices of other events wait for it.
-		return pg.SaveOrder(ctx, tx, change.OrderID, change.CustomerID, n.now())
+		return tx.SaveOrder(ctx, change.OrderID, change.CustomerID, n.now())
 	}
 	return n.record(ctx, tx, change.CustomerID, change.Event, notice)
 }
 
 // DriverNearby records the notice even if the owner of the order is not known
 // yet: it comes from another topic, and can be ahead.
-func (n *Notices) DriverNearby(ctx context.Context, tx pgx.Tx, event domain.Event) error {
+func (n *Notices) DriverNearby(ctx context.Context, tx Tx, event domain.Event) error {
 	return n.record(ctx, tx, "", event, domain.DriverNearby())
 }
 
-func (n *Notices) record(ctx context.Context, tx pgx.Tx, customerID string, event domain.Event, notice domain.Notice) error {
+func (n *Notices) record(ctx context.Context, tx Tx, customerID string, event domain.Event, notice domain.Notice) error {
 	log := slog.With("order_id", event.OrderID, "event_id", event.ID, "kind", notice.Kind)
 	now := n.now()
 	if now.Sub(event.OccurredAt) > n.maxAge {
 		log.InfoContext(ctx, "event too old, no notice")
-		return pg.SaveOrder(ctx, tx, event.OrderID, customerID, now)
+		return tx.SaveOrder(ctx, event.OrderID, customerID, now)
 	}
-	added, err := pg.AddNotice(ctx, tx, customerID, event, notice, now)
+	added, err := tx.AddNotice(ctx, customerID, event, notice, now)
 	if err != nil {
 		return err
 	}

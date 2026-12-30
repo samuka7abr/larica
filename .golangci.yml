@@ -18,151 +18,77 @@ linters:
   settings:
     depguard:
       rules:
-        # A service never imports another one.
-        order:
-          files: ["**/internal/order/**"]
-          deny:
-            - pkg: github.com/samuka7abr/larica/internal/invariants
-              desc: it is a test tool
-            - pkg: github.com/samuka7abr/larica/internal/payment
-              desc: services only talk through Kafka
-            - pkg: github.com/samuka7abr/larica/internal/restaurant
-              desc: services only talk through Kafka
-            - pkg: github.com/samuka7abr/larica/internal/delivery
-              desc: services only talk through Kafka
-            - pkg: github.com/samuka7abr/larica/internal/simulator
-              desc: the simulator is only a client of the services
-            - pkg: github.com/samuka7abr/larica/internal/realtime
-              desc: services only talk through Kafka
-            - pkg: github.com/samuka7abr/larica/internal/notification
-              desc: services only talk through Kafka
-        payment:
-          files: ["**/internal/payment/**"]
-          deny:
-            - pkg: github.com/samuka7abr/larica/internal/invariants
-              desc: it is a test tool
-            - pkg: github.com/samuka7abr/larica/internal/order
-              desc: services only talk through Kafka
-            - pkg: github.com/samuka7abr/larica/internal/restaurant
-              desc: services only talk through Kafka
-            - pkg: github.com/samuka7abr/larica/internal/delivery
-              desc: services only talk through Kafka
-            - pkg: github.com/samuka7abr/larica/internal/simulator
-              desc: the simulator is only a client of the services
-            - pkg: github.com/samuka7abr/larica/internal/realtime
-              desc: services only talk through Kafka
-            - pkg: github.com/samuka7abr/larica/internal/notification
-              desc: services only talk through Kafka
-        restaurant:
-          files: ["**/internal/restaurant/**"]
-          deny:
-            - pkg: github.com/samuka7abr/larica/internal/invariants
-              desc: it is a test tool
-            - pkg: github.com/samuka7abr/larica/internal/order
-              desc: services only talk through Kafka
-            - pkg: github.com/samuka7abr/larica/internal/payment
-              desc: services only talk through Kafka
-            - pkg: github.com/samuka7abr/larica/internal/delivery
-              desc: services only talk through Kafka
-            - pkg: github.com/samuka7abr/larica/internal/simulator
-              desc: the simulator is only a client of the services
-            - pkg: github.com/samuka7abr/larica/internal/realtime
-              desc: services only talk through Kafka
-            - pkg: github.com/samuka7abr/larica/internal/notification
-              desc: services only talk through Kafka
-        delivery:
-          files: ["**/internal/delivery/**"]
-          deny:
-            - pkg: github.com/samuka7abr/larica/internal/invariants
-              desc: it is a test tool
-            - pkg: github.com/samuka7abr/larica/internal/order
-              desc: services only talk through Kafka
-            - pkg: github.com/samuka7abr/larica/internal/payment
-              desc: services only talk through Kafka
-            - pkg: github.com/samuka7abr/larica/internal/restaurant
-              desc: services only talk through Kafka
-            - pkg: github.com/samuka7abr/larica/internal/simulator
-              desc: the simulator is only a client of the services
-            - pkg: github.com/samuka7abr/larica/internal/realtime
-              desc: services only talk through Kafka
-            - pkg: github.com/samuka7abr/larica/internal/notification
-              desc: services only talk through Kafka
-        simulator:
-          files: ["**/internal/simulator/**"]
-          deny:
-            - pkg: github.com/samuka7abr/larica/internal/order
-              desc: the simulator only talks to Delivery over gRPC
-            - pkg: github.com/samuka7abr/larica/internal/payment
-              desc: the simulator only talks to Delivery over gRPC
-            - pkg: github.com/samuka7abr/larica/internal/restaurant
-              desc: the simulator only talks to Delivery over gRPC
-            - pkg: github.com/samuka7abr/larica/internal/delivery
-              desc: the simulator only talks to Delivery over gRPC
-            - pkg: github.com/samuka7abr/larica/internal/realtime
-              desc: the simulator only talks to Delivery over gRPC
-            - pkg: github.com/samuka7abr/larica/internal/notification
-              desc: the simulator only talks to Delivery over gRPC
-        realtime:
-          files: ["**/internal/realtime/**"]
-          deny:
-            - pkg: github.com/samuka7abr/larica/internal/invariants
-              desc: it is a test tool
-            - pkg: github.com/samuka7abr/larica/internal/order
-              desc: services only talk through Kafka
-            - pkg: github.com/samuka7abr/larica/internal/payment
-              desc: services only talk through Kafka
-            - pkg: github.com/samuka7abr/larica/internal/restaurant
-              desc: services only talk through Kafka
-            - pkg: github.com/samuka7abr/larica/internal/delivery
-              desc: services only talk through Kafka
-            - pkg: github.com/samuka7abr/larica/internal/simulator
-              desc: the simulator is only a client of the services
-            - pkg: github.com/samuka7abr/larica/internal/notification
-              desc: services only talk through Kafka
-        notification:
-          files: ["**/internal/notification/**"]
-          deny:
-            - pkg: github.com/samuka7abr/larica/internal/order
-              desc: services only talk through Kafka
-            - pkg: github.com/samuka7abr/larica/internal/payment
-              desc: services only talk through Kafka
-            - pkg: github.com/samuka7abr/larica/internal/restaurant
-              desc: services only talk through Kafka
-            - pkg: github.com/samuka7abr/larica/internal/delivery
-              desc: services only talk through Kafka
-            - pkg: github.com/samuka7abr/larica/internal/realtime
-              desc: services only talk through Kafka
-            - pkg: github.com/samuka7abr/larica/internal/simulator
-              desc: the simulator is only a client of the services
-        # Its domain has no I/O. The adapters are in the packages below it.
-        realtime-domain:
-          files: ["**/internal/realtime/domain/*.go"]
+        # Dependencies point inwards: adapters import app, app imports domain,
+        # and domain imports nothing of the project.
+        domain:
+          list-mode: strict
+          files: ["**/internal/*/domain/**", "!$test"]
+          allow:
+            - $gostd
+            - github.com/google/uuid
+        # A rule of its own: inside a strict one, $gostd would allow these.
+        no-io:
+          files: ["**/internal/*/domain/**", "**/internal/*/app/**", "!**/internal/order/**", "!$test"]
           deny:
             - pkg: net/http
-              desc: belongs in internal/realtime/adapters/httpapi
-            - pkg: github.com/twmb/franz-go
-              desc: belongs in internal/platform
-            - pkg: github.com/samuka7abr/larica/gen
-              desc: belongs in internal/realtime/adapters/events
-            - pkg: github.com/samuka7abr/larica/internal/platform
-              desc: belongs in an adapter
-        # Only its command imports the verifier, and it imports no service: it
-        # knows their tables and topics by name.
-        invariants:
-          files: ["**/internal/invariants/**", "**/cmd/invariants/**"]
+              desc: belongs in adapters/httpapi
+            - pkg: database/sql
+              desc: belongs in adapters/pg
+        # Use cases see storage, providers and other processes through the ports
+        # they declare. Order still has to move to this layout, and the
+        # simulator is a client of one gRPC contract, which its app speaks.
+        app:
+          list-mode: strict
+          files: ["**/internal/*/app/**", "!**/internal/order/**", "!**/internal/simulator/**", "!$test"]
+          allow:
+            - $gostd
+            - github.com/google/uuid
+            - github.com/prometheus/client_golang
+            - github.com/samuka7abr/larica/internal/platform/backoff
+            - github.com/samuka7abr/larica/internal/platform/telemetry
+            - github.com/samuka7abr/larica/internal/delivery/domain
+            - github.com/samuka7abr/larica/internal/notification/domain
+            - github.com/samuka7abr/larica/internal/payment/domain
+            - github.com/samuka7abr/larica/internal/realtime/domain
+            - github.com/samuka7abr/larica/internal/restaurant/domain
+        # One rule for each service: only its own folders and command import it.
+        only-delivery:
+          files: ["**/internal/**", "**/cmd/**", "!**/internal/delivery/**", "!**/cmd/delivery/**"]
+          deny:
+            - pkg: github.com/samuka7abr/larica/internal/delivery
+              desc: services only talk through Kafka
+        only-notification:
+          files: ["**/internal/**", "**/cmd/**", "!**/internal/notification/**", "!**/cmd/notification/**"]
+          deny:
+            - pkg: github.com/samuka7abr/larica/internal/notification
+              desc: services only talk through Kafka
+        only-order:
+          files: ["**/internal/**", "**/cmd/**", "!**/internal/order/**", "!**/cmd/order/**"]
           deny:
             - pkg: github.com/samuka7abr/larica/internal/order
-              desc: the verifier looks from the outside
+              desc: services only talk through Kafka
+        only-payment:
+          files: ["**/internal/**", "**/cmd/**", "!**/internal/payment/**", "!**/cmd/payment/**"]
+          deny:
             - pkg: github.com/samuka7abr/larica/internal/payment
-              desc: the verifier looks from the outside
-            - pkg: github.com/samuka7abr/larica/internal/restaurant
-              desc: the verifier looks from the outside
-            - pkg: github.com/samuka7abr/larica/internal/delivery
-              desc: the verifier looks from the outside
+              desc: services only talk through Kafka
+        only-realtime:
+          files: ["**/internal/**", "**/cmd/**", "!**/internal/realtime/**", "!**/cmd/realtime/**"]
+          deny:
             - pkg: github.com/samuka7abr/larica/internal/realtime
-              desc: the verifier looks from the outside
-        nobody-imports-invariants:
-          files: ["**/internal/platform/**", "**/cmd/**", "**/test/**", "!**/cmd/invariants/**", "!**/test/chaos/**"]
+              desc: services only talk through Kafka
+        only-restaurant:
+          files: ["**/internal/**", "**/cmd/**", "!**/internal/restaurant/**", "!**/cmd/restaurant/**"]
+          deny:
+            - pkg: github.com/samuka7abr/larica/internal/restaurant
+              desc: services only talk through Kafka
+        only-simulator:
+          files: ["**/internal/**", "**/cmd/**", "!**/internal/simulator/**", "!**/cmd/simulator/**", "!**/cmd/routes/**"]
+          deny:
+            - pkg: github.com/samuka7abr/larica/internal/simulator
+              desc: services only talk through Kafka
+        only-invariants:
+          files: ["**/internal/**", "**/cmd/**", "**/test/**", "!**/internal/invariants/**", "!**/cmd/invariants/**", "!**/test/chaos/**"]
           deny:
             - pkg: github.com/samuka7abr/larica/internal/invariants
               desc: it is a test tool

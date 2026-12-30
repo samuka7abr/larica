@@ -10,9 +10,35 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/samuka7abr/larica/internal/platform/outbox"
+	"github.com/samuka7abr/larica/internal/restaurant/adapters/events"
 	"github.com/samuka7abr/larica/internal/restaurant/adapters/pg/sqlcgen"
+	"github.com/samuka7abr/larica/internal/restaurant/app"
 	"github.com/samuka7abr/larica/internal/restaurant/domain"
 )
+
+// tx is app.Tx over one transaction.
+type tx struct {
+	pgx     pgx.Tx
+	queries *sqlcgen.Queries
+}
+
+// In is the approvals inside a transaction that someone else ends.
+func In(t pgx.Tx) app.Tx { return tx{pgx: t, queries: sqlcgen.New(t)} }
+
+// InTx runs do in a transaction of its own.
+func (s *Store) InTx(ctx context.Context, do func(app.Tx) error) error {
+	return pgx.BeginFunc(ctx, s.pool, func(t pgx.Tx) error { return do(In(t)) })
+}
+
+// Publish puts the answer in the outbox of the transaction.
+func (t tx) Publish(ctx context.Context, eventID uuid.UUID, approval domain.Approval) error {
+	message, err := events.Encode(ctx, eventID, approval)
+	if err != nil {
+		return err
+	}
+	return outbox.Write(ctx, t.pgx, message)
+}
 
 // storedItem is an item as the items column keeps it.
 type storedItem struct {
@@ -23,7 +49,7 @@ type storedItem struct {
 }
 
 // AddApproval returns false when the order is already known.
-func (s *Store) AddApproval(ctx context.Context, tx pgx.Tx, approval domain.Approval) (bool, error) {
+func (t tx) AddApproval(ctx context.Context, approval domain.Approval) (bool, error) {
 	stored := make([]storedItem, len(approval.Items))
 	for i, item := range approval.Items {
 		stored[i] = storedItem(item)
@@ -32,7 +58,7 @@ func (s *Store) AddApproval(ctx context.Context, tx pgx.Tx, approval domain.Appr
 	if err != nil {
 		return false, fmt.Errorf("encode items: %w", err)
 	}
-	added, err := s.queries.WithTx(tx).InsertApproval(ctx, sqlcgen.InsertApprovalParams{
+	added, err := t.queries.InsertApproval(ctx, sqlcgen.InsertApprovalParams{
 		OrderID:      approval.OrderID,
 		RestaurantID: approval.RestaurantID,
 		Items:        items,
@@ -51,8 +77,8 @@ func (s *Store) AddApproval(ctx context.Context, tx pgx.Tx, approval domain.Appr
 
 // CancelApproval does nothing for an order that the restaurant does not know.
 // It locks the row, so it waits for an answer being given.
-func (s *Store) CancelApproval(ctx context.Context, tx pgx.Tx, orderID uuid.UUID, now time.Time) (bool, error) {
-	cancelled, err := s.queries.WithTx(tx).CancelApproval(ctx, sqlcgen.CancelApprovalParams{Now: now, OrderID: orderID})
+func (t tx) CancelApproval(ctx context.Context, orderID uuid.UUID, now time.Time) (bool, error) {
+	cancelled, err := t.queries.CancelApproval(ctx, sqlcgen.CancelApprovalParams{Now: now, OrderID: orderID})
 	if err != nil {
 		return false, fmt.Errorf("cancel approval: %w", err)
 	}
@@ -61,14 +87,14 @@ func (s *Store) CancelApproval(ctx context.Context, tx pgx.Tx, orderID uuid.UUID
 
 // LockApproval returns restaurant.ErrOrderNotFound for an unknown order. The row
 // stays locked until tx ends.
-func (s *Store) LockApproval(ctx context.Context, tx pgx.Tx, orderID uuid.UUID) (domain.Approval, error) {
-	return locked(s.queries.WithTx(tx).LockApproval(ctx, orderID))
+func (t tx) LockApproval(ctx context.Context, orderID uuid.UUID) (domain.Approval, error) {
+	return locked(t.queries.LockApproval(ctx, orderID))
 }
 
 // LockNextPending locks the oldest open order created until createdBefore,
 // skipping the locked ones. It returns restaurant.ErrOrderNotFound if there is none.
-func (s *Store) LockNextPending(ctx context.Context, tx pgx.Tx, now, createdBefore time.Time) (domain.Approval, error) {
-	return locked(s.queries.WithTx(tx).LockNextPendingApproval(ctx, sqlcgen.LockNextPendingApprovalParams{
+func (t tx) LockNextPending(ctx context.Context, now, createdBefore time.Time) (domain.Approval, error) {
+	return locked(t.queries.LockNextPendingApproval(ctx, sqlcgen.LockNextPendingApprovalParams{
 		Now: now, CreatedBefore: createdBefore,
 	}))
 }
@@ -85,8 +111,8 @@ func locked(row sqlcgen.Approval, err error) (domain.Approval, error) {
 }
 
 // SaveAnswer writes the state of an approval locked by tx.
-func (s *Store) SaveAnswer(ctx context.Context, tx pgx.Tx, approval domain.Approval) error {
-	err := s.queries.WithTx(tx).SaveAnswer(ctx, sqlcgen.SaveAnswerParams{
+func (t tx) SaveAnswer(ctx context.Context, approval domain.Approval) error {
+	err := t.queries.SaveAnswer(ctx, sqlcgen.SaveAnswerParams{
 		OrderID:   approval.OrderID,
 		State:     string(approval.State),
 		Reason:    string(approval.Reason),

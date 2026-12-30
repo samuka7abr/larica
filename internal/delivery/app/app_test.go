@@ -41,12 +41,12 @@ func newFixture(t *testing.T) *fixture {
 	if err := pg.Migrate(t.Context(), pool); err != nil {
 		t.Fatal(err)
 	}
-	return &fixture{t: t, pool: pool, service: app.NewService(pool, timeouts, uuid.New, time.Now)}
+	return &fixture{t: t, pool: pool, service: app.NewService(pg.NewStore(pool), timeouts, uuid.New, time.Now)}
 }
 
 func (f *fixture) request(orderID uuid.UUID) error {
 	return pgx.BeginFunc(f.t.Context(), f.pool, func(tx pgx.Tx) error {
-		return f.service.Request(f.t.Context(), tx, domain.Request{
+		return f.service.Request(f.t.Context(), pg.In(tx), domain.Request{
 			OrderID:     orderID,
 			Pickup:      domain.Location{Latitude: 1, Longitude: 2},
 			Dropoff:     domain.Address{Text: "Rua Augusta, 100", Location: domain.Location{Latitude: 3, Longitude: 4}},
@@ -57,7 +57,7 @@ func (f *fixture) request(orderID uuid.UUID) error {
 }
 
 func (f *fixture) cancel(orderID uuid.UUID) error {
-	return pgx.BeginFunc(f.t.Context(), f.pool, func(tx pgx.Tx) error { return f.service.Cancel(f.t.Context(), tx, orderID) })
+	return pgx.BeginFunc(f.t.Context(), f.pool, func(tx pgx.Tx) error { return f.service.Cancel(f.t.Context(), pg.In(tx), orderID) })
 }
 
 // create returns the delivery of a new order.
@@ -73,7 +73,7 @@ func (f *fixture) create() domain.Delivery {
 func (f *fixture) byOrder(orderID uuid.UUID) (d domain.Delivery) {
 	f.t.Helper()
 	err := pgx.BeginFunc(f.t.Context(), f.pool, func(tx pgx.Tx) (err error) {
-		d, err = pg.LockByOrder(f.t.Context(), tx, orderID)
+		d, err = pg.In(tx).LockByOrder(f.t.Context(), orderID)
 		return err
 	})
 	if err != nil {
@@ -251,7 +251,7 @@ func TestDatabaseOfTheStubIsMigrated(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	f := &fixture{t: t, pool: pool, service: app.NewService(pool, timeouts, uuid.New, time.Now)}
+	f := &fixture{t: t, pool: pool, service: app.NewService(pg.NewStore(pool), timeouts, uuid.New, time.Now)}
 	if n := len(f.published(orderID)); n != 1 {
 		t.Errorf("%d events left in the outbox, want 1", n)
 	}

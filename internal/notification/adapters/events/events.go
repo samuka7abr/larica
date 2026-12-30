@@ -11,6 +11,7 @@ import (
 
 	deliveriesv1 "github.com/samuka7abr/larica/gen/larica/events/deliveries/v1"
 	ordersv1 "github.com/samuka7abr/larica/gen/larica/events/orders/v1"
+	"github.com/samuka7abr/larica/internal/notification/app"
 	"github.com/samuka7abr/larica/internal/notification/domain"
 	"github.com/samuka7abr/larica/internal/platform/consumer"
 )
@@ -23,15 +24,16 @@ const (
 
 // Service records what the customer has to be told.
 type Service interface {
-	StatusChanged(ctx context.Context, tx pgx.Tx, change domain.StatusChange) error
-	DriverNearby(ctx context.Context, tx pgx.Tx, event domain.Event) error
+	StatusChanged(ctx context.Context, tx app.Tx, change domain.StatusChange) error
+	DriverNearby(ctx context.Context, tx app.Tx, event domain.Event) error
 }
 
 // Routes delivers to the service the events that concern the customer.
-func Routes(service Service) []consumer.Route {
+// in binds the storage to the transaction of each event.
+func Routes(service Service, in func(pgx.Tx) app.Tx) []consumer.Route {
 	return []consumer.Route{
-		consumer.NewFilteredRoute(OrdersTopic, wantedOrder, orderHandler(service)),
-		consumer.NewFilteredRoute(DeliveriesTopic, wantedDelivery, deliveryHandler(service)),
+		consumer.NewFilteredRoute(OrdersTopic, wantedOrder, orderHandler(service, in)),
+		consumer.NewFilteredRoute(DeliveriesTopic, wantedDelivery, deliveryHandler(service, in)),
 	}
 }
 
@@ -43,7 +45,7 @@ func wantedDelivery(event *deliveriesv1.DeliveryEvent) bool {
 	return event.GetDeliveryDriverNearby() != nil
 }
 
-func orderHandler(service Service) consumer.Handler[*ordersv1.OrderEvent] {
+func orderHandler(service Service, in func(pgx.Tx) app.Tx) consumer.Handler[*ordersv1.OrderEvent] {
 	return func(ctx context.Context, tx pgx.Tx, meta consumer.Metadata, event *ordersv1.OrderEvent) error {
 		changed := event.GetOrderStatusChanged()
 		if changed == nil {
@@ -63,11 +65,11 @@ func orderHandler(service Service) consumer.Handler[*ordersv1.OrderEvent] {
 		if change.CustomerID == "" || change.Current == "" {
 			return fmt.Errorf("%w: status changed without customer_id or to an unknown status", consumer.ErrInvalid)
 		}
-		return service.StatusChanged(ctx, tx, change)
+		return service.StatusChanged(ctx, in(tx), change)
 	}
 }
 
-func deliveryHandler(service Service) consumer.Handler[*deliveriesv1.DeliveryEvent] {
+func deliveryHandler(service Service, in func(pgx.Tx) app.Tx) consumer.Handler[*deliveriesv1.DeliveryEvent] {
 	return func(ctx context.Context, tx pgx.Tx, meta consumer.Metadata, event *deliveriesv1.DeliveryEvent) error {
 		if event.GetDeliveryDriverNearby() == nil {
 			return nil // the Order service turns the others into a status
@@ -76,7 +78,7 @@ func deliveryHandler(service Service) consumer.Handler[*deliveriesv1.DeliveryEve
 		if err != nil {
 			return err
 		}
-		return service.DriverNearby(ctx, tx, caused)
+		return service.DriverNearby(ctx, in(tx), caused)
 	}
 }
 

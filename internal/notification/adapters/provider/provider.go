@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/samuka7abr/larica/internal/notification/adapters/provider/sqlcgen"
+	"github.com/samuka7abr/larica/internal/notification/app"
 	"github.com/samuka7abr/larica/internal/notification/domain"
 	"github.com/samuka7abr/larica/internal/platform/backoff"
 	"github.com/samuka7abr/larica/internal/platform/postgres"
@@ -46,7 +47,7 @@ type Simulator struct {
 	config Config
 }
 
-var _ domain.Provider = (*Simulator)(nil)
+var _ app.Provider = (*Simulator)(nil)
 
 // New refuses a rate outside of 0 to 1.
 func New(pool *pgxpool.Pool, config Config) (*Simulator, error) {

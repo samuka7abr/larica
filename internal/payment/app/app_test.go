@@ -19,13 +19,12 @@ import (
 	"github.com/samuka7abr/larica/internal/payment/adapters/provider"
 	"github.com/samuka7abr/larica/internal/payment/app"
 	"github.com/samuka7abr/larica/internal/payment/domain"
-	"github.com/samuka7abr/larica/internal/platform/consumer"
 	"github.com/samuka7abr/larica/internal/platform/testenv"
 )
 
 // recorder remembers the keys sent to the real simulator.
 type recorder struct {
-	domain.Provider
+	app.Provider
 	mu   sync.Mutex
 	keys []string
 }
@@ -86,11 +85,11 @@ func (f *fixture) inTx(action func(tx pgx.Tx) error) error {
 }
 
 func (f *fixture) charge() error {
-	return f.inTx(func(tx pgx.Tx) error { return f.service.Charge(f.t.Context(), tx, f.orderID, "alice", 100) })
+	return f.inTx(func(tx pgx.Tx) error { return f.service.Charge(f.t.Context(), pg.In(tx), f.orderID, "alice", 100) })
 }
 
 func (f *fixture) refund(cents int64) error {
-	return f.inTx(func(tx pgx.Tx) error { return f.service.Refund(f.t.Context(), tx, f.orderID, cents) })
+	return f.inTx(func(tx pgx.Tx) error { return f.service.Refund(f.t.Context(), pg.In(tx), f.orderID, cents) })
 }
 
 // published returns the events in the outbox.
@@ -149,7 +148,7 @@ func TestDeclinedPayment(t *testing.T) {
 	if f.published()[0].GetPaymentDeclined().GetReason() == paymentsv1.DeclineReason_DECLINE_REASON_UNSPECIFIED {
 		t.Fatal("no reason")
 	}
-	if err := f.refund(100); !errors.Is(err, consumer.ErrInvalid) {
+	if err := f.refund(100); !errors.Is(err, domain.ErrInvalidRefund) {
 		t.Fatalf("refunded a declined payment: %v", err)
 	}
 }
@@ -170,7 +169,7 @@ func TestUnavailableProviderDeclinesWithoutCharging(t *testing.T) {
 func TestSlowProviderIsAskedAgainWithTheSameKey(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, provider.Config{Latency: time.Hour})
-	if err := f.charge(); !errors.Is(err, context.DeadlineExceeded) || errors.Is(err, consumer.ErrInvalid) {
+	if err := f.charge(); !errors.Is(err, context.DeadlineExceeded) || errors.Is(err, domain.ErrInvalidRefund) {
 		t.Fatalf("got %v, want a temporary error", err)
 	}
 	f.assertTypes()
@@ -186,13 +185,13 @@ func TestSlowProviderIsAskedAgainWithTheSameKey(t *testing.T) {
 func TestInvalidRefunds(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, provider.Config{})
-	if err := f.refund(100); !errors.Is(err, consumer.ErrInvalid) {
+	if err := f.refund(100); !errors.Is(err, domain.ErrInvalidRefund) {
 		t.Errorf("never charged: %v", err)
 	}
 	if err := f.charge(); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.refund(101); !errors.Is(err, consumer.ErrInvalid) {
+	if err := f.refund(101); !errors.Is(err, domain.ErrInvalidRefund) {
 		t.Errorf("other amount: %v", err)
 	}
 	f.assertTypes("payment.approved")

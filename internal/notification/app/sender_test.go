@@ -101,13 +101,13 @@ func tells(status domain.Status) domain.Notice {
 func record(t *testing.T, pool *pgxpool.Pool, id uuid.UUID, customer string, notices ...domain.Notice) {
 	t.Helper()
 	err := pgx.BeginFunc(t.Context(), pool, func(tx pgx.Tx) error {
-		if err := pg.SaveOrder(t.Context(), tx, id, customer, now); err != nil {
+		if err := pg.In(tx).SaveOrder(t.Context(), id, customer, now); err != nil {
 			return err
 		}
 		for _, n := range notices {
 			event := domain.Event{ID: uuid.New(), OrderID: id, OccurredAt: now,
 				Trace: domain.Trace{Parent: "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"}}
-			if _, err := pg.AddNotice(t.Context(), tx, customer, event, n, now); err != nil {
+			if _, err := pg.In(tx).AddNotice(t.Context(), customer, event, n, now); err != nil {
 				return err
 			}
 		}
@@ -165,7 +165,7 @@ func TestAFailingProviderIsRetriedWithBackoff(t *testing.T) {
 		return context.DeadlineExceeded
 	}
 	record(t, pool, id, "alice", approved)
-	sender := app.NewSender(pool, out, c.now)
+	sender := app.NewSender(pg.NewQueue(pool), out, c.now)
 
 	for i, delay := range []time.Duration{1, 2, 4, 8, 16, 32, 60, 60} {
 		drain(t, sender)
@@ -192,7 +192,7 @@ func TestAFailureDoesNotHoldOtherOrders(t *testing.T) {
 	}
 	record(t, pool, stuck, "alice", approved)
 	record(t, pool, fine, "bob", approved, accepted)
-	drain(t, app.NewSender(pool, out, c.now))
+	drain(t, app.NewSender(pg.NewQueue(pool), out, c.now))
 	equal(t, out.of(fine), domain.PaymentApproved, domain.Accepted)
 	equal(t, states(t, pool, stuck), "payment_approved:pending")
 }
@@ -206,13 +206,13 @@ func TestACrashBeforeTheMarkSendsOnce(t *testing.T) {
 
 	ctx, crash := context.WithCancel(t.Context())
 	out.after = func(context.Context) { crash() }
-	if _, err := app.NewSender(pool, out, c.now).SendNext(ctx); err == nil {
+	if _, err := app.NewSender(pg.NewQueue(pool), out, c.now).SendNext(ctx); err == nil {
 		t.Fatal("marked after the crash")
 	}
 	equal(t, states(t, pool, id), "payment_approved:pending")
 
 	out.after = nil
-	sender := app.NewSender(pool, out, c.now)
+	sender := app.NewSender(pg.NewQueue(pool), out, c.now)
 	drain(t, sender) // still reserved by the instance that died
 	equal(t, states(t, pool, id), "payment_approved:pending")
 	c.add(app.Lease)
@@ -224,7 +224,7 @@ func TestACrashBeforeTheMarkSendsOnce(t *testing.T) {
 func TestOvertakenNoticesAreSkipped(t *testing.T) {
 	t.Parallel()
 	pool, out, c := database(t), newOutbox(), &clock{at: now}
-	sender := app.NewSender(pool, out, c.now)
+	sender := app.NewSender(pg.NewQueue(pool), out, c.now)
 
 	late := uuid.New()
 	record(t, pool, late, "alice", pickedUp)
@@ -242,7 +242,7 @@ func TestOvertakenNoticesAreSkipped(t *testing.T) {
 func TestAnUnknownOwnerWaits(t *testing.T) {
 	t.Parallel()
 	pool, out, c, id := database(t), newOutbox(), &clock{at: now}, uuid.New()
-	sender := app.NewSender(pool, out, c.now)
+	sender := app.NewSender(pg.NewQueue(pool), out, c.now)
 	record(t, pool, id, "", domain.DriverNearby())
 	drain(t, sender)
 	equal(t, out.of(id))
@@ -263,7 +263,7 @@ func TestTheOldestPendingNoticeGoesFirst(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sender := app.NewSender(pool, out, (&clock{at: now}).now)
+	sender := app.NewSender(pg.NewQueue(pool), out, (&clock{at: now}).now)
 	if found, err := sender.SendNext(t.Context()); err != nil || !found {
 		t.Fatalf("found %t, %v", found, err)
 	}

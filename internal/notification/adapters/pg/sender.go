@@ -9,14 +9,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/samuka7abr/larica/internal/notification/adapters/pg/sqlcgen"
+	"github.com/samuka7abr/larica/internal/notification/app"
 	"github.com/samuka7abr/larica/internal/notification/domain"
-)
-
-// The states of a notice.
-const (
-	Pending = "pending"
-	Sent    = "sent"
-	Skipped = "skipped"
 )
 
 // LazyCommit is a pool option for the sender: a commit does not wait for the
@@ -26,40 +20,28 @@ func LazyCommit(config *pgxpool.Config) {
 	config.ConnConfig.RuntimeParams["synchronous_commit"] = "off"
 }
 
-// Order is an order reserved by a sender.
-type Order struct {
-	ID         uuid.UUID
-	CustomerID string
-	// Attempts that failed in a row.
-	Attempts int
-	// Notices of the order, sent or not, in the sequence of its life.
-	Notices []Notice
-	lease   time.Time
-}
+// Queue is app.Queue over Postgres.
+type Queue struct{ pool *pgxpool.Pool }
 
-// Notice is a recorded notice.
-type Notice struct {
-	domain.Notice
-	State string
-	Trace domain.Trace
-}
+// NewQueue uses a migrated database. Its pool may take LazyCommit.
+func NewQueue(pool *pgxpool.Pool) *Queue { return &Queue{pool: pool} }
 
 // ClaimOrder reserves until leaseUntil an order with a known owner and pending
 // notices. It returns false when none is due.
-func ClaimOrder(ctx context.Context, pool *pgxpool.Pool, now, leaseUntil time.Time) (Order, bool, error) {
-	rows, err := sqlcgen.New(pool).ClaimOrder(ctx, sqlcgen.ClaimOrderParams{Now: now, LeaseUntil: leaseUntil})
+func (q *Queue) ClaimOrder(ctx context.Context, now, leaseUntil time.Time) (app.Order, bool, error) {
+	rows, err := sqlcgen.New(q.pool).ClaimOrder(ctx, sqlcgen.ClaimOrderParams{Now: now, LeaseUntil: leaseUntil})
 	if err != nil {
-		return Order{}, false, fmt.Errorf("claim order: %w", err)
+		return app.Order{}, false, fmt.Errorf("claim order: %w", err)
 	}
 	if len(rows) == 0 {
-		return Order{}, false, nil
+		return app.Order{}, false, nil
 	}
 	first := rows[0]
-	order := Order{ID: first.OrderID, CustomerID: first.CustomerID, Attempts: int(first.Attempts), lease: first.NextAttemptAt}
+	order := app.Order{ID: first.OrderID, CustomerID: first.CustomerID, Attempts: int(first.Attempts), ClaimedUntil: first.NextAttemptAt}
 	for _, row := range rows {
-		order.Notices = append(order.Notices, Notice{
+		order.Notices = append(order.Notices, app.Notice{
 			Notice: domain.Notice{Kind: domain.Kind(row.Kind), Text: row.Message, Step: int(row.Step)},
-			State:  row.State,
+			State:  app.State(row.State),
 			Trace:  domain.Trace{Parent: row.Traceparent, State: row.Tracestate},
 		})
 	}
@@ -67,10 +49,10 @@ func ClaimOrder(ctx context.Context, pool *pgxpool.Pool, now, leaseUntil time.Ti
 }
 
 // Release gives the order back, to be looked at again from next on.
-func Release(ctx context.Context, pool *pgxpool.Pool, order Order, next time.Time, attempts int) error {
-	err := sqlcgen.New(pool).ReleaseOrder(ctx, sqlcgen.ReleaseOrderParams{
+func (q *Queue) Release(ctx context.Context, order app.Order, next time.Time, attempts int) error {
+	err := sqlcgen.New(q.pool).ReleaseOrder(ctx, sqlcgen.ReleaseOrderParams{
 		OrderID:       order.ID,
-		LeaseUntil:    order.lease,
+		LeaseUntil:    order.ClaimedUntil,
 		NextAttemptAt: next,
 		Attempts:      int32(attempts), //nolint:gosec // it would take centuries of retries to overflow
 	})
@@ -81,12 +63,12 @@ func Release(ctx context.Context, pool *pgxpool.Pool, order Order, next time.Tim
 }
 
 // Mark closes a pending notice as Sent or Skipped.
-func Mark(ctx context.Context, pool *pgxpool.Pool, orderID uuid.UUID, kind domain.Kind, state string, now time.Time) error {
-	params := sqlcgen.MarkNotificationParams{OrderID: orderID, Kind: string(kind), State: state}
-	if state == Sent {
+func (q *Queue) Mark(ctx context.Context, orderID uuid.UUID, kind domain.Kind, state app.State, now time.Time) error {
+	params := sqlcgen.MarkNotificationParams{OrderID: orderID, Kind: string(kind), State: string(state)}
+	if state == app.Sent {
 		params.SentAt = &now
 	}
-	if err := sqlcgen.New(pool).MarkNotification(ctx, params); err != nil {
+	if err := sqlcgen.New(q.pool).MarkNotification(ctx, params); err != nil {
 		return fmt.Errorf("mark notification: %w", err)
 	}
 	return nil

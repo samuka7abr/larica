@@ -52,12 +52,12 @@ func newFixture(t *testing.T) *fixture {
 	broker := testenv.SharedKafka(t)
 	f := &fixture{
 		t: t, pool: pool, producer: broker.Client(t),
-		approvals: app.NewApprovals(pool, pg.NewStore(pool), events.Encode, uuid.New, func() time.Time { return now }),
+		approvals: app.NewApprovals(pg.NewStore(pool), uuid.New, func() time.Time { return now }),
 	}
 	group := "restaurant-" + uuid.NewString()
 	f.group = group
 	broker.CreateTopics(t, events.OrdersTopic, consumer.DeadLetterTopic(events.OrdersTopic, group))
-	c, err := consumer.New(broker.Broker, group, pool, events.Route(f.approvals))
+	c, err := consumer.New(broker.Broker, group, pool, events.Route(f.approvals, pg.In))
 	if err != nil {
 		t.Fatal(err)
 	}

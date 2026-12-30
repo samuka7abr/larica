@@ -19,19 +19,11 @@ const DefaultMapTileURL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
 //go:embed page
 var pageFiles embed.FS
 
-// APIs are the ones that the page calls to make an order.
+// APIs are the ones that the page calls to make an order. With one of the URLs
+// empty, it only follows orders.
 type APIs struct {
 	Order      string
 	Restaurant string
-}
-
-// PageOption adds to what the page does.
-type PageOption func(*APIs)
-
-// WithAPIs lets the page make orders, besides following them. With one of the
-// URLs empty, it only follows.
-func WithAPIs(apis APIs) PageOption {
-	return func(set *APIs) { *set = apis }
 }
 
 // A host that cannot add anything to the Content-Security-Policy.
@@ -39,11 +31,7 @@ var tileHost = regexp.MustCompile(`^(\[[0-9a-fA-F:]+\]|[A-Za-z0-9.-]+)(:[0-9]+)?
 
 // Page serves the tracking page under /tracking/. The map has no background if
 // mapTileURL is empty.
-func Page(mapTileURL string, options ...PageOption) (http.Handler, error) {
-	var apis APIs
-	for _, option := range options {
-		option(&apis)
-	}
+func Page(mapTileURL string, apis APIs) (http.Handler, error) {
 	images := "'self'"
 	if mapTileURL != "" {
 		tiles, err := origin(mapTileURL)

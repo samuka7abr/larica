@@ -79,9 +79,14 @@ func Inject(ctx context.Context, meta *commonv1.EventMetadata) {
 // Extract continues the trace of an event. Without a valid one, ctx is
 // returned as it is.
 func Extract(ctx context.Context, meta *commonv1.EventMetadata) context.Context {
+	return Continue(ctx, meta.GetTraceparent(), meta.GetTracestate())
+}
+
+// Continue is Extract for a trace that was stored apart from its event.
+func Continue(ctx context.Context, traceparent, tracestate string) context.Context {
 	return propagator.Extract(ctx, propagation.MapCarrier{
-		"traceparent": meta.GetTraceparent(),
-		"tracestate":  meta.GetTracestate(),
+		"traceparent": traceparent,
+		"tracestate":  tracestate,
 	})
 }
 

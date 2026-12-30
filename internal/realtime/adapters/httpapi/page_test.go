@@ -18,7 +18,7 @@ func get(handler http.Handler, path string) *httptest.ResponseRecorder {
 
 func page(t *testing.T, tiles string) http.Handler {
 	t.Helper()
-	handler, err := httpapi.Page(tiles)
+	handler, err := httpapi.Page(tiles, httpapi.APIs{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +76,7 @@ func TestPageRefusesAnInvalidTileURL(t *testing.T) {
 		"tile.openstreetmap.org/{z}", "data:image/png,x", "https://", "https://a b/{z}",
 		"https://a;script-src/{z}", "https://user:password@example.test/{z}",
 	} {
-		if _, err := httpapi.Page(tiles); err == nil {
+		if _, err := httpapi.Page(tiles, httpapi.APIs{}); err == nil {
 			t.Errorf("%q was accepted", tiles)
 		}
 	}
@@ -85,7 +85,7 @@ func TestPageRefusesAnInvalidTileURL(t *testing.T) {
 
 func TestPageIsServedNextToTheStream(t *testing.T) {
 	g := newGateway(t, httpapi.DefaultTiming)
-	handler := httpapi.New(t.Context(), g.orders, nil, nil, nil, httpapi.DefaultTiming, httpapi.WithPage(page(t, "")))
+	handler := httpapi.New(t.Context(), g.orders, nil, nil, nil, httpapi.DefaultTiming, page(t, ""))
 	if response := get(handler, "/tracking/"); response.Code != http.StatusOK {
 		t.Errorf("page: got %d", response.Code)
 	}
@@ -95,7 +95,7 @@ func TestPageIsServedNextToTheStream(t *testing.T) {
 }
 
 func TestPageCallsOnlyItsAPIs(t *testing.T) {
-	handler, err := httpapi.Page("", httpapi.WithAPIs(httpapi.APIs{Order: "https://order.example.test/", Restaurant: "http://localhost:8081"}))
+	handler, err := httpapi.Page("", httpapi.APIs{Order: "https://order.example.test/", Restaurant: "http://localhost:8081"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +113,7 @@ func TestPageCallsOnlyItsAPIs(t *testing.T) {
 		}
 	}
 	// One API is not enough to make an order.
-	alone, err := httpapi.Page("", httpapi.WithAPIs(httpapi.APIs{Order: "https://order.example.test"}))
+	alone, err := httpapi.Page("", httpapi.APIs{Order: "https://order.example.test"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,7 +121,7 @@ func TestPageCallsOnlyItsAPIs(t *testing.T) {
 		t.Errorf("got policy %q", policy)
 	}
 	for _, base := range []string{"localhost:8080", "https://a;script-src", "https://user@example.test", "ws://example.test"} {
-		if _, err := httpapi.Page("", httpapi.WithAPIs(httpapi.APIs{Order: base, Restaurant: base})); err == nil {
+		if _, err := httpapi.Page("", httpapi.APIs{Order: base, Restaurant: base}); err == nil {
 			t.Errorf("%q was accepted", base)
 		}
 	}

@@ -14,6 +14,7 @@ import (
 	commonv1 "github.com/samuka7abr/larica/gen/larica/common/v1"
 	ordersv1 "github.com/samuka7abr/larica/gen/larica/events/orders/v1"
 	"github.com/samuka7abr/larica/internal/delivery/adapters/events"
+	"github.com/samuka7abr/larica/internal/delivery/adapters/pg"
 	"github.com/samuka7abr/larica/internal/delivery/domain"
 	"github.com/samuka7abr/larica/internal/platform/consumer"
 	"github.com/samuka7abr/larica/internal/platform/testenv"
@@ -24,7 +25,7 @@ const patience = 60 * time.Second
 func (f *fixture) consume(broker *testenv.Kafka) {
 	f.t.Helper()
 	broker.CreateTopics(f.t, "orders", consumer.DeadLetterTopic("orders", "delivery"))
-	c, err := consumer.New(broker.Broker, "delivery-"+uuid.NewString(), f.pool, events.Route(f.service))
+	c, err := consumer.New(broker.Broker, "delivery-"+uuid.NewString(), f.pool, events.Route(f.service, pg.In))
 	if err != nil {
 		f.t.Fatal(err)
 	}

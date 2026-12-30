@@ -105,13 +105,13 @@ func run(ctx context.Context, ready func()) error {
 	}
 
 	newID := func() uuid.UUID { return uuid.Must(uuid.NewV7()) }
-	deliveries := app.NewService(pool, c.timeouts, newID, time.Now)
+	deliveries := app.NewService(pg.NewStore(pool), c.timeouts, newID, time.Now)
 	index := positions.NewIndex(client)
 	assigner := app.NewAssigner(deliveries, index)
 	tracker := app.NewTracker(deliveries, index, c.maxSpeed)
 	return service.RunAll(ctx,
 		func(ctx context.Context) error {
-			return worker.Run(ctx, c.brokers, "delivery", pool, events.Route(deliveries))
+			return worker.Run(ctx, c.brokers, "delivery", pool, events.Route(deliveries, pg.In))
 		},
 		func(ctx context.Context) error { return assigner.Run(ctx, assignInterval) },
 		func(ctx context.Context) error { return tracker.Run(ctx, refreshInterval) },

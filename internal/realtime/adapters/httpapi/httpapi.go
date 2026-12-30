@@ -64,22 +64,15 @@ type api struct {
 	timing Timing
 }
 
-// Option adds to what New serves.
-type Option func(*http.ServeMux)
-
-// WithPage serves the tracking page, made by Page.
-func WithPage(page http.Handler) Option {
-	return func(mux *http.ServeMux) { mux.Handle("GET /tracking/", page) }
-}
-
-// New returns the routes of the service. Every stream ends when stop is done.
-func New(stop context.Context, orders *app.Orders, follow Follow, tokens Verifier, now func() time.Time, timing Timing, options ...Option) http.Handler {
+// New returns the routes of the service, with the tracking page made by Page if
+// there is one. Every stream ends when stop is done.
+func New(stop context.Context, orders *app.Orders, follow Follow, tokens Verifier, now func() time.Time, timing Timing, page http.Handler) http.Handler {
 	api := &api{stop: stop, orders: orders, follow: follow, tokens: tokens, now: now, timing: timing}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 	mux.HandleFunc("GET /tracking/orders/{id}", api.track)
-	for _, option := range options {
-		option(mux)
+	if page != nil {
+		mux.Handle("GET /tracking/", page)
 	}
 	return mux
 }

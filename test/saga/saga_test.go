@@ -104,7 +104,7 @@ func start(t *testing.T, c config) *system {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.run("payment", s.paymentDB, paymentevents.Route(paymentapp.NewService(provider, uuid.New, time.Now)))
+	s.run("payment", s.paymentDB, paymentevents.Route(paymentapp.NewService(provider, uuid.New, time.Now), paymentpg.In))
 
 	s.delivery(c)
 	return s
@@ -115,8 +115,8 @@ func start(t *testing.T, c config) *system {
 func (s *system) restaurant(c config) *restaurantclient.Catalog {
 	s.t.Helper()
 	pool := s.database(restaurantpg.Migrate)
-	approvals := restaurantapp.NewApprovals(pool, restaurantpg.NewStore(pool), restaurantevents.Encode, uuid.New, time.Now)
-	s.run("restaurant", pool, restaurantevents.Route(approvals))
+	approvals := restaurantapp.NewApprovals(restaurantpg.NewStore(pool), uuid.New, time.Now)
+	s.run("restaurant", pool, restaurantevents.Route(approvals, restaurantpg.In))
 	s.background(restaurantapp.NewAutoAnswer(approvals, 0, c.rejectRate).Run)
 
 	tokens, err := auth.NewTokens(rand.Text()+rand.Text(), auth.Service, time.Now)
@@ -172,11 +172,11 @@ func (s *system) delivery(c config) {
 		simulated.Drivers, timeouts.Search = 0, time.Second
 	}
 	pool := s.database(deliverypg.Migrate)
-	deliveries := deliveryapp.NewService(pool, timeouts, uuid.New, time.Now)
+	deliveries := deliveryapp.NewService(deliverypg.NewStore(pool), timeouts, uuid.New, time.Now)
 	index := positions.NewIndex(client)
 	assigner := deliveryapp.NewAssigner(deliveries, index)
 	tracker := deliveryapp.NewTracker(deliveries, index, 30*simulated.Speedup*2)
-	s.run("delivery", pool, deliveryevents.Route(deliveries))
+	s.run("delivery", pool, deliveryevents.Route(deliveries, deliverypg.In))
 	s.background(func(ctx context.Context) error { return assigner.Run(ctx, 50*time.Millisecond) })
 	s.background(func(ctx context.Context) error { return tracker.Run(ctx, 50*time.Millisecond) })
 	s.background(func(ctx context.Context) error {

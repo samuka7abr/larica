@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -32,11 +31,12 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
 
 // Store reads and writes restaurants and their items.
 type Store struct {
+	pool    *pgxpool.Pool
 	queries *sqlcgen.Queries
 }
 
 // NewStore uses an already migrated database.
-func NewStore(pool *pgxpool.Pool) *Store { return &Store{queries: sqlcgen.New(pool)} }
+func NewStore(pool *pgxpool.Pool) *Store { return &Store{pool: pool, queries: sqlcgen.New(pool)} }
 
 // Restaurants returns all of them, ordered by ID.
 func (s *Store) Restaurants(ctx context.Context) ([]domain.Restaurant, error) {
@@ -62,8 +62,8 @@ func (s *Store) Quote(ctx context.Context, restaurantID string, itemIDs []string
 }
 
 // ReadQuote is Quote inside a transaction.
-func (s *Store) ReadQuote(ctx context.Context, tx pgx.Tx, restaurantID string, itemIDs []string) (domain.Menu, error) {
-	return readMenu(ctx, s.queries.WithTx(tx), sqlcgen.ReadMenuParams{RestaurantID: restaurantID, Ids: itemIDs})
+func (t tx) ReadQuote(ctx context.Context, restaurantID string, itemIDs []string) (domain.Menu, error) {
+	return readMenu(ctx, t.queries, sqlcgen.ReadMenuParams{RestaurantID: restaurantID, Ids: itemIDs})
 }
 
 func readMenu(ctx context.Context, queries *sqlcgen.Queries, params sqlcgen.ReadMenuParams) (domain.Menu, error) {

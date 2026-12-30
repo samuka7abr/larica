@@ -9,8 +9,6 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/samuka7abr/larica/internal/delivery/adapters/pg"
-	"github.com/samuka7abr/larica/internal/delivery/adapters/positions"
 	"github.com/samuka7abr/larica/internal/delivery/domain"
 	"github.com/samuka7abr/larica/internal/platform/backoff"
 )
@@ -29,7 +27,7 @@ const (
 // need Postgres.
 type Tracker struct {
 	service *Service
-	index   *positions.Index
+	index   Index
 	filter  domain.PingFilter
 	active  atomic.Pointer[snapshot]
 
@@ -47,7 +45,7 @@ type snapshot struct {
 }
 
 // NewTracker uses the clock of the service. The speed is in km/h.
-func NewTracker(service *Service, index *positions.Index, maxSpeed float64) *Tracker {
+func NewTracker(service *Service, index Index, maxSpeed float64) *Tracker {
 	t := &Tracker{service: service, index: index, filter: domain.PingFilter{MaxSpeed: maxSpeed}}
 	t.active.Store(&snapshot{replaced: make(chan struct{})})
 	return t
@@ -77,7 +75,7 @@ func (t *Tracker) Refresh(ctx context.Context) error {
 	limited, cancel := context.WithTimeout(ctx, databaseTimeout)
 	defer cancel()
 	next := &snapshot{readAt: t.service.now(), byDriver: map[string]domain.Delivery{}, replaced: make(chan struct{})}
-	active, err := pg.Active(limited, t.service.pool)
+	active, err := t.service.store.Active(limited)
 	if err != nil {
 		return err
 	}
@@ -161,14 +159,14 @@ func (c *Connection) arrive(ctx context.Context, location domain.Location) {
 // receive stores a good position. The one it is compared with is the last of any
 // connection of the driver.
 func (c *Connection) receive(ctx context.Context, position domain.Position) string {
-	if !positions.Supports(position.Location) {
+	if !c.tracker.index.Supports(position.Location) {
 		return string(domain.DiscardInvalid)
 	}
 	position.RecordedAt = position.RecordedAt.Truncate(time.Millisecond) // as in Redis
 	limited, cancel := context.WithTimeout(ctx, indexTimeout)
 	defer cancel()
 	d, known := c.tracker.current(c.driverID)
-	update := positions.Update{DriverID: c.driverID, Position: position, Available: known && !d.Active()}
+	update := Update{DriverID: c.driverID, Position: position, Available: known && !d.Active()}
 	if known && d.Status == domain.StatusPickedUp {
 		update.OrderID = d.OrderID
 	}

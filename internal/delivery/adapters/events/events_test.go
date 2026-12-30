@@ -15,9 +15,13 @@ import (
 	commonv1 "github.com/samuka7abr/larica/gen/larica/common/v1"
 	deliveriesv1 "github.com/samuka7abr/larica/gen/larica/events/deliveries/v1"
 	ordersv1 "github.com/samuka7abr/larica/gen/larica/events/orders/v1"
+	"github.com/samuka7abr/larica/internal/delivery/app"
 	"github.com/samuka7abr/larica/internal/delivery/domain"
 	"github.com/samuka7abr/larica/internal/platform/consumer"
 )
+
+// noTx is for a handler whose service is a spy.
+func noTx(pgx.Tx) app.Tx { return nil }
 
 // spy remembers what it was asked.
 type spy struct {
@@ -25,12 +29,12 @@ type spy struct {
 	cancelled []uuid.UUID
 }
 
-func (s *spy) Request(_ context.Context, _ pgx.Tx, request domain.Request) error {
+func (s *spy) Request(_ context.Context, _ app.Tx, request domain.Request) error {
 	s.requested = append(s.requested, request)
 	return nil
 }
 
-func (s *spy) Cancel(_ context.Context, _ pgx.Tx, orderID uuid.UUID) error {
+func (s *spy) Cancel(_ context.Context, _ app.Tx, orderID uuid.UUID) error {
 	s.cancelled = append(s.cancelled, orderID)
 	return nil
 }
@@ -50,7 +54,7 @@ func requested() *ordersv1.OrderEvent {
 
 func TestDeliveryRequested(t *testing.T) {
 	service, orderID := &spy{}, uuid.New()
-	if err := handler(service)(t.Context(), nil, consumer.Metadata{OrderID: orderID}, requested()); err != nil {
+	if err := handler(service, noTx)(t.Context(), nil, consumer.Metadata{OrderID: orderID}, requested()); err != nil {
 		t.Fatal(err)
 	}
 	want := domain.Request{
@@ -74,7 +78,7 @@ func TestInvalidRequestsAreNotDeliveries(t *testing.T) {
 	} {
 		service, event := &spy{}, requested()
 		spoil(event)
-		err := handler(service)(t.Context(), nil, consumer.Metadata{}, event)
+		err := handler(service, noTx)(t.Context(), nil, consumer.Metadata{}, event)
 		if !errors.Is(err, consumer.ErrInvalid) || len(service.requested) != 0 {
 			t.Errorf("%s: got %v and %d requests", name, err, len(service.requested))
 		}
@@ -86,7 +90,7 @@ func TestOnlyRefundsAndCancellationsStopADelivery(t *testing.T) {
 		service := &spy{}
 		status := &ordersv1.OrderStatusChanged{CurrentStatus: ordersv1.OrderStatus(number)}
 		event := &ordersv1.OrderEvent{Payload: &ordersv1.OrderEvent_OrderStatusChanged{OrderStatusChanged: status}}
-		if err := handler(service)(t.Context(), nil, consumer.Metadata{}, event); err != nil {
+		if err := handler(service, noTx)(t.Context(), nil, consumer.Metadata{}, event); err != nil {
 			t.Fatal(err)
 		}
 		want := name == "ORDER_STATUS_REFUNDING" || name == "ORDER_STATUS_CANCELLED"

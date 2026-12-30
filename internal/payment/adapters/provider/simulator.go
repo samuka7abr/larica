@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/samuka7abr/larica/internal/payment/adapters/provider/sqlcgen"
+	"github.com/samuka7abr/larica/internal/payment/app"
 	"github.com/samuka7abr/larica/internal/payment/domain"
 	"github.com/samuka7abr/larica/internal/platform/backoff"
 	"github.com/samuka7abr/larica/internal/platform/postgres"
@@ -45,7 +46,7 @@ type Simulator struct {
 	config Config
 }
 
-var _ domain.Provider = (*Simulator)(nil)
+var _ app.Provider = (*Simulator)(nil)
 
 // New needs a pool of its own: calls happen while the service holds a
 // transaction open, and sharing connections could lock both.

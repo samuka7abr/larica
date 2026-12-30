@@ -12,8 +12,11 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/samuka7abr/larica/internal/delivery/adapters/events"
 	"github.com/samuka7abr/larica/internal/delivery/adapters/pg/sqlcgen"
+	"github.com/samuka7abr/larica/internal/delivery/app"
 	"github.com/samuka7abr/larica/internal/delivery/domain"
+	"github.com/samuka7abr/larica/internal/platform/outbox"
 	"github.com/samuka7abr/larica/internal/platform/postgres"
 	"github.com/samuka7abr/larica/internal/platform/worker"
 )
@@ -30,9 +33,35 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
 	return postgres.Migrate(ctx, pool, "delivery", migrations)
 }
 
+// Store is app.Store over Postgres.
+type Store struct{ pool *pgxpool.Pool }
+
+// NewStore uses an already migrated database.
+func NewStore(pool *pgxpool.Pool) *Store { return &Store{pool: pool} }
+
+// InTx runs do in a transaction of its own.
+func (s *Store) InTx(ctx context.Context, do func(app.Tx) error) error {
+	return pgx.BeginFunc(ctx, s.pool, func(t pgx.Tx) error { return do(In(t)) })
+}
+
+// tx is app.Tx over one transaction.
+type tx struct{ pgx.Tx }
+
+// In is the deliveries inside a transaction that someone else ends.
+func In(t pgx.Tx) app.Tx { return tx{t} }
+
+// Publish puts the event in the outbox of the transaction.
+func (t tx) Publish(ctx context.Context, eventID uuid.UUID, d domain.Delivery, event domain.Event) error {
+	message, err := events.Encode(ctx, eventID, d, event)
+	if err != nil {
+		return err
+	}
+	return outbox.Write(ctx, t.Tx, message)
+}
+
 // Insert returns false when the order already has a delivery.
-func Insert(ctx context.Context, tx pgx.Tx, d domain.Delivery) (bool, error) {
-	inserted, err := sqlcgen.New(tx).InsertDelivery(ctx, sqlcgen.InsertDeliveryParams{
+func (t tx) Insert(ctx context.Context, d domain.Delivery) (bool, error) {
+	inserted, err := sqlcgen.New(t.Tx).InsertDelivery(ctx, sqlcgen.InsertDeliveryParams{
 		ID:               d.ID,
 		OrderID:          d.OrderID,
 		Status:           string(d.Status),
@@ -56,32 +85,32 @@ func Insert(ctx context.Context, tx pgx.Tx, d domain.Delivery) (bool, error) {
 
 // Lock reads a delivery and holds it until tx ends. It returns
 // delivery.ErrNotFound when there is none.
-func Lock(ctx context.Context, tx pgx.Tx, id uuid.UUID) (domain.Delivery, error) {
-	return load(sqlcgen.New(tx).GetDeliveryForUpdate(ctx, id))
+func (t tx) Lock(ctx context.Context, id uuid.UUID) (domain.Delivery, error) {
+	return load(sqlcgen.New(t.Tx).GetDeliveryForUpdate(ctx, id))
 }
 
 // LockByOrder is Lock for whoever knows only the order.
-func LockByOrder(ctx context.Context, tx pgx.Tx, orderID uuid.UUID) (domain.Delivery, error) {
-	return load(sqlcgen.New(tx).GetDeliveryByOrderForUpdate(ctx, orderID))
+func (t tx) LockByOrder(ctx context.Context, orderID uuid.UUID) (domain.Delivery, error) {
+	return load(sqlcgen.New(t.Tx).GetDeliveryByOrderForUpdate(ctx, orderID))
 }
 
 // ReserveSearch picks a delivery whose next attempt is due, and sets the one
 // after it. Until then no other instance picks the same delivery, although no
 // lock is held. It returns delivery.ErrNotFound when none is due.
-func ReserveSearch(ctx context.Context, pool *pgxpool.Pool, now, nextAttempt time.Time) (domain.Delivery, error) {
-	return load(sqlcgen.New(pool).ReserveSearch(ctx, sqlcgen.ReserveSearchParams{Now: now, NextAttempt: nextAttempt}))
+func (s *Store) ReserveSearch(ctx context.Context, now, nextAttempt time.Time) (domain.Delivery, error) {
+	return load(sqlcgen.New(s.pool).ReserveSearch(ctx, sqlcgen.ReserveSearchParams{Now: now, NextAttempt: nextAttempt}))
 }
 
 // LockLatePickup is Lock for a delivery whose driver did not pick up in time.
 // It skips those locked by others, and returns delivery.ErrNotFound when there
 // is none left.
-func LockLatePickup(ctx context.Context, tx pgx.Tx, now time.Time) (domain.Delivery, error) {
-	return load(sqlcgen.New(tx).NextLatePickup(ctx, now))
+func (t tx) LockLatePickup(ctx context.Context, now time.Time) (domain.Delivery, error) {
+	return load(sqlcgen.New(t.Tx).NextLatePickup(ctx, now))
 }
 
 // Active returns every delivery that has a driver.
-func Active(ctx context.Context, pool *pgxpool.Pool) ([]domain.Delivery, error) {
-	rows, err := sqlcgen.New(pool).ListActive(ctx)
+func (s *Store) Active(ctx context.Context) ([]domain.Delivery, error) {
+	rows, err := sqlcgen.New(s.pool).ListActive(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("read active deliveries: %w", err)
 	}
@@ -96,8 +125,8 @@ func Active(ctx context.Context, pool *pgxpool.Pool) ([]domain.Delivery, error) 
 
 // Update stores a delivery that is locked by tx, and releases its driver when
 // they are no longer needed.
-func Update(ctx context.Context, tx pgx.Tx, d domain.Delivery) error {
-	queries := sqlcgen.New(tx)
+func (t tx) Update(ctx context.Context, d domain.Delivery) error {
+	queries := sqlcgen.New(t.Tx)
 	err := queries.UpdateDelivery(ctx, sqlcgen.UpdateDeliveryParams{
 		ID:            d.ID,
 		Status:        string(d.Status),
@@ -123,8 +152,8 @@ func Update(ctx context.Context, tx pgx.Tx, d domain.Delivery) error {
 // Occupy reserves the driver for the delivery. It returns
 // delivery.ErrDriverUnavailable when they have another one. A concurrent
 // attempt for the same driver waits for the first one to finish.
-func Occupy(ctx context.Context, tx pgx.Tx, driverID string, deliveryID uuid.UUID) error {
-	occupied, err := sqlcgen.New(tx).OccupyDriver(ctx, sqlcgen.OccupyDriverParams{DriverID: driverID, DeliveryID: deliveryID})
+func (t tx) Occupy(ctx context.Context, driverID string, deliveryID uuid.UUID) error {
+	occupied, err := sqlcgen.New(t.Tx).OccupyDriver(ctx, sqlcgen.OccupyDriverParams{DriverID: driverID, DeliveryID: deliveryID})
 	if err != nil {
 		return fmt.Errorf("occupy driver: %w", err)
 	}

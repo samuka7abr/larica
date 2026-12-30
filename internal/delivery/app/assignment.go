@@ -8,10 +8,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/jackc/pgx/v5"
-
-	"github.com/samuka7abr/larica/internal/delivery/adapters/pg"
-	"github.com/samuka7abr/larica/internal/delivery/adapters/positions"
 	"github.com/samuka7abr/larica/internal/delivery/domain"
 	"github.com/samuka7abr/larica/internal/platform/backoff"
 )
@@ -34,12 +30,12 @@ const (
 // one, and they share the work through Postgres.
 type Assigner struct {
 	service *Service
-	index   *positions.Index
+	index   Index
 	redis   outage
 }
 
 // NewAssigner uses the clock of the service.
-func NewAssigner(service *Service, index *positions.Index) *Assigner {
+func NewAssigner(service *Service, index Index) *Assigner {
 	return &Assigner{service: service, index: index, redis: outage{
 		lost: "no driver can be found without Redis", back: "Redis is answering again",
 	}}
@@ -89,7 +85,7 @@ type round struct {
 // search takes one due delivery after another until there is none.
 func (a *Assigner) search(ctx context.Context, round *round) error {
 	for {
-		d, err := pg.ReserveSearch(ctx, a.service.pool, round.started, a.service.timestamp().Add(attemptInterval))
+		d, err := a.service.store.ReserveSearch(ctx, round.started, a.service.timestamp().Add(attemptInterval))
 		if errors.Is(err, domain.ErrNotFound) {
 			return nil
 		}
@@ -183,8 +179,8 @@ func (a *Assigner) offer(ctx context.Context, round *round, d domain.Delivery, d
 func (a *Assigner) takeBackLate(ctx context.Context) error {
 	for {
 		var late domain.Delivery
-		err := pgx.BeginFunc(ctx, a.service.pool, func(tx pgx.Tx) (err error) {
-			late, err = pg.LockLatePickup(ctx, tx, a.service.timestamp())
+		err := a.service.store.InTx(ctx, func(tx Tx) (err error) {
+			late, err = tx.LockLatePickup(ctx, a.service.timestamp())
 			if err != nil {
 				return err
 			}

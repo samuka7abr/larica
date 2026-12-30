@@ -65,7 +65,7 @@ func serve(ctx context.Context, c config, ready func()) error {
 	}
 	defer func() { _ = client.Close() }()
 	hub := positions.NewHub(client)
-	page, err := httpapi.Page(c.mapTileURL, httpapi.WithAPIs(c.apis))
+	page, err := httpapi.Page(c.mapTileURL, c.apis)
 	if err != nil {
 		return err
 	}
@@ -88,7 +88,7 @@ func serve(ctx context.Context, c config, ready func()) error {
 			case <-caughtUp:
 			}
 			follow := func(order uuid.UUID) httpapi.Follower { return hub.Follow(order) }
-			handler := httpapi.New(ctx, orders, follow, tokens, time.Now, httpapi.DefaultTiming, httpapi.WithPage(page))
+			handler := httpapi.New(ctx, orders, follow, tokens, time.Now, httpapi.DefaultTiming, page)
 			return service.ServeHTTP(ctx, c.address, handler, ready)
 		},
 	)

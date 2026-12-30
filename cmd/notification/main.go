@@ -61,10 +61,10 @@ func run(ctx context.Context, ready func()) error {
 	}
 	defer sending.Close()
 
-	routes := events.Routes(app.NewNotices(maxAge, time.Now))
+	routes := events.Routes(app.NewNotices(maxAge, time.Now), pg.In)
 	consume := func(ctx context.Context) error {
 		return worker.Run(ctx, brokers, "notification", pool, routes...)
 	}
 	ready()
-	return service.RunAll(ctx, consume, app.NewSender(sending, simulator, time.Now).Run)
+	return service.RunAll(ctx, consume, app.NewSender(pg.NewQueue(sending), simulator, time.Now).Run)
 }

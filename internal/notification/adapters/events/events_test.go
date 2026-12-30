@@ -13,9 +13,13 @@ import (
 	commonv1 "github.com/samuka7abr/larica/gen/larica/common/v1"
 	deliveriesv1 "github.com/samuka7abr/larica/gen/larica/events/deliveries/v1"
 	ordersv1 "github.com/samuka7abr/larica/gen/larica/events/orders/v1"
+	"github.com/samuka7abr/larica/internal/notification/app"
 	"github.com/samuka7abr/larica/internal/notification/domain"
 	"github.com/samuka7abr/larica/internal/platform/consumer"
 )
+
+// noTx is for a handler whose service is a spy.
+func noTx(pgx.Tx) app.Tx { return nil }
 
 // spy remembers what it was asked.
 type spy struct {
@@ -23,12 +27,12 @@ type spy struct {
 	nearby  []domain.Event
 }
 
-func (s *spy) StatusChanged(_ context.Context, _ pgx.Tx, change domain.StatusChange) error {
+func (s *spy) StatusChanged(_ context.Context, _ app.Tx, change domain.StatusChange) error {
 	s.changes = append(s.changes, change)
 	return nil
 }
 
-func (s *spy) DriverNearby(_ context.Context, _ pgx.Tx, event domain.Event) error {
+func (s *spy) DriverNearby(_ context.Context, _ app.Tx, event domain.Event) error {
 	s.nearby = append(s.nearby, event)
 	return nil
 }
@@ -66,7 +70,7 @@ func nearby() *deliveriesv1.DeliveryEvent {
 func TestStatusChanged(t *testing.T) {
 	service := &spy{}
 	event := changed("alice", ordersv1.OrderStatus_ORDER_STATUS_REFUNDING)
-	if err := orderHandler(service)(t.Context(), nil, meta, event); err != nil {
+	if err := orderHandler(service, noTx)(t.Context(), nil, meta, event); err != nil {
 		t.Fatal(err)
 	}
 	expected := domain.StatusChange{
@@ -80,7 +84,7 @@ func TestStatusChanged(t *testing.T) {
 
 func TestDriverNearby(t *testing.T) {
 	service := &spy{}
-	if err := deliveryHandler(service)(t.Context(), nil, meta, nearby()); err != nil {
+	if err := deliveryHandler(service, noTx)(t.Context(), nil, meta, nearby()); err != nil {
 		t.Fatal(err)
 	}
 	if len(service.nearby) != 1 || service.nearby[0] != want {
@@ -93,8 +97,8 @@ func TestOtherEventsAreIgnored(t *testing.T) {
 	command := &ordersv1.OrderEvent{Metadata: metadata(), Payload: &ordersv1.OrderEvent_PaymentRequested{}}
 	assigned := &deliveriesv1.DeliveryEvent{Metadata: metadata(), Payload: &deliveriesv1.DeliveryEvent_DeliveryAssigned{}}
 	err := errors.Join(
-		orderHandler(service)(t.Context(), nil, meta, command),
-		deliveryHandler(service)(t.Context(), nil, meta, assigned))
+		orderHandler(service, noTx)(t.Context(), nil, meta, command),
+		deliveryHandler(service, noTx)(t.Context(), nil, meta, assigned))
 	if wantedOrder(command) || wantedDelivery(assigned) {
 		t.Error("an event meant for another service is wanted")
 	}
@@ -113,11 +117,11 @@ func TestInvalidEvents(t *testing.T) {
 	nearbyNoTime.Metadata.OccurredAt = nil
 	service := &spy{}
 	for name, err := range map[string]error{
-		"no time":           orderHandler(service)(t.Context(), nil, meta, noTime),
-		"no customer":       orderHandler(service)(t.Context(), nil, meta, changed("", ordersv1.OrderStatus_ORDER_STATUS_DELIVERED)),
-		"no status":         orderHandler(service)(t.Context(), nil, meta, changed("alice", 0)),
-		"unknown status":    orderHandler(service)(t.Context(), nil, meta, changed("alice", 99)),
-		"nearby at no time": deliveryHandler(service)(t.Context(), nil, meta, nearbyNoTime),
+		"no time":           orderHandler(service, noTx)(t.Context(), nil, meta, noTime),
+		"no customer":       orderHandler(service, noTx)(t.Context(), nil, meta, changed("", ordersv1.OrderStatus_ORDER_STATUS_DELIVERED)),
+		"no status":         orderHandler(service, noTx)(t.Context(), nil, meta, changed("alice", 0)),
+		"unknown status":    orderHandler(service, noTx)(t.Context(), nil, meta, changed("alice", 99)),
+		"nearby at no time": deliveryHandler(service, noTx)(t.Context(), nil, meta, nearbyNoTime),
 	} {
 		if !errors.Is(err, consumer.ErrInvalid) {
 			t.Errorf("%s: got %v", name, err)

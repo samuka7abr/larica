@@ -99,7 +99,7 @@ func run(ctx context.Context, ready func()) error {
 	newID := func() uuid.UUID { return uuid.Must(uuid.NewV7()) }
 	store := pg.NewStore(pool)
 	menu := app.NewMenu(store)
-	approvals := app.NewApprovals(pool, store, events.Encode, newID, time.Now)
+	approvals := app.NewApprovals(store, newID, time.Now)
 	// Ready once both APIs accept connections.
 	var listening atomic.Int32
 	listens := func() {
@@ -109,7 +109,7 @@ func run(ctx context.Context, ready func()) error {
 	}
 	tasks := []func(context.Context) error{
 		func(ctx context.Context) error {
-			return worker.Run(ctx, c.brokers, "restaurant", pool, events.Route(approvals))
+			return worker.Run(ctx, c.brokers, "restaurant", pool, events.Route(approvals, pg.In))
 		},
 		func(ctx context.Context) error {
 			return rpc.Serve(ctx, c.grpcAddress, services, grpcapi.Register(menu), listens)

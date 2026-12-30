@@ -9,15 +9,6 @@ import (
 	"github.com/samuka7abr/larica/internal/restaurant/domain"
 )
 
-// MenuStore is what the menus need from the storage.
-type MenuStore interface {
-	Restaurants(ctx context.Context) ([]domain.Restaurant, error)
-	Menu(ctx context.Context, restaurantID string) (domain.Menu, error)
-	Quote(ctx context.Context, restaurantID string, itemIDs []string) (domain.Menu, error)
-	SaveRestaurant(ctx context.Context, r domain.Restaurant) error
-	SaveItem(ctx context.Context, restaurantID string, item domain.Item) error
-}
-
 // Menu reads and changes what the restaurants sell.
 type Menu struct {
 	store MenuStore

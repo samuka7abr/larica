@@ -54,6 +54,7 @@ test/                          e2e, saga, carga, caos e página
 - **Falhas de consumo:** erro temporário repete com backoff e nunca vai para a DLQ. Mensagem inválida (`consumer.ErrInvalid`) vai para a DLQ.
 - **Kafka:** a chave é sempre o `order_id`. Cada tópico tem um só produtor.
 - **Estado do pedido:** só o Order muda, só pela máquina de estados, com a linha travada na transação.
+- **Direção das dependências:** `adapters/` importa `app/`, `app/` importa `domain/`, e `domain/` não importa nada do projeto. O caso de uso declara em `app/ports.go` o que precisa (banco, provedor, índice), e o `cmd/` liga o adaptador. O `depguard` trava isso. O único adaptador que importa outro é `pg`, que usa `events` para gravar estado e evento na mesma transação. O simulador é a exceção: ele é só um cliente gRPC, e o `app/` dele fala o contrato direto.
 - **Serviços:** um nunca importa `internal/` de outro. A única chamada síncrona é a cotação de preço, do Order para o Restaurant.
 - **Dinheiro:** `int64` em centavos. Nunca float. O preço nunca vem do cliente.
 - **Contratos:** só mudança compatível. Número de campo removido vira `reserved`. Tipos gerados não entram no domínio.
@@ -76,10 +77,10 @@ test/                          e2e, saga, carga, caos e página
 1. **Contrato.** Eventos em `proto/larica/events/<nome>/v1/`, com um envelope que leva `EventMetadata` e um `oneof payload`. O `type` do metadado é o nome do campo (`payment_refund_requested` vira `payment.refund_requested`). `make proto`.
 2. **Domínio** em `internal/<nome>/domain/`, com os testes antes.
 3. **Banco.** Migrações em `internal/<nome>/adapters/pg/migrations/` (goose), consultas em `queries.sql`, uma entrada em `sqlc.yaml` e `make sqlc`. O `Migrate` chama `worker.Migrate` e as migrações do serviço.
-4. **Casos de uso** em `app/`, recebendo relógio e gerador de ID. Grave estado e evento na mesma transação.
-5. **Borda** em `adapters/events/`: `consumer.NewFilteredRoute` para o que o serviço lê, `Encode` para o que publica.
+4. **Casos de uso** em `app/`, recebendo relógio e gerador de ID, com as interfaces em `app/ports.go`. O `Tx` é o que o caso de uso faz dentro de uma transação, e `pg.In` o liga à do consumidor. Grave estado e evento na mesma transação.
+5. **Borda** em `adapters/events/`: `consumer.NewFilteredRoute` para o que o serviço lê, `Encode` para o que publica. A rota recebe `pg.In` para entregar o `Tx` ao caso de uso.
 6. **Binário** em `cmd/<nome>/main.go`: `service.Main`, `postgres.Open`, migrações, `ready()` e `worker.Run` (consumidor, relay e limpeza). Com API, rode as duas com `service.RunAll`.
-7. **Lint.** Em `.golangci.yml`, uma regra `depguard` para o serviço e uma linha de proibição dele nas regras dos outros.
+7. **Lint.** Em `.golangci.yml`, uma regra `only-<nome>` e o `domain/` do serviço na lista `allow` da regra `app`.
 8. **Ambiente local:**
    - `compose.yaml`: o serviço, e em `postgres` o nome em `SERVICES` e a senha `<NOME>_DB_PASSWORD`
    - `scripts/env.sh`: a mesma senha

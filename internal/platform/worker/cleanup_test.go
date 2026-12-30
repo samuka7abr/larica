@@ -303,13 +303,8 @@ func TestShortRetentionIsRefusedBeforeStarting(t *testing.T) {
 	t.Setenv("DATABASE_URL", "postgres://127.0.0.1:1/none")
 	t.Setenv("PROCESSED_EVENTS_RETENTION", "168h")
 
-	ready := func() { t.Error("the service said it was ready") }
-	for name, err := range map[string]error{
-		"RunFromEnv": RunFromEnv(t.Context(), ready, "stub", Migrate),
-		"Run":        Run(t.Context(), "127.0.0.1:1", "stub", nil),
-	} {
-		if err == nil || !strings.Contains(err.Error(), "PROCESSED_EVENTS_RETENTION") {
-			t.Errorf("%s returned %v", name, err)
-		}
+	err := Run(t.Context(), "127.0.0.1:1", "stub", nil)
+	if err == nil || !strings.Contains(err.Error(), "PROCESSED_EVENTS_RETENTION") {
+		t.Errorf("Run returned %v", err)
 	}
 }

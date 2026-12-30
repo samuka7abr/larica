@@ -11,7 +11,6 @@ import (
 	"github.com/samuka7abr/larica/internal/platform/consumer"
 	"github.com/samuka7abr/larica/internal/platform/kafka"
 	"github.com/samuka7abr/larica/internal/platform/outbox"
-	"github.com/samuka7abr/larica/internal/platform/postgres"
 	"github.com/samuka7abr/larica/internal/platform/service"
 )
 
@@ -42,31 +41,4 @@ func Run(ctx context.Context, brokers, group string, pool *pgxpool.Pool, routes 
 	defer events.Close()
 	cleanup := func(ctx context.Context) error { return clean(ctx, pool, kept, time.Now, cleanupInterval) }
 	return service.RunAll(ctx, outbox.NewRelay(pool, producer).Run, events.Run, cleanup)
-}
-
-// RunFromEnv runs a service that is only a worker. It opens the database, and
-// migrate prepares it. Then it calls ready.
-func RunFromEnv(ctx context.Context, ready func(), group string, migrate func(context.Context, *pgxpool.Pool) error, routes ...consumer.Route) error {
-	// Refuse a bad retention before opening anything.
-	if _, err := retentionFromEnv(); err != nil {
-		return err
-	}
-	brokers, err := service.Env("KAFKA_BROKERS")
-	if err != nil {
-		return err
-	}
-	databaseURL, err := service.Env("DATABASE_URL")
-	if err != nil {
-		return err
-	}
-	pool, err := postgres.Open(ctx, databaseURL)
-	if err != nil {
-		return err
-	}
-	defer pool.Close()
-	if err := migrate(ctx, pool); err != nil {
-		return err
-	}
-	ready()
-	return Run(ctx, brokers, group, pool, routes...)
 }
