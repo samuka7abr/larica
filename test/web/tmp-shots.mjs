@@ -51,7 +51,7 @@ try {
   await trace.goto(`${traces}&var-trace_id=${trace_id}`);
   await trace.waitForTimeout(8000);
   await shoot(trace, 'trace');
-  for (const [uid, name, height] of [['larica', 'dashboard', 760], ['larica-realtime', 'dashboard-realtime', 1120]]) {
+  for (const [uid, name, height] of [['larica', 'dashboard', 810], ['larica-realtime', 'dashboard-realtime', 1120]]) {
     const page = await open({ ...desk, viewport: { width: 1440, height } }, `http://localhost:3000/d/${uid}?from=now-10m&to=now&kiosk`);
     await page.waitForTimeout(8000);
     await shoot(page, name);
