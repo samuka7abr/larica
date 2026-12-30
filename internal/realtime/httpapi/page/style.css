@@ -307,8 +307,8 @@ main[data-view="order"] .panel {
 
 .sum { display: flex; justify-content: space-between; margin-top: 0.5rem; font-size: 1.125rem; }
 
-.empty { display: grid; justify-items: center; gap: 0.75rem; padding: 2rem 0; text-align: center; color: var(--muted); }
-.empty > svg { width: 3rem; height: 3rem; }
+.blank { display: grid; justify-items: center; gap: 0.75rem; padding: 2rem 0; text-align: center; color: var(--muted); }
+.blank > svg { width: 3rem; height: 3rem; }
 
 .banner { display: grid; gap: 0.5rem; padding: 0.875rem 1rem; border-radius: 1rem; background: var(--soft); }
 .banner button { justify-self: start; min-height: 2.75rem; padding: 0; border: 0; background: none; color: var(--accent); font-weight: 700; }
@@ -361,7 +361,10 @@ main[data-view="order"] .panel {
 .steps li[aria-current] svg { box-shadow: 0 0 0 4px var(--soft); }
 
 details { border-top: 1px solid var(--line); padding-top: 0.25rem; }
-summary { min-height: 2.75rem; display: flex; align-items: center; font-weight: 600; cursor: pointer; }
+summary { min-height: 2.75rem; display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; font-weight: 600; cursor: pointer; }
+/* A flex summary loses the marker of the browser. */
+summary::after { content: ""; flex: none; width: 0.5rem; height: 0.5rem; border-right: 2px solid; border-bottom: 2px solid; transform: rotate(45deg); }
+details[open] > summary::after { transform: rotate(-135deg); }
 details ul { color: var(--muted); }
 
 /* The map */
@@ -530,4 +533,6 @@ path.ahead { stroke: var(--accent); stroke-width: 3; stroke-opacity: 0.6; stroke
   main[data-view="order"] .leaflet-bottom { bottom: 0; }
   .top, .panel, .tabs { border-right: 1px solid var(--line); }
   .connection { bottom: 1.75rem; }
+  /* Over the map, without covering the panel. */
+  .notice { left: auto; right: 0.75rem; margin: 0; width: min(24rem, 55vw); }
 }
