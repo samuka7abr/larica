@@ -1,5 +1,5 @@
-// Package postgres stores orders together with the events they cause.
-package postgres
+// Package pg stores orders together with the events they cause.
+package pg
 
 import (
 	"context"
@@ -12,9 +12,10 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/samuka7abr/larica/internal/order"
-	"github.com/samuka7abr/larica/internal/order/events"
-	"github.com/samuka7abr/larica/internal/order/postgres/sqlcgen"
+	"github.com/samuka7abr/larica/internal/order/adapters/events"
+	"github.com/samuka7abr/larica/internal/order/adapters/pg/sqlcgen"
+	"github.com/samuka7abr/larica/internal/order/app"
+	"github.com/samuka7abr/larica/internal/order/domain"
 	"github.com/samuka7abr/larica/internal/platform/outbox"
 	"github.com/samuka7abr/larica/internal/platform/postgres"
 	"github.com/samuka7abr/larica/internal/platform/worker"
@@ -31,21 +32,37 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
 	return postgres.Migrate(ctx, pool, "order", migrations)
 }
 
-// Store is the only way to read and write orders.
+// Store is the only way to read and write orders. It is app.Store, with each
+// write in its own transaction.
 type Store struct {
-	pool  *pgxpool.Pool
-	newID func() uuid.UUID
+	pool      *pgxpool.Pool
+	newID     func() uuid.UUID
+	committed func()
 }
 
 // NewStore receives the generator of event IDs.
 func NewStore(pool *pgxpool.Pool, newID func() uuid.UUID) *Store {
-	return &Store{pool: pool, newID: newID}
+	return &Store{pool: pool, newID: newID, committed: func() {}}
 }
 
-// Create stores a new order and its events. It returns order.ErrDuplicateKey,
+// AfterCommit calls wake when a transaction of the Store itself, which may have
+// written events, has committed. The consumer does the same for its own. wake
+// must not block.
+func (s *Store) AfterCommit(wake func()) { s.committed = wake }
+
+// write runs do in a transaction of the Store.
+func (s *Store) write(ctx context.Context, do func(pgx.Tx) error) error {
+	if err := pgx.BeginFunc(ctx, s.pool, do); err != nil {
+		return err
+	}
+	s.committed()
+	return nil
+}
+
+// Create stores a new order and its events. It returns domain.ErrDuplicateKey,
 // and stores nothing, when the customer already used the key.
-func (s *Store) Create(ctx context.Context, o *order.Order, request order.Request, changes []order.Event) error {
-	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+func (s *Store) Create(ctx context.Context, o *domain.Order, request domain.Request, changes []domain.Event) error {
+	return s.write(ctx, func(tx pgx.Tx) error {
 		params := sqlcgen.InsertOrderParams{
 			ID:               o.ID,
 			CustomerID:       o.CustomerID,
@@ -77,14 +94,14 @@ func (s *Store) Create(ctx context.Context, o *order.Order, request order.Reques
 			return fmt.Errorf("insert order: %w", err)
 		}
 		if inserted == 0 {
-			return order.ErrDuplicateKey
+			return domain.ErrDuplicateKey
 		}
 		return s.writeEvents(ctx, tx, o, changes)
 	})
 }
 
-// Get returns order.ErrNotFound when the order does not exist.
-func (s *Store) Get(ctx context.Context, id uuid.UUID) (*order.Order, error) {
+// Get returns domain.ErrNotFound when the order does not exist.
+func (s *Store) Get(ctx context.Context, id uuid.UUID) (*domain.Order, error) {
 	queries := sqlcgen.New(s.pool)
 	row, err := queries.GetOrder(ctx, id)
 	if err != nil {
@@ -94,7 +111,7 @@ func (s *Store) Get(ctx context.Context, id uuid.UUID) (*order.Order, error) {
 }
 
 // FindByKey returns the order created with the key and the hash of its request.
-func (s *Store) FindByKey(ctx context.Context, customerID, key string) (*order.Order, []byte, error) {
+func (s *Store) FindByKey(ctx context.Context, customerID, key string) (*domain.Order, []byte, error) {
 	queries := sqlcgen.New(s.pool)
 	row, err := queries.GetOrderByKey(ctx, sqlcgen.GetOrderByKeyParams{CustomerID: customerID, IdempotencyKey: key})
 	if err != nil {
@@ -104,10 +121,10 @@ func (s *Store) FindByKey(ctx context.Context, customerID, key string) (*order.O
 	return o, row.RequestHash, err
 }
 
-// Update changes an order in its own transaction. See TxStore.Update.
-func (s *Store) Update(ctx context.Context, id uuid.UUID, change order.Change) (*order.Order, error) {
-	var updated *order.Order
-	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) (err error) {
+// Update changes an order in its own transaction. See txStore.Update.
+func (s *Store) Update(ctx context.Context, id uuid.UUID, change domain.Change) (*domain.Order, error) {
+	var updated *domain.Order
+	err := s.write(ctx, func(tx pgx.Tx) (err error) {
 		updated, err = s.In(tx).Update(ctx, id, change)
 		return err
 	})
@@ -117,18 +134,18 @@ func (s *Store) Update(ctx context.Context, id uuid.UUID, change order.Change) (
 	return updated, nil
 }
 
-// TxStore is the Store inside a transaction that someone else commits.
-type TxStore struct {
+// txStore is app.Tx over one transaction.
+type txStore struct {
 	store *Store
 	tx    pgx.Tx
 }
 
-// In returns the Store that works inside tx.
-func (s *Store) In(tx pgx.Tx) TxStore { return TxStore{s, tx} }
+// In is the orders inside a transaction that someone else ends.
+func (s *Store) In(tx pgx.Tx) app.Tx { return txStore{s, tx} }
 
 // Update locks the order, applies the change and stores the result with its
 // events. When change fails, nothing is stored and its error is returned.
-func (t TxStore) Update(ctx context.Context, id uuid.UUID, change order.Change) (*order.Order, error) {
+func (t txStore) Update(ctx context.Context, id uuid.UUID, change domain.Change) (*domain.Order, error) {
 	queries := sqlcgen.New(t.tx)
 	row, err := queries.GetOrderForUpdate(ctx, id)
 	if err != nil {
@@ -157,10 +174,11 @@ func (t TxStore) Update(ctx context.Context, id uuid.UUID, change order.Change) 
 }
 
 // UpdateExpired applies the change to the order whose deadline passed first. It
-// returns order.ErrNotFound when there is none. Orders locked by someone else
+// returns domain.ErrNotFound when there is none. Orders locked by someone else
 // are skipped: they are being changed right now.
-func (s *Store) UpdateExpired(ctx context.Context, now time.Time, change order.Change) (*order.Order, error) {
-	var updated *order.Order
+func (s *Store) UpdateExpired(ctx context.Context, now time.Time, change domain.Change) (*domain.Order, error) {
+	var updated *domain.Order
+	// Not through write: most calls find nothing to expire.
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		id, err := sqlcgen.New(tx).NextExpired(ctx, now)
 		if err != nil {
@@ -172,24 +190,25 @@ func (s *Store) UpdateExpired(ctx context.Context, now time.Time, change order.C
 	if err != nil {
 		return nil, err
 	}
+	s.committed()
 	return updated, nil
 }
 
 // OldestOpen returns, for each status that is not final and has orders, since
 // when the one stuck the longest is in it.
-func (s *Store) OldestOpen(ctx context.Context) (map[order.Status]time.Time, error) {
+func (s *Store) OldestOpen(ctx context.Context) (map[domain.Status]time.Time, error) {
 	rows, err := sqlcgen.New(s.pool).OldestOpenOrders(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("read the oldest orders: %w", err)
 	}
-	since := make(map[order.Status]time.Time, len(rows))
+	since := make(map[domain.Status]time.Time, len(rows))
 	for _, row := range rows {
-		since[order.Status(row.Status)] = row.Since.UTC()
+		since[domain.Status(row.Status)] = row.Since.UTC()
 	}
 	return since, nil
 }
 
-func (s *Store) writeEvents(ctx context.Context, tx pgx.Tx, o *order.Order, changes []order.Event) error {
+func (s *Store) writeEvents(ctx context.Context, tx pgx.Tx, o *domain.Order, changes []domain.Event) error {
 	messages := make([]outbox.Message, len(changes))
 	for i, change := range changes {
 		message, err := events.Encode(ctx, s.newID(), o.ID, o.UpdatedAt, change)
@@ -210,19 +229,19 @@ func nullable(t time.Time) *time.Time {
 
 func readError(err error) error {
 	if errors.Is(err, pgx.ErrNoRows) {
-		return order.ErrNotFound
+		return domain.ErrNotFound
 	}
 	return fmt.Errorf("read order: %w", err)
 }
 
-func load(ctx context.Context, queries *sqlcgen.Queries, row sqlcgen.Order) (*order.Order, error) {
+func load(ctx context.Context, queries *sqlcgen.Queries, row sqlcgen.Order) (*domain.Order, error) {
 	rows, err := queries.ListItems(ctx, row.ID)
 	if err != nil {
 		return nil, fmt.Errorf("read order items: %w", err)
 	}
-	items := make([]order.Item, len(rows))
+	items := make([]domain.Item, len(rows))
 	for i, item := range rows {
-		items[i] = order.Item{
+		items[i] = domain.Item{
 			MenuItemID:     item.MenuItemID,
 			Name:           item.Name,
 			Quantity:       int(item.Quantity),
@@ -233,21 +252,21 @@ func load(ctx context.Context, queries *sqlcgen.Queries, row sqlcgen.Order) (*or
 	if row.DeadlineAt != nil {
 		deadline = row.DeadlineAt.UTC()
 	}
-	return &order.Order{
+	return &domain.Order{
 		Deadline: deadline,
-		Draft: order.Draft{
+		Draft: domain.Draft{
 			ID:           row.ID,
 			CustomerID:   row.CustomerID,
 			RestaurantID: row.RestaurantID,
-			Pickup:       order.Location{Latitude: row.PickupLatitude, Longitude: row.PickupLongitude},
-			Dropoff: order.Address{
+			Pickup:       domain.Location{Latitude: row.PickupLatitude, Longitude: row.PickupLongitude},
+			Dropoff: domain.Address{
 				Text:     row.DropoffAddress,
-				Location: order.Location{Latitude: row.DropoffLatitude, Longitude: row.DropoffLongitude},
+				Location: domain.Location{Latitude: row.DropoffLatitude, Longitude: row.DropoffLongitude},
 			},
 			Items: items,
 		},
-		Status:       order.Status(row.Status),
-		CancelReason: order.CancelReason(row.CancelReason),
+		Status:       domain.Status(row.Status),
+		CancelReason: domain.CancelReason(row.CancelReason),
 		PaymentID:    row.PaymentID,
 		TotalCents:   row.TotalCents,
 		CreatedAt:    row.CreatedAt.UTC(),

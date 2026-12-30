@@ -41,6 +41,9 @@ func NewRelay(pool *pgxpool.Pool, client *kgo.Client) *Relay {
 	return &Relay{pool: pool, client: client, wake: backoff.NewSignal()}
 }
 
+// WakeOn makes setting signal wake the relay too. Call it before Run.
+func (r *Relay) WakeOn(signal backoff.Signal) { r.wake = signal }
+
 // Wake makes an idle relay look at the outbox now. It never blocks.
 func (r *Relay) Wake() { r.wake.Set() }
 

@@ -5,7 +5,7 @@ package simulator_test
 import (
 	"testing"
 
-	"github.com/samuka7abr/larica/internal/order/catalog"
+	"github.com/samuka7abr/larica/internal/order/adapters/memory"
 	"github.com/samuka7abr/larica/internal/simulator/domain"
 )
 
@@ -30,7 +30,7 @@ func TestRoutesCoverEveryRestaurantOfTheCatalog(t *testing.T) {
 		recorded[[2]string{route.From, route.To}] = true
 	}
 
-	for id, restaurant := range catalog.Default() {
+	for id, restaurant := range memory.Default() {
 		point, ok := places[id]
 		want := domain.Point{Latitude: restaurant.Location.Latitude, Longitude: restaurant.Location.Longitude}
 		if !ok || point != want {

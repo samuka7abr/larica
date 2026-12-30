@@ -18,9 +18,8 @@ import (
 
 	commonv1 "github.com/samuka7abr/larica/gen/larica/common/v1"
 	restaurantv1 "github.com/samuka7abr/larica/gen/larica/restaurant/v1"
-	"github.com/samuka7abr/larica/internal/order"
-	"github.com/samuka7abr/larica/internal/order/catalog"
-	"github.com/samuka7abr/larica/internal/order/restaurantclient"
+	"github.com/samuka7abr/larica/internal/order/adapters/restaurantclient"
+	"github.com/samuka7abr/larica/internal/order/domain"
 	"github.com/samuka7abr/larica/internal/platform/auth"
 )
 
@@ -109,10 +108,10 @@ func TestNamesPricesAndPositionComeFromTheAnswer(t *testing.T) {
 	if asked.GetRestaurantId() != "burger-house" || strings.Join(asked.GetMenuItemIds(), ",") != "fries,soda" {
 		t.Errorf("asked %v", asked)
 	}
-	if got.Location != (order.Location{Latitude: -23.5, Longitude: -46.6}) || len(got.Items) != 2 {
+	if got.Location != (domain.Location{Latitude: -23.5, Longitude: -46.6}) || len(got.Items) != 2 {
 		t.Errorf("got %+v", got)
 	}
-	if got.Items["fries"] != (catalog.Item{Name: "French fries", PriceCents: 1290, Available: true}) {
+	if got.Items["fries"] != (domain.MenuItem{Name: "French fries", PriceCents: 1290, Available: true}) {
 		t.Errorf("got %+v", got.Items["fries"])
 	}
 	token, _ := strings.CutPrefix(service.header("authorization"), "Bearer ")
@@ -129,10 +128,10 @@ func TestMissingAndUnavailableItems(t *testing.T) {
 	address, _ := serve(t, "127.0.0.1:0", &fake{answer: quote(item("milkshake", "Milkshake", 1890, false))})
 	client, _ := dial(t, address)
 
-	if _, err := client.Lookup(t.Context(), "burger-house", []string{"sushi"}); !errors.Is(err, catalog.ErrUnknownItem) {
+	if _, err := client.Lookup(t.Context(), "burger-house", []string{"sushi"}); !errors.Is(err, domain.ErrUnknownItem) {
 		t.Errorf("missing item: %v", err)
 	}
-	if _, err := client.Lookup(t.Context(), "burger-house", []string{"milkshake"}); !errors.Is(err, catalog.ErrItemUnavailable) {
+	if _, err := client.Lookup(t.Context(), "burger-house", []string{"milkshake"}); !errors.Is(err, domain.ErrItemUnavailable) {
 		t.Errorf("unavailable item: %v", err)
 	}
 }
@@ -142,9 +141,9 @@ func TestFailedAnswers(t *testing.T) {
 		code codes.Code
 		want error
 	}{
-		"unknown restaurant": {codes.NotFound, catalog.ErrUnknownRestaurant},
-		"out of service":     {codes.Unavailable, catalog.ErrUnavailable},
-		"overloaded":         {codes.ResourceExhausted, catalog.ErrUnavailable},
+		"unknown restaurant": {codes.NotFound, domain.ErrUnknownRestaurant},
+		"out of service":     {codes.Unavailable, domain.ErrMenuUnavailable},
+		"overloaded":         {codes.ResourceExhausted, domain.ErrMenuUnavailable},
 		"refused token":      {codes.Unauthenticated, nil},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -156,7 +155,7 @@ func TestFailedAnswers(t *testing.T) {
 			switch {
 			case test.want != nil && !errors.Is(err, test.want):
 				t.Errorf("got %v, want %v", err, test.want)
-			case test.want == nil && (err == nil || errors.Is(err, catalog.ErrUnavailable)):
+			case test.want == nil && (err == nil || errors.Is(err, domain.ErrMenuUnavailable)):
 				t.Errorf("got %v, want an internal error", err)
 			}
 		})
@@ -195,7 +194,7 @@ func TestSlowRestaurantIsUnavailable(t *testing.T) {
 	defer cancel()
 
 	_, err := client.Lookup(ctx, "burger-house", []string{"soda"})
-	if !errors.Is(err, catalog.ErrUnavailable) || ctx.Err() != nil {
+	if !errors.Is(err, domain.ErrMenuUnavailable) || ctx.Err() != nil {
 		t.Errorf("got %v, caller: %v", err, ctx.Err())
 	}
 }
@@ -224,7 +223,7 @@ func TestRestaurantThatComesBackIsAskedAgain(t *testing.T) {
 	address, server := serve(t, "127.0.0.1:0", service)
 	server.Stop()
 	client, _ := dial(t, address)
-	if _, err := client.Lookup(t.Context(), "burger-house", []string{"soda"}); !errors.Is(err, catalog.ErrUnavailable) {
+	if _, err := client.Lookup(t.Context(), "burger-house", []string{"soda"}); !errors.Is(err, domain.ErrMenuUnavailable) {
 		t.Fatalf("stopped: %v", err)
 	}
 

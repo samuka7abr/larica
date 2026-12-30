@@ -18,7 +18,7 @@ import (
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/wait"
 
-	"github.com/samuka7abr/larica/internal/order/catalog"
+	"github.com/samuka7abr/larica/internal/order/adapters/memory"
 	"github.com/samuka7abr/larica/internal/platform/auth"
 )
 
@@ -142,7 +142,7 @@ func (a *api) handler(t *testing.T) http.Handler {
 }
 
 func onTheMenu(restaurant, item string) bool {
-	return catalog.Default()[restaurant].Items[item].Available
+	return memory.Default()[restaurant].Items[item].Available
 }
 
 // reject records a request that the real service would refuse.

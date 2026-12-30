@@ -8,7 +8,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promauto"
 
-	"github.com/samuka7abr/larica/internal/order"
+	"github.com/samuka7abr/larica/internal/order/domain"
 	"github.com/samuka7abr/larica/internal/platform/backoff"
 )
 
@@ -30,7 +30,7 @@ var (
 
 // A counter that starts at zero shows its first increase.
 func init() {
-	for _, status := range order.Statuses() {
+	for _, status := range domain.Statuses() {
 		statusCounter.WithLabelValues(string(status))
 		if status.Final() {
 			sagaDuration.WithLabelValues(string(status))
@@ -63,7 +63,7 @@ func (s *Saga) MeasureAges(ctx context.Context) error {
 		return err
 	}
 	now := s.now()
-	for _, status := range order.Statuses() {
+	for _, status := range domain.Statuses() {
 		if status.Final() {
 			continue
 		}
@@ -77,7 +77,7 @@ func (s *Saga) MeasureAges(ctx context.Context) error {
 }
 
 // observe counts an order that has just changed its status.
-func observe(o *order.Order) {
+func observe(o *domain.Order) {
 	statusCounter.WithLabelValues(string(o.Status)).Inc()
 	if o.Status.Final() {
 		sagaDuration.WithLabelValues(string(o.Status)).Observe(o.UpdatedAt.Sub(o.CreatedAt).Seconds())

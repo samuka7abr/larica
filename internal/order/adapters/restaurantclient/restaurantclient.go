@@ -14,8 +14,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	restaurantv1 "github.com/samuka7abr/larica/gen/larica/restaurant/v1"
-	"github.com/samuka7abr/larica/internal/order"
-	"github.com/samuka7abr/larica/internal/order/catalog"
+	"github.com/samuka7abr/larica/internal/order/domain"
 	"github.com/samuka7abr/larica/internal/platform/telemetry"
 )
 
@@ -63,35 +62,35 @@ func (c *Catalog) Close() error { return c.conn.Close() }
 
 // Lookup returns the restaurant with only the requested items, all available.
 // It returns the errors of the catalog package.
-func (c *Catalog) Lookup(ctx context.Context, restaurantID string, itemIDs []string) (catalog.Restaurant, error) {
+func (c *Catalog) Lookup(ctx context.Context, restaurantID string, itemIDs []string) (domain.Restaurant, error) {
 	response, err := c.quote(ctx, restaurantID, itemIDs)
 	if err != nil {
-		return catalog.Restaurant{}, err
+		return domain.Restaurant{}, err
 	}
 	location := response.GetLocation()
 	if location == nil {
-		return catalog.Restaurant{}, fmt.Errorf("quote of %q has no location", restaurantID)
+		return domain.Restaurant{}, fmt.Errorf("quote of %q has no location", restaurantID)
 	}
 	menu := make(map[string]*restaurantv1.MenuItem, len(response.GetItems()))
 	for _, item := range response.GetItems() {
 		menu[item.GetMenuItemId()] = item
 	}
-	items := make(map[string]catalog.Item, len(itemIDs))
+	items := make(map[string]domain.MenuItem, len(itemIDs))
 	for _, id := range itemIDs {
 		item, ok := menu[id]
 		if !ok {
-			return catalog.Restaurant{}, fmt.Errorf("%w: %q", catalog.ErrUnknownItem, id)
+			return domain.Restaurant{}, fmt.Errorf("%w: %q", domain.ErrUnknownItem, id)
 		}
 		if !item.GetAvailable() {
-			return catalog.Restaurant{}, fmt.Errorf("%w: %q", catalog.ErrItemUnavailable, id)
+			return domain.Restaurant{}, fmt.Errorf("%w: %q", domain.ErrItemUnavailable, id)
 		}
 		if got := item.GetPrice().GetCurrencyCode(); got != currency {
-			return catalog.Restaurant{}, fmt.Errorf("price of %q is in %q, not %s", id, got, currency)
+			return domain.Restaurant{}, fmt.Errorf("price of %q is in %q, not %s", id, got, currency)
 		}
-		items[id] = catalog.Item{Name: item.GetName(), PriceCents: item.GetPrice().GetAmountCents(), Available: true}
+		items[id] = domain.MenuItem{Name: item.GetName(), PriceCents: item.GetPrice().GetAmountCents(), Available: true}
 	}
-	return catalog.Restaurant{
-		Location: order.Location{Latitude: location.GetLatitude(), Longitude: location.GetLongitude()},
+	return domain.Restaurant{
+		Location: domain.Location{Latitude: location.GetLatitude(), Longitude: location.GetLongitude()},
 		Items:    items,
 	}, nil
 }
@@ -111,9 +110,9 @@ func (c *Catalog) quote(ctx context.Context, restaurantID string, itemIDs []stri
 	case codes.OK:
 		return response, nil
 	case codes.NotFound:
-		return nil, fmt.Errorf("%w: %q", catalog.ErrUnknownRestaurant, restaurantID)
+		return nil, fmt.Errorf("%w: %q", domain.ErrUnknownRestaurant, restaurantID)
 	case codes.Unavailable, codes.DeadlineExceeded, codes.ResourceExhausted:
-		return nil, fmt.Errorf("%w: %w", catalog.ErrUnavailable, err)
+		return nil, fmt.Errorf("%w: %w", domain.ErrMenuUnavailable, err)
 	default:
 		return nil, fmt.Errorf("quote the menu: %w", err)
 	}

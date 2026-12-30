@@ -38,7 +38,7 @@ type system struct {
 // change of schema breaks these tests without them importing any service.
 func newSystem(t *testing.T) *system {
 	t.Helper()
-	s := &system{t: t, orders: database(t, "../order/postgres"),
+	s := &system{t: t, orders: database(t, "../order/adapters/pg"),
 		payments: database(t, "../payment/adapters/pg", "../payment/adapters/provider"), kafka: testenv.SharedKafka(t)}
 	s.kafka.CreateTopics(t, "deliveries", dlq)
 	s.client = s.kafka.Client(t)

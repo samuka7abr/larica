@@ -279,18 +279,8 @@ func (c *Consumer) apply(ctx context.Context, record *kgo.Record) (err error) {
 			logSkipped(ctx, "repeated event skipped", meta)
 			return nil
 		}
-		handled := &watched{Tx: tx}
-		if err := apply(ctx, handled); err != nil || handled.used {
-			worked = handled.used
-			return err
-		}
-		// The event was meant for someone else: its record is all there is to
-		// commit. A crash that loses it only brings back an event that does
-		// nothing, so the commit does not wait for the disk.
-		if _, err := tx.Exec(ctx, "SET LOCAL synchronous_commit TO off"); err != nil {
-			return fmt.Errorf("record event %s without waiting: %w", meta.EventID, err)
-		}
-		return nil
+		worked = true
+		return apply(ctx, tx)
 	})
 	if err == nil && worked {
 		for _, wake := range route.committed {

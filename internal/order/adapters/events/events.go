@@ -13,7 +13,7 @@ import (
 
 	commonv1 "github.com/samuka7abr/larica/gen/larica/common/v1"
 	ordersv1 "github.com/samuka7abr/larica/gen/larica/events/orders/v1"
-	"github.com/samuka7abr/larica/internal/order"
+	"github.com/samuka7abr/larica/internal/order/domain"
 	"github.com/samuka7abr/larica/internal/platform/outbox"
 	"github.com/samuka7abr/larica/internal/platform/telemetry"
 )
@@ -25,7 +25,7 @@ const currency = "BRL"
 
 // Encode returns the message that carries the event of an order, and the trace
 // of ctx.
-func Encode(ctx context.Context, eventID, orderID uuid.UUID, at time.Time, event order.Event) (outbox.Message, error) {
+func Encode(ctx context.Context, eventID, orderID uuid.UUID, at time.Time, event domain.Event) (outbox.Message, error) {
 	envelope := &ordersv1.OrderEvent{Metadata: &commonv1.EventMetadata{
 		EventId:    eventID.String(),
 		Version:    1,
@@ -35,7 +35,7 @@ func Encode(ctx context.Context, eventID, orderID uuid.UUID, at time.Time, event
 	telemetry.Inject(ctx, envelope.Metadata)
 
 	switch e := event.(type) {
-	case order.StatusChanged:
+	case domain.StatusChanged:
 		envelope.Metadata.Type = "order.status_changed"
 		envelope.Payload = &ordersv1.OrderEvent_OrderStatusChanged{OrderStatusChanged: &ordersv1.OrderStatusChanged{
 			CustomerId:         e.CustomerID,
@@ -43,20 +43,20 @@ func Encode(ctx context.Context, eventID, orderID uuid.UUID, at time.Time, event
 			CurrentStatus:      status(e.Current),
 			CancellationReason: reason(e.Reason),
 		}}
-	case order.PaymentRequested:
+	case domain.PaymentRequested:
 		envelope.Metadata.Type = "payment.requested"
 		envelope.Payload = &ordersv1.OrderEvent_PaymentRequested{PaymentRequested: &ordersv1.PaymentRequested{
 			CustomerId: e.CustomerID,
 			Amount:     money(e.AmountCents),
 		}}
-	case order.ApprovalRequested:
+	case domain.ApprovalRequested:
 		envelope.Metadata.Type = "restaurant.approval_requested"
 		envelope.Payload = &ordersv1.OrderEvent_RestaurantApprovalRequested{RestaurantApprovalRequested: &ordersv1.RestaurantApprovalRequested{
 			RestaurantId: e.RestaurantID,
 			Items:        items(e.Items),
 			ExpiresAt:    timestamppb.New(e.ExpiresAt),
 		}}
-	case order.DeliveryRequested:
+	case domain.DeliveryRequested:
 		envelope.Metadata.Type = "delivery.requested"
 		envelope.Payload = &ordersv1.OrderEvent_DeliveryRequested{DeliveryRequested: &ordersv1.DeliveryRequested{
 			RestaurantId:   e.RestaurantID,
@@ -64,7 +64,7 @@ func Encode(ctx context.Context, eventID, orderID uuid.UUID, at time.Time, event
 			Dropoff:        point(e.Dropoff.Location),
 			DropoffAddress: e.Dropoff.Text,
 		}}
-	case order.RefundRequested:
+	case domain.RefundRequested:
 		envelope.Metadata.Type = "payment.refund_requested"
 		envelope.Payload = &ordersv1.OrderEvent_PaymentRefundRequested{PaymentRefundRequested: &ordersv1.PaymentRefundRequested{
 			PaymentId: e.PaymentID,
@@ -86,11 +86,11 @@ func money(cents int64) *commonv1.Money {
 	return &commonv1.Money{AmountCents: cents, CurrencyCode: currency}
 }
 
-func point(l order.Location) *commonv1.GeoPoint {
+func point(l domain.Location) *commonv1.GeoPoint {
 	return &commonv1.GeoPoint{Latitude: l.Latitude, Longitude: l.Longitude}
 }
 
-func items(all []order.Item) []*ordersv1.OrderItem {
+func items(all []domain.Item) []*ordersv1.OrderItem {
 	converted := make([]*ordersv1.OrderItem, len(all))
 	for i, item := range all {
 		converted[i] = &ordersv1.OrderItem{
@@ -105,10 +105,10 @@ func items(all []order.Item) []*ordersv1.OrderItem {
 
 // status and reason rely on the contract naming each value after the domain's,
 // which the tests check. What it does not know becomes unspecified.
-func status(s order.Status) ordersv1.OrderStatus {
+func status(s domain.Status) ordersv1.OrderStatus {
 	return ordersv1.OrderStatus(ordersv1.OrderStatus_value["ORDER_STATUS_"+strings.ToUpper(string(s))])
 }
 
-func reason(r order.CancelReason) ordersv1.CancellationReason {
+func reason(r domain.CancelReason) ordersv1.CancellationReason {
 	return ordersv1.CancellationReason(ordersv1.CancellationReason_value["CANCELLATION_REASON_"+strings.ToUpper(string(r))])
 }

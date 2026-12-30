@@ -31,11 +31,11 @@ import (
 	"github.com/samuka7abr/larica/internal/delivery/adapters/positions"
 	deliveryapp "github.com/samuka7abr/larica/internal/delivery/app"
 	deliverydomain "github.com/samuka7abr/larica/internal/delivery/domain"
-	"github.com/samuka7abr/larica/internal/order"
+	orderevents "github.com/samuka7abr/larica/internal/order/adapters/events"
+	orderpg "github.com/samuka7abr/larica/internal/order/adapters/pg"
+	"github.com/samuka7abr/larica/internal/order/adapters/restaurantclient"
 	orderapp "github.com/samuka7abr/larica/internal/order/app"
-	orderevents "github.com/samuka7abr/larica/internal/order/events"
-	orderpg "github.com/samuka7abr/larica/internal/order/postgres"
-	"github.com/samuka7abr/larica/internal/order/restaurantclient"
+	orderdomain "github.com/samuka7abr/larica/internal/order/domain"
 	paymentevents "github.com/samuka7abr/larica/internal/payment/adapters/events"
 	paymentpg "github.com/samuka7abr/larica/internal/payment/adapters/pg"
 	"github.com/samuka7abr/larica/internal/payment/adapters/provider"
@@ -91,12 +91,10 @@ func start(t *testing.T, c config) *system {
 
 	s.orderDB = s.database(orderpg.Migrate)
 	store := orderpg.NewStore(s.orderDB, uuid.New)
-	timeouts := order.Timeouts{Payment: patience, Restaurant: patience, Delivery: patience}
+	timeouts := orderdomain.Timeouts{Payment: patience, Restaurant: patience, Delivery: patience}
 	s.orders = orderapp.NewService(store, s.restaurant(c), timeouts, uuid.New, time.Now)
 	saga := orderapp.NewSaga(store, timeouts, time.Now)
-	s.run("order", s.orderDB, orderevents.Routes(func(ctx context.Context, tx pgx.Tx, id uuid.UUID, reply order.Reply) error {
-		return saga.Apply(ctx, store.In(tx), id, reply)
-	})...)
+	s.run("order", s.orderDB, orderevents.Routes(saga, store.In)...)
 
 	s.paymentDB = s.database(paymentpg.Migrate)
 	if err := provider.Migrate(t.Context(), s.paymentDB); err != nil {
@@ -216,8 +214,8 @@ func (s *system) create(ctx context.Context) uuid.UUID {
 	created, err := s.orders.Create(ctx, "alice", uuid.NewString(), orderapp.CreateOrder{
 		RestaurantID: "burger-house",
 		Items:        []orderapp.ItemChoice{{MenuItemID: "classic-burger", Quantity: 1}},
-		Dropoff: order.Address{
-			Text: "Rua Augusta, 100", Location: order.Location{Latitude: -23.55, Longitude: -46.66},
+		Dropoff: orderdomain.Address{
+			Text: "Rua Augusta, 100", Location: orderdomain.Location{Latitude: -23.55, Longitude: -46.66},
 		},
 	})
 	if err != nil {
@@ -376,19 +374,30 @@ func TestDriverNearbyIsNotADeadLetter(t *testing.T) {
 	}
 	alreadyDead := deadLetters()
 
-	eventID := uuid.NewString()
-	value, err := proto.Marshal(&deliveriesv1.DeliveryEvent{
-		Metadata: &commonv1.EventMetadata{EventId: eventID, OrderId: id.String(), Type: "delivery.driver_nearby", Version: 1},
+	nearby := &deliveriesv1.DeliveryEvent{
+		Metadata: &commonv1.EventMetadata{EventId: uuid.NewString(), OrderId: id.String(), Type: "delivery.driver_nearby", Version: 1},
 		Payload: &deliveriesv1.DeliveryEvent_DeliveryDriverNearby{
 			DeliveryDriverNearby: &deliveriesv1.DeliveryDriverNearby{DeliveryId: uuid.NewString()},
 		},
-	})
-	if err != nil {
-		t.Fatal(err)
 	}
-	record := &kgo.Record{Topic: deliveryevents.Topic, Key: []byte(id.String()), Value: value}
-	if err := s.broker.Client(t).ProduceSync(t.Context(), record).FirstErr(); err != nil {
-		t.Fatal(err)
+	// The order leaves no record of it, so a late reply follows in the same
+	// partition: once that one is recorded, this one has been read.
+	eventID := uuid.NewString()
+	late := &deliveriesv1.DeliveryEvent{
+		Metadata: &commonv1.EventMetadata{EventId: eventID, OrderId: id.String(), Type: "delivery.completed", Version: 1},
+		Payload: &deliveriesv1.DeliveryEvent_DeliveryCompleted{
+			DeliveryCompleted: &deliveriesv1.DeliveryCompleted{DeliveryId: uuid.NewString()},
+		},
+	}
+	for _, event := range []*deliveriesv1.DeliveryEvent{nearby, late} {
+		value, err := proto.Marshal(event)
+		if err != nil {
+			t.Fatal(err)
+		}
+		record := &kgo.Record{Topic: deliveryevents.Topic, Key: []byte(id.String()), Value: value}
+		if err := s.broker.Client(t).ProduceSync(t.Context(), record).FirstErr(); err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	testenv.Eventually(t, patience, func() error {
@@ -408,7 +417,7 @@ func TestDriverNearbyIsNotADeadLetter(t *testing.T) {
 }
 
 func TestOnlyRefundsCountAsCompensation(t *testing.T) {
-	entered := func(status order.Status) float64 {
+	entered := func(status orderdomain.Status) float64 {
 		return testenv.Metric(t, "larica_order_transitions_total", map[string]string{"status": string(status)})
 	}
 	finished := func() float64 { return testenv.Metric(t, "larica_saga_duration_seconds", nil) }
@@ -422,12 +431,12 @@ func TestOnlyRefundsCountAsCompensation(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			s := start(t, tt.config)
-			refunds, created, durations := entered(order.StatusRefunding), entered(order.StatusPendingPayment), finished()
+			refunds, created, durations := entered(orderdomain.StatusRefunding), entered(orderdomain.StatusPendingPayment), finished()
 			s.waitFinal(s.create(t.Context()))
-			if got := entered(order.StatusRefunding) - refunds; got != tt.refunds {
+			if got := entered(orderdomain.StatusRefunding) - refunds; got != tt.refunds {
 				t.Errorf("%v orders refunded, want %v", got, tt.refunds)
 			}
-			if got := entered(order.StatusPendingPayment) - created; got != 1 {
+			if got := entered(orderdomain.StatusPendingPayment) - created; got != 1 {
 				t.Errorf("%v orders created, want 1", got)
 			}
 			if got := finished() - durations; got != 1 {

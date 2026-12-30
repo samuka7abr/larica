@@ -9,11 +9,10 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/samuka7abr/larica/internal/order"
+	"github.com/samuka7abr/larica/internal/order/adapters/memory"
+	"github.com/samuka7abr/larica/internal/order/adapters/pg"
 	"github.com/samuka7abr/larica/internal/order/app"
-	"github.com/samuka7abr/larica/internal/order/catalog"
-	"github.com/samuka7abr/larica/internal/order/postgres"
-	"github.com/samuka7abr/larica/internal/platform/consumer"
+	"github.com/samuka7abr/larica/internal/order/domain"
 	"github.com/samuka7abr/larica/internal/platform/testenv"
 )
 
@@ -22,7 +21,7 @@ type fixture struct {
 	pool   *pgxpool.Pool
 	orders *app.Service
 	saga   *app.Saga
-	store  *postgres.Store
+	store  *pg.Store
 	clock  *clock
 }
 
@@ -31,12 +30,12 @@ type clock struct{ now time.Time }
 
 func (c *clock) Now() time.Time { return c.now }
 
-var timeouts = order.Timeouts{Payment: 2 * time.Minute, Restaurant: 5 * time.Minute, Delivery: 10 * time.Minute}
+var timeouts = domain.Timeouts{Payment: 2 * time.Minute, Restaurant: 5 * time.Minute, Delivery: 10 * time.Minute}
 
 func newFixture(t testing.TB) *fixture {
 	t.Helper()
 	f := &fixture{t: t, pool: testenv.Pool(t, testenv.Database(t)), clock: &clock{now: time.Now()}}
-	if err := postgres.Migrate(t.Context(), f.pool); err != nil {
+	if err := pg.Migrate(t.Context(), f.pool); err != nil {
 		t.Fatal(err)
 	}
 	f.restart()
@@ -45,9 +44,9 @@ func newFixture(t testing.TB) *fixture {
 
 // restart forgets everything that is not in the database.
 func (f *fixture) restart() {
-	store := postgres.NewStore(f.pool, uuid.New)
+	store := pg.NewStore(f.pool, uuid.New)
 	f.store = store
-	f.orders = app.NewService(store, catalog.Default(), timeouts, uuid.New, f.clock.Now)
+	f.orders = app.NewService(store, memory.Default(), timeouts, uuid.New, f.clock.Now)
 	f.saga = app.NewSaga(store, timeouts, f.clock.Now)
 }
 
@@ -56,7 +55,7 @@ func (f *fixture) create() uuid.UUID {
 	created, err := f.orders.Create(f.t.Context(), "alice", uuid.NewString(), app.CreateOrder{
 		RestaurantID: "burger-house",
 		Items:        []app.ItemChoice{{MenuItemID: "soda", Quantity: 1}},
-		Dropoff:      order.Address{Text: "Rua Augusta, 100"},
+		Dropoff:      domain.Address{Text: "Rua Augusta, 100"},
 	})
 	if err != nil {
 		f.t.Fatal(err)
@@ -64,13 +63,13 @@ func (f *fixture) create() uuid.UUID {
 	return created.ID
 }
 
-func (f *fixture) apply(id uuid.UUID, reply order.Reply) error {
+func (f *fixture) apply(id uuid.UUID, reply domain.Reply) error {
 	return pgx.BeginFunc(f.t.Context(), f.pool, func(tx pgx.Tx) error {
 		return f.saga.Apply(f.t.Context(), f.store.In(tx), id, reply)
 	})
 }
 
-func (f *fixture) assertStatus(id uuid.UUID, want order.Status) {
+func (f *fixture) assertStatus(id uuid.UUID, want domain.Status) {
 	f.t.Helper()
 	o, err := f.orders.Get(f.t.Context(), "alice", id)
 	if err != nil {
@@ -92,34 +91,34 @@ func (f *fixture) events() (n int) {
 func TestRepliesAreStoredWithTheirEvents(t *testing.T) {
 	f := newFixture(t)
 	id := f.create()
-	if err := f.apply(id, order.PaymentApproved{PaymentID: "p"}); err != nil {
+	if err := f.apply(id, domain.PaymentApproved{PaymentID: "p"}); err != nil {
 		t.Fatal(err)
 	}
-	f.assertStatus(id, order.StatusAwaitingRestaurant)
+	f.assertStatus(id, domain.StatusAwaitingRestaurant)
 	if n := f.events(); n != 4 { // two for each step
 		t.Fatalf("got %d events", n)
 	}
-	if err := f.apply(id, order.RestaurantRejected{}); err != nil {
+	if err := f.apply(id, domain.RestaurantRejected{}); err != nil {
 		t.Fatal(err)
 	}
-	f.assertStatus(id, order.StatusRefunding)
+	f.assertStatus(id, domain.StatusRefunding)
 }
 
 func TestUnexpectedReplyIsNotAFailure(t *testing.T) {
 	f := newFixture(t)
 	id := f.create()
-	if err := f.apply(id, order.OrderDelivered{}); err != nil {
+	if err := f.apply(id, domain.OrderDelivered{}); err != nil {
 		t.Fatal(err)
 	}
-	f.assertStatus(id, order.StatusPendingPayment)
+	f.assertStatus(id, domain.StatusPendingPayment)
 	if n := f.events(); n != 2 {
 		t.Fatalf("got %d events", n)
 	}
 }
 
-func TestReplyToAnUnknownOrderIsInvalid(t *testing.T) {
+func TestReplyToAnUnknownOrderFails(t *testing.T) {
 	f := newFixture(t)
-	if err := f.apply(uuid.New(), order.PaymentDeclined{}); !errors.Is(err, consumer.ErrInvalid) {
+	if err := f.apply(uuid.New(), domain.PaymentDeclined{}); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("got %v", err)
 	}
 }
