@@ -20,8 +20,11 @@ import (
 const relayLock = 7_266_001
 
 const (
-	batchSize     = 500
-	pollInterval  = 100 * time.Millisecond
+	batchSize = 500
+	// pollInterval is how long an event may sit in the outbox of an idle
+	// relay, and an order goes through several outboxes. An empty poll reads an
+	// empty index.
+	pollInterval  = 10 * time.Millisecond
 	retryInterval = time.Second
 )
 
@@ -65,6 +68,12 @@ func (r *Relay) lead(ctx context.Context) error {
 		defer cancel()
 		_ = conn.Close(closing)
 	}()
+	// All this connection writes are the marks, and a mark lost in a crash only
+	// publishes an event again, which consumers discard. No batch waits for the
+	// disk.
+	if _, err := conn.Exec(ctx, "SET synchronous_commit TO off"); err != nil {
+		return fmt.Errorf("relay without waiting for the disk: %w", err)
+	}
 
 	for {
 		var leader bool
