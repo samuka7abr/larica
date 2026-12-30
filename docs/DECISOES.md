@@ -137,3 +137,4 @@ Registro curto do que foi decidido sem estar no PRD, para o autor auditar. As de
 | Provedor simulado em log | Mailpit e e-mail de teste | O sistema não tem e-mail de ninguém, e não entra serviço novo |
 | Página chama as APIs com CORS | `realtime` como proxy | Proxy criaria outra chamada síncrona entre serviços |
 | Laços acordados depois do commit, no mesmo processo (relay, busca de entregador, resposta automática, envio de avisos) | `LISTEN/NOTIFY`, ou só intervalos menores | A espera some sem consulta extra quando não há trabalho. O sinal é só uma dica: o intervalo continua de garantia |
+| Partição que passa de 2 s num lote é pausada, e o consumidor segue com as outras | Esperar todas as partições antes do próximo poll, como antes, ou pausar e retomar toda partição a cada lote | Um evento que só repete trava só a partição dele. Pausar sempre somaria a espera do fetch a todo lote; a partição que volta espera até 500 ms (`fetch.max.wait`) |

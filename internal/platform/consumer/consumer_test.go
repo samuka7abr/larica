@@ -2,8 +2,10 @@ package consumer_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -434,4 +436,58 @@ func TestAfterCommitRunsOnceTheEffectIsVisible(t *testing.T) {
 			t.Fatal("the hook did not run")
 		}
 	}
+}
+
+// One event that keeps failing holds its partition, in order, and no other.
+func TestStuckPartitionDoesNotHoldTheOthers(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, testenv.Database(t))
+	var down atomic.Bool
+	var attempts atomic.Int32
+	down.Store(true)
+	route := consumer.NewRoute(f.topic, func(ctx context.Context, tx pgx.Tx, _ consumer.Metadata, event *paymentsv1.PaymentEvent) error {
+		id := event.GetPaymentApproved().GetPaymentId()
+		if id == "stuck" && down.Load() {
+			attempts.Add(1)
+			return errors.New("not yet")
+		}
+		_, err := tx.Exec(ctx, "INSERT INTO effects VALUES ($1)", id)
+		return err
+	})
+	c, err := consumer.New(f.kafka.Broker, group, f.pool, route)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		defer c.Close()
+		_ = c.Run(ctx)
+	}()
+	t.Cleanup(func() { cancel(); <-done })
+	producer := f.kafka.Client(t, kgo.RecordPartitioner(kgo.ManualPartitioner()))
+	send := func(partition int32, id string) {
+		t.Helper()
+		record := &kgo.Record{Topic: f.topic, Partition: partition, Value: f.event(id)}
+		if err := producer.ProduceSync(t.Context(), record).FirstErr(); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	send(0, "stuck")
+	send(0, "behind")
+	testenv.Eventually(t, patience, func() error {
+		if attempts.Load() == 0 {
+			return errors.New("the stuck event was not tried")
+		}
+		return nil
+	})
+	send(1, "1")
+	f.waitEffects("1")
+	send(1, "2") // and it goes on being served
+	f.waitEffects("1", "2")
+
+	down.Store(false)
+	f.waitEffects("1", "2", "stuck", "behind")
 }
