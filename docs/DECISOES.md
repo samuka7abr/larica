@@ -138,3 +138,11 @@ Registro curto do que foi decidido sem estar no PRD, para o autor auditar. As de
 | Página chama as APIs com CORS | `realtime` como proxy | Proxy criaria outra chamada síncrona entre serviços |
 | Laços acordados depois do commit, no mesmo processo (relay, busca de entregador, resposta automática, envio de avisos) | `LISTEN/NOTIFY`, ou só intervalos menores | A espera some sem consulta extra quando não há trabalho. O sinal é só uma dica: o intervalo continua de garantia |
 | Partição que passa de 2 s num lote é pausada, e o consumidor segue com as outras | Esperar todas as partições antes do próximo poll, como antes, ou pausar e retomar toda partição a cada lote | Um evento que só repete trava só a partição dele. Pausar sempre somaria a espera do fetch a todo lote; a partição que volta espera até 500 ms (`fetch.max.wait`) |
+
+## Do agente, do visual da página
+
+| Decisão | Alternativa descartada | Motivo |
+| --- | --- | --- |
+| Instrument Serif e Geist copiadas no repositório, e a CSP ganha `font-src 'self'` | Fontes do sistema, ou um CDN de fontes | O título com serifa é parte do visual pedido pelo autor. Um CDN abriria a CSP para outra origem |
+| Marfim, preto e um verde-escuro, sem gradiente; o mapa fica em tons de cinza | Manter o laranja | O autor achou o laranja com gradiente feio e pediu um visual limpo |
+

@@ -8,6 +8,8 @@
   <meta name="order-api-url" content="{{.APIs.Order}}">
   <meta name="restaurant-api-url" content="{{.APIs.Restaurant}}">
   <title>Seu pedido · larica</title>
+  <meta name="theme-color" content="#f6f4ef" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#10110f" media="(prefers-color-scheme: dark)">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="leaflet/leaflet.css">
   <link rel="stylesheet" href="style.css">
@@ -17,7 +19,7 @@
 <body>
   <main data-nav="off">
     <header class="top">
-      <p class="brand"><img src="favicon.svg" alt="" width="28" height="28">larica</p>
+      <p class="brand"><img src="favicon.svg" alt="" width="24" height="24">larica</p>
       <button type="button" class="deliver" data-tab="cart">
         <small>Entregar em</small>
         <span id="deliver-to"></span>
@@ -76,10 +78,12 @@
           <label for="address">Endereço de entrega</label>
           <input id="address" value="Praça da Sé, 1" maxlength="200" autocomplete="street-address">
           <p class="hint">Toque no mapa para ajustar o local da entrega.</p>
-          <p class="sum"><span>Subtotal</span> <strong id="subtotal"></strong></p>
-          <p class="hint">O valor é confirmado ao fazer o pedido.</p>
-          <p id="order-error" class="error" role="alert"></p>
-          <button id="place" class="primary" type="submit" disabled>Fazer pedido</button>
+          <div class="checkout">
+            <p class="sum"><span>Subtotal</span> <strong id="subtotal"></strong></p>
+            <p class="hint">O valor é confirmado ao fazer o pedido.</p>
+            <p id="order-error" class="error" role="alert"></p>
+            <button id="place" class="primary" type="submit" disabled>Fazer pedido</button>
+          </div>
         </form>
       </section>
 
@@ -90,11 +94,11 @@
           <p id="distance"></p>
         </div>
         <ol id="steps" class="steps" aria-label="Andamento do pedido" hidden>
-          <li data-icon="receipt">Pedido</li>
-          <li data-icon="pot">Preparo</li>
-          <li data-icon="bag">Coleta</li>
-          <li data-icon="scooter">A caminho</li>
-          <li data-icon="check">Entregue</li>
+          <li>Pedido</li>
+          <li>Preparo</li>
+          <li>Coleta</li>
+          <li>A caminho</li>
+          <li>Entregue</li>
         </ol>
         <p id="total"></p>
         <details id="summary" hidden>

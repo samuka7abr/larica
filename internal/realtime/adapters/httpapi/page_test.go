@@ -37,6 +37,7 @@ func TestPageHeadersAndFiles(t *testing.T) {
 		"/tracking/leaflet/leaflet.js":  "text/javascript",
 		"/tracking/leaflet/leaflet.css": "text/css",
 		"/tracking/leaflet/LICENSE":     "text/plain",
+		"/tracking/fonts/geist.woff2":   "font/woff2",
 	} {
 		response := get(handler, path)
 		header := response.Header()
@@ -46,7 +47,7 @@ func TestPageHeadersAndFiles(t *testing.T) {
 		if header.Get("X-Content-Type-Options") != "nosniff" || header.Get("Referrer-Policy") != "no-referrer" {
 			t.Errorf("%s: got %v", path, header)
 		}
-		const policy = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; " +
+		const policy = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; " +
 			"connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 		if got := header.Get("Content-Security-Policy"); got != policy {
 			t.Errorf("%s: got policy %q", path, got)

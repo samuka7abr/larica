@@ -46,7 +46,7 @@ function drawing(className, html) {
 }
 
 // One of the colors of the style sheet, always the same for a restaurant.
-const tone = (id) => [...id].reduce((sum, c) => sum + c.charCodeAt(0), 0) % 4;
+const tone = (id) => [...id].reduce((hash, c) => (hash * 31 + c.charCodeAt(0)) >>> 0, 0) % 4;
 
 // show changes the screen, and onPlaced is called once an order was accepted.
 export function createShop({ apis, state, save, map, show, onPlaced, onExpired }) {

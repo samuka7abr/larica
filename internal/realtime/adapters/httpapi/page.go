@@ -58,7 +58,7 @@ func Page(mapTileURL string, apis APIs) (http.Handler, error) {
 			connections += " " + allowed
 		}
 	}
-	policy := "default-src 'none'; script-src 'self'; style-src 'self'; img-src " + images +
+	policy := "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src " + images +
 		"; connect-src " + connections + "; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 
 	files, err := fs.Sub(pageFiles, "page")
