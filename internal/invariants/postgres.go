@@ -43,35 +43,26 @@ func (c *Checker) readPayments(ctx context.Context, report *Report, orders map[s
 	ids := slices.Collect(maps.Keys(orders))
 	found := map[string]money{}
 	err := read(ctx, c.payments, func(tx pgx.Tx) error {
+		// What Payment recorded, and what the provider approved. Its key is
+		// "charge:<order_id>", and anything after the ID still counts as money
+		// moved for that order.
 		var id, kind string
 		var count int
-		rows, err := tx.Query(ctx, "SELECT order_id::text FROM payments WHERE order_id = ANY($1::uuid[])", ids)
-		if err != nil {
-			return err
-		}
-		if _, err := pgx.ForEachRow(rows, []any{&id}, func() error {
-			found[id] = money{known: true}
-			return nil
-		}); err != nil {
-			return err
-		}
-
-		// The key is "charge:<order_id>". Anything after the ID still counts
-		// as money taken for that order.
-		rows, err = tx.Query(ctx, `
-			SELECT order_id, kind, count(*) FROM (
-				SELECT split_part(idempotency_key, ':', 1) AS kind,
-				       split_part(idempotency_key, ':', 2) AS order_id
-				FROM simulated_provider_operations WHERE approved
-			) AS operations
-			WHERE order_id = ANY($1::text[])
-			GROUP BY order_id, kind`, ids)
+		rows, err := tx.Query(ctx, `
+			SELECT order_id::text, 'payment', 1 FROM payments WHERE order_id::text = ANY($1)
+			UNION ALL
+			SELECT split_part(idempotency_key, ':', 2), split_part(idempotency_key, ':', 1), count(*)
+			FROM simulated_provider_operations
+			WHERE approved AND split_part(idempotency_key, ':', 2) = ANY($1)
+			GROUP BY 1, 2`, ids)
 		if err != nil {
 			return err
 		}
 		if _, err := pgx.ForEachRow(rows, []any{&id, &kind, &count}, func() error {
 			m := found[id]
 			switch kind {
+			case "payment":
+				m.known = true
 			case "charge":
 				m.charges = count
 			case "refund":
