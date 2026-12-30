@@ -28,7 +28,7 @@ import (
 func main() { service.Main("restaurant", run) }
 
 // connections is the least the pool of the database can grow to.
-const connections = 12
+const connections = 16
 
 type config struct {
 	httpAddress, grpcAddress, database, brokers, secret string
