@@ -32,7 +32,7 @@ type api struct {
 
 // Quote returns the requested items that exist, available or not.
 func (a *api) Quote(ctx context.Context, request *restaurantv1.QuoteRequest) (*restaurantv1.QuoteResponse, error) {
-	menu, err := a.menu.Get(ctx, request.GetRestaurantId())
+	menu, err := a.menu.Quote(ctx, request.GetRestaurantId(), request.GetMenuItemIds())
 	switch {
 	case errors.Is(err, restaurant.ErrNotFound):
 		return nil, status.Error(codes.NotFound, err.Error())
@@ -43,22 +43,16 @@ func (a *api) Quote(ctx context.Context, request *restaurantv1.QuoteRequest) (*r
 		return nil, status.Error(codes.Internal, "internal error")
 	}
 
-	wanted := make(map[string]bool, len(request.GetMenuItemIds()))
-	for _, id := range request.GetMenuItemIds() {
-		wanted[id] = true
-	}
 	response := &restaurantv1.QuoteResponse{
 		Location: &commonv1.GeoPoint{Latitude: menu.Location.Latitude, Longitude: menu.Location.Longitude},
 	}
 	for _, item := range menu.Items {
-		if wanted[item.ID] {
-			response.Items = append(response.Items, &restaurantv1.MenuItem{
-				MenuItemId: item.ID,
-				Name:       item.Name,
-				Price:      &commonv1.Money{CurrencyCode: currency, AmountCents: item.PriceCents},
-				Available:  item.Available,
-			})
-		}
+		response.Items = append(response.Items, &restaurantv1.MenuItem{
+			MenuItemId: item.ID,
+			Name:       item.Name,
+			Price:      &commonv1.Money{CurrencyCode: currency, AmountCents: item.PriceCents},
+			Available:  item.Available,
+		})
 	}
 	return response, nil
 }
