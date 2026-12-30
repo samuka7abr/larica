@@ -110,7 +110,6 @@ Registro curto do que foi decidido sem estar no PRD, para o autor auditar. As de
 | `fetch` com cabeçalho | `EventSource` com token na URL ou cookie | O token não vai para logs, como nas outras rotas |
 | Leaflet | MapLibre GL | Um marcador não precisa de WebGL, e o DOM é fácil de testar |
 | Token de cliente continua com a `audience` `larica`, e o de entregador usa `larica-driver` | Renomear a do cliente para `larica-customer` | Os tokens já emitidos continuam valendo. Token sem `audience` é recusado, como antes |
-| Página só acompanha o pedido | Criar pedido pela página | Cardápio é do M5, e evita CORS com o Order |
 
 ## Do agente, do plano de carga e caos
 
