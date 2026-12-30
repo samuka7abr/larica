@@ -110,7 +110,7 @@ Os textos saem em inglês, como a API. O consumidor só grava, e o envio roda fo
 
 Na reconexão, o gateway compara o `Last-Event-ID` com o que sabe e envia a diferença. Um comentário a cada 15 s mantém a conexão. Cada cliente tem uma fila curta de status e uma vaga para posição, que a mais nova sobrescreve. Quem não lê por 10 s é desconectado. A posição só sai entre a coleta e a entrega.
 
-A página fica em `/tracking/`, sem framework: HTML, CSS e JavaScript servidos pelo próprio `realtime`, com o Leaflet copiado no repositório. O link é `/tracking/#order=<id>&token=<jwt>`, ou só `#token=<jwt>` para abrir o cardápio. O que vem depois do `#` não chega ao servidor. A página chama o Order e o Restaurant direto do navegador, liberados por `WEB_ORIGIN`.
+A página fica em `/tracking/`, sem framework: HTML, CSS e JavaScript servidos pelo próprio `realtime`, com o Leaflet e as fontes copiados no repositório. O link é `/tracking/#order=<id>&token=<jwt>`, ou só `#token=<jwt>` para abrir o cardápio. O que vem depois do `#` não chega ao servidor. A página chama o Order e o Restaurant direto do navegador, liberados por `WEB_ORIGIN`.
 
 ## Verificação sob falha
 
