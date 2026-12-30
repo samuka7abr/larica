@@ -95,16 +95,16 @@ Driver-to-customer latency, active connections, position updates, assignment tim
 
 ## Performance
 
-Local benchmark on a 4 CPU / 16 GiB machine running the load generator, Kafka, PostgreSQL and all services via Docker Compose.
+Local benchmark on a 22 CPU / 31 GiB machine running the load generator, Kafka, PostgreSQL and all services via Docker Compose.
 
 | Orders/s | Drivers | p95 `POST /orders` | Errors | Within limits |
 | ---: | ---: | ---: | ---: | :---: |
-| 10 | 300 | 8 ms | 0% | Yes |
-| 25 | 750 | 13 ms | 0% | Yes |
-| 50 | 1,500 | 24 ms | 0% | Yes |
-| 100 | 3,000 | 51 ms | 0% | No |
+| 10 | 300 | 20 ms | 0% | Yes |
+| 25 | 750 | 18 ms | 0% | Yes |
+| 50 | 1,500 | 19 ms | 0% | Yes |
+| 100 | 3,000 | 19 ms | 0% | No |
 
-At 100 orders/s, the saturated machine could not generate 10% of the requested orders.
+At 100 orders/s, the load generator could not create 20% of the requested orders.
 
 With 3 orders/s and up to 5,000 connected drivers, all measured limits were met, with p99 driver-to-stream latency at or below 100 ms (excluding the network to the client).
 

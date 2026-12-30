@@ -28,6 +28,14 @@ import (
 
 const (
 	maxPollRecords = 500
+	// ordersAtOnce is how many orders of a partition are applied side by side.
+	// One at a time, a partition only goes as fast as its round trips to the
+	// database, and at 100 orders/s the backlog grew for as long as they came.
+	ordersAtOnce = 4
+	// applying bounds the transactions of the whole consumer, so that a backlog
+	// leaves connections to whoever else shares the pool, such as an HTTP API.
+	// It is more than ordersAtOnce, so that one partition cannot hold them all.
+	applying       = 16
 	attemptTimeout = 30 * time.Second
 	commitTimeout  = 5 * time.Second
 	// commitInterval is how often the offsets of what is done are sent to
@@ -35,7 +43,7 @@ const (
 	commitInterval = 500 * time.Millisecond
 	// maxFetchBytes is the most that one fetch brings from a partition, a few
 	// hundred events. Without it, a partition with a backlog fills the next
-	// poll alone, and the others wait while its events are applied one by one.
+	// poll alone, and the others wait while its events are applied.
 	maxFetchBytes = 64 << 10
 	// stuckAfter is how long the next poll waits for what the last one brought.
 	// A partition still at work by then is set aside, so that an event that
@@ -62,11 +70,12 @@ type Consumer struct {
 	pool   *pgxpool.Pool
 	client *kgo.Client
 	routes map[string]Route
+	slots  chan struct{} // one for each attempt at work
 }
 
 // New creates a consumer that must be closed after Run returns.
 func New(brokers, group string, pool *pgxpool.Pool, routes ...Route) (*Consumer, error) {
-	c := &Consumer{group: group, pool: pool, routes: map[string]Route{}}
+	c := &Consumer{group: group, pool: pool, routes: map[string]Route{}, slots: make(chan struct{}, applying)}
 	topics := make([]string, len(routes))
 	for i, route := range routes {
 		topics[i] = route.topic
@@ -96,9 +105,10 @@ func (c *Consumer) Close() { c.client.Close() }
 // name includes the group so that each topic has a single producer.
 func DeadLetterTopic(topic, group string) string { return topic + "." + group + ".dlq" }
 
-// Run consumes until ctx is done. Partitions are processed in parallel, and
-// the messages of a partition one by one. A partition that takes long does not
-// hold the others.
+// Run consumes until ctx is done. Partitions are processed in parallel, and so
+// are the orders of a partition. The messages of one order, which have it as
+// their key, are applied one by one, in the order they were published. A
+// partition that takes long does not hold the others.
 func (c *Consumer) Run(ctx context.Context) error {
 	var watching sync.WaitGroup
 	defer watching.Wait()
@@ -193,17 +203,47 @@ func logFetchErrors(ctx context.Context, fetches kgo.Fetches) {
 	})
 }
 
-// processPartition stops early only when ctx is done. It marks each message as
-// it is done, to be committed in the background: a partition that gets stuck
-// keeps what it did. A rebalance in the meantime is harmless: the new owner
-// repeats the events, in the same order, and whoever comes second finds them in
-// processed_events.
+// processPartition stops early only when ctx is done. It marks each message,
+// to be committed in the background, once it and all before it are done: a
+// partition that gets stuck keeps what it did. A rebalance in the meantime is
+// harmless: the new owner repeats the events, those of an order in the same
+// order, and whoever comes second finds them in processed_events.
 func (c *Consumer) processPartition(ctx context.Context, records []*kgo.Record) {
-	for _, record := range records {
-		if err := c.process(ctx, record); err != nil {
-			return
+	var keys []string
+	orders := map[string][]int{} // the positions of each key in records
+	for i, record := range records {
+		key := string(record.Key)
+		if _, ok := orders[key]; !ok {
+			keys = append(keys, key)
 		}
-		c.client.MarkCommitRecords(record)
+		orders[key] = append(orders[key], i)
+	}
+
+	var mu sync.Mutex
+	done, marked := make([]bool, len(records)), 0
+	finish := func(i int) {
+		mu.Lock()
+		defer mu.Unlock()
+		done[i] = true
+		for ; marked < len(records) && done[marked]; marked++ {
+			c.client.MarkCommitRecords(records[marked])
+		}
+	}
+
+	var working sync.WaitGroup
+	defer working.Wait()
+	free := make(chan struct{}, ordersAtOnce)
+	for _, key := range keys {
+		free <- struct{}{}
+		working.Go(func() {
+			defer func() { <-free }()
+			for _, i := range orders[key] {
+				if err := c.process(ctx, records[i]); err != nil {
+					return
+				}
+				finish(i)
+			}
+		})
 	}
 }
 
@@ -221,7 +261,10 @@ func (c *Consumer) commit(ctx context.Context) {
 func (c *Consumer) process(ctx context.Context, record *kgo.Record) error {
 	delay := backoff.Exponential{Min: minRetryDelay, Max: maxRetryDelay}
 	for {
+		// Not held while waiting to try again, which would starve the others.
+		c.slots <- struct{}{}
 		err := c.attempt(ctx, record)
+		<-c.slots
 		if err == nil {
 			return nil
 		}

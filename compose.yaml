@@ -11,6 +11,9 @@ x-telemetry: &telemetry
 services:
   postgres:
     image: postgres:17-alpine
+    # The pools grow with the CPUs of the machine, and under a backlog the
+    # services together pass the default of 100.
+    command: postgres -c max_connections=200
     environment:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run make env}
       SERVICES: order payment restaurant delivery notification

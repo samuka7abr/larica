@@ -5,14 +5,20 @@ import (
 	"errors"
 	"log/slog"
 	"math/rand/v2"
+	"sync"
 	"time"
 
 	"github.com/samuka7abr/larica/internal/platform/backoff"
 	"github.com/samuka7abr/larica/internal/restaurant/domain"
 )
 
-// How often an idle loop looks for orders.
-const autoAnswerInterval = 200 * time.Millisecond
+const (
+	// How often an idle loop looks for orders.
+	autoAnswerInterval = 200 * time.Millisecond
+	// autoAnswerLoops is how many orders are answered at the same time. One at
+	// a time does not keep up with 100 orders/s.
+	autoAnswerLoops = 4
+)
 
 // AutoAnswer answers the orders by itself, so that a demo runs without anyone
 // clicking. It goes through the same rules as an answer by HTTP.
@@ -34,16 +40,25 @@ func (a *AutoAnswer) Wake() { a.wake.Set() }
 
 // Run answers until ctx is done. A failure is tried again.
 func (a *AutoAnswer) Run(ctx context.Context) error {
+	var loops sync.WaitGroup
+	for range autoAnswerLoops {
+		loops.Go(func() { a.loop(ctx) })
+	}
+	loops.Wait()
+	return ctx.Err()
+}
+
+func (a *AutoAnswer) loop(ctx context.Context) {
 	for {
 		answered, err := a.Next(ctx)
 		if err != nil && ctx.Err() == nil {
 			slog.WarnContext(ctx, "automatic answer failed, trying again", "error", err)
 		}
-		if answered {
+		if answered && ctx.Err() == nil {
 			continue
 		}
-		if err := a.wake.Wait(ctx, autoAnswerInterval); err != nil {
-			return err
+		if a.wake.Wait(ctx, autoAnswerInterval) != nil {
+			return
 		}
 	}
 }

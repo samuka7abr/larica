@@ -433,3 +433,53 @@ func TestStuckPartitionDoesNotHoldTheOthers(t *testing.T) {
 	down.Store(false)
 	f.waitEffects("1", "2", "stuck", "behind")
 }
+
+// A slow order holds only itself, and nothing after it is committed before it.
+func TestStuckOrderDoesNotHoldTheOthersOfItsPartition(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, testenv.Database(t))
+	var down atomic.Bool
+	down.Store(true)
+	route := consumer.NewRoute(f.topic, func(ctx context.Context, tx pgx.Tx, _ consumer.Metadata, event *paymentsv1.PaymentEvent) error {
+		id := event.GetPaymentApproved().GetPaymentId()
+		if id == "stuck" && down.Load() {
+			return errors.New("not yet")
+		}
+		_, err := tx.Exec(ctx, "INSERT INTO effects VALUES ($1)", id)
+		return err
+	})
+	producer := f.kafka.Client(t, kgo.RecordPartitioner(kgo.ManualPartitioner()))
+	var records []*kgo.Record
+	// Keys are orders: all in one partition, and there when the consumer starts.
+	for _, m := range [][2]string{{"a", "stuck"}, {"a", "behind"}, {"b", "1"}, {"b", "2"}} {
+		records = append(records, &kgo.Record{Topic: f.topic, Key: []byte(m[0]), Value: f.event(m[1])})
+	}
+	if err := producer.ProduceSync(t.Context(), records...).FirstErr(); err != nil {
+		t.Fatal(err)
+	}
+	c, err := consumer.New(f.kafka.Broker, group, f.pool, route)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		defer c.Close()
+		_ = c.Run(ctx)
+	}()
+	t.Cleanup(func() { cancel(); <-done })
+
+	f.waitEffects("1", "2")
+	if n := f.committed(); n != 0 {
+		t.Fatalf("%d messages committed past a stuck one", n)
+	}
+	down.Store(false)
+	f.waitEffects("1", "2", "stuck", "behind")
+	testenv.Eventually(t, patience, func() error {
+		if n := f.committed(); n != 4 {
+			return fmt.Errorf("%d messages committed, want 4", n)
+		}
+		return nil
+	})
+}

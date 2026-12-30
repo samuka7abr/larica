@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -122,4 +123,35 @@ func TestRunAnswersUntilItIsStopped(t *testing.T) {
 	if err := <-done; !errors.Is(err, context.Canceled) {
 		t.Fatalf("got %v", err)
 	}
+}
+
+// One answer at a time does not keep up with 100 orders/s.
+func TestASlowAnswerDoesNotHoldTheOthers(t *testing.T) {
+	a := newAnswering(t)
+	orderID := a.ask()
+	release := make(chan struct{})
+	var calls atomic.Int32
+	slow := app.NewApprovals(pg.NewStore(a.pool), uuid.New, func() time.Time {
+		if calls.Add(1) == 1 {
+			<-release
+		}
+		return now
+	})
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- app.NewAutoAnswer(slow, 0, 0).Run(ctx) }()
+	t.Cleanup(func() {
+		close(release)
+		cancel()
+		if err := <-done; !errors.Is(err, context.Canceled) {
+			t.Error(err)
+		}
+	})
+
+	testenv.Eventually(t, patience, func() error {
+		if got := a.states(orderID); got[0] != "accepted" {
+			return errors.New(got[0])
+		}
+		return nil
+	})
 }

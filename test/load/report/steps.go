@@ -15,9 +15,9 @@ const (
 )
 
 const (
-	// A delivery takes some 20 s, so this many drivers per order per second
-	// keep orders from waiting for one.
-	driversPerOrder = 30
+	// Along the recorded streets a delivery takes some 28 s, so this many
+	// drivers per order per second keep orders from waiting for one.
+	driversPerOrder = 40
 	// 100 drivers can still take this many orders per second, so the whole
 	// ladder of drivers runs under the same orders.
 	driversLadderRate = 3

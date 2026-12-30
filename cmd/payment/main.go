@@ -16,6 +16,9 @@ import (
 	"github.com/samuka7abr/larica/internal/platform/worker"
 )
 
+// connections is the least the pool of the consumer can grow to.
+const connections = 12
+
 func main() { service.Main("payment", run) }
 
 func run(ctx context.Context, ready func()) error {
@@ -32,7 +35,9 @@ func run(ctx context.Context, ready func()) error {
 		return err
 	}
 
-	pool, err := postgres.Open(ctx, databaseURL)
+	// The consumer applies several events at once: with the default of 4
+	// connections they queue.
+	pool, err := postgres.Open(ctx, databaseURL, postgres.AtLeast(connections))
 	if err != nil {
 		return err
 	}
