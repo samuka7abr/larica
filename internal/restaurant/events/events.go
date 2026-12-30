@@ -52,18 +52,15 @@ func wanted(event *ordersv1.OrderEvent) bool {
 
 func handler(service Service) consumer.Handler[*ordersv1.OrderEvent] {
 	return func(ctx context.Context, tx pgx.Tx, meta consumer.Metadata, event *ordersv1.OrderEvent) error {
-		switch payload := event.GetPayload().(type) {
-		case *ordersv1.OrderEvent_RestaurantApprovalRequested:
-			approval, err := decode(ctx, meta.OrderID, payload.RestaurantApprovalRequested)
+		if requested := event.GetRestaurantApprovalRequested(); requested != nil {
+			approval, err := decode(ctx, meta.OrderID, requested)
 			if err != nil {
 				return err
 			}
 			return service.Requested(ctx, tx, approval)
-		case *ordersv1.OrderEvent_OrderStatusChanged:
-			switch payload.OrderStatusChanged.GetCurrentStatus() {
-			case ordersv1.OrderStatus_ORDER_STATUS_REFUNDING, ordersv1.OrderStatus_ORDER_STATUS_CANCELLED:
-				return service.Cancelled(ctx, tx, meta.OrderID)
-			}
+		}
+		if wanted(event) {
+			return service.Cancelled(ctx, tx, meta.OrderID)
 		}
 		return nil // meant for another service
 	}

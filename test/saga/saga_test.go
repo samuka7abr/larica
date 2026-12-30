@@ -115,7 +115,7 @@ func start(t *testing.T, c config) *system {
 func (s *system) restaurant(c config) *restaurantclient.Catalog {
 	s.t.Helper()
 	pool := s.database(restaurantpg.Migrate)
-	approvals := restaurantapp.NewApprovals(pool, uuid.New, time.Now)
+	approvals := restaurantapp.NewApprovals(pool, restaurantpg.NewStore(pool), restaurantevents.Encode, uuid.New, time.Now)
 	s.run("restaurant", pool, restaurantevents.Route(approvals))
 	s.background(restaurantapp.NewAutoAnswer(approvals, 0, c.rejectRate).Run)
 
