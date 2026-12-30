@@ -21,7 +21,7 @@ A customer orders, pays, the restaurant accepts, the nearest free driver picks i
 
 It is a study project. Payments, restaurants' answers, drivers and notifications are [simulated](#what-is-simulated). This repository holds only the software; infrastructure is out of its scope.
 
-**Contents:** [Architecture](#architecture) · [Running it](#running-it) · [The web app](#the-web-app) · [Performance](#performance) · [Failure](#breaking-it) · [Development](#development) · [Documentation](#documentation)
+**Contents:** [Architecture](#architecture) · [Running it](#running-it) · [The web app](#the-web-app) · [Traces and dashboards](#a-real-order-traced-and-measured) · [Performance](#performance) · [Failure](#breaking-it) · [Development](#development) · [Documentation](#documentation)
 
 ## Architecture
 
@@ -123,26 +123,32 @@ A mobile-first page served by the gateway, in Portuguese: pick a restaurant, fil
 
 The link is `http://localhost:8082/tracking/#token=<token>`, built from `make -s token`. The part after `#` never reaches the server.
 
-<!-- The pictures are still to be taken. They need Go, Node and a browser:
+| Restaurants | Menu | Cart | On the way | Arriving, dark theme |
+| --- | --- | --- | --- | --- |
+| <img src="docs/images/web-home.png" alt="List of restaurants" width="180"> | <img src="docs/images/web-menu.png" alt="Menu of a restaurant" width="180"> | <img src="docs/images/web-cart.png" alt="Cart and delivery address on the map" width="180"> | <img src="docs/images/web-tracking.png" alt="Driver on the map" width="180"> | <img src="docs/images/web-arrival-dark.png" alt="Warning that the driver is arriving" width="180"> |
 
-  cd test/web && npm ci && npx playwright install chromium && npx playwright test --config screenshots.config.js
+On a wide screen the map stays at the side:
 
-It writes to docs/images/. The background of the map comes from OpenStreetMap; TILES= leaves it out.
-Then uncomment the lines below.
+![The order followed on a desktop screen](docs/images/web-tracking-desktop.png)
 
-| Menu | Cart | Tracking | Arrival |
-| --- | --- | --- | --- |
-| ![Menu of a restaurant](docs/images/web-menu.png) | ![Cart](docs/images/web-cart.png) | ![Driver on the map](docs/images/web-tracking.png) | ![Arrival warning](docs/images/web-arrival.png) |
--->
+The pictures of the app use made up positions. `cd test/web && npm ci && npx playwright install chromium && npx playwright test --config screenshots.config.js` takes them again, with the background of the map from OpenStreetMap (`TILES=` leaves it out).
 
-<!-- A real order, traced and measured. After `make demo` is delivered, save a
-screenshot of /d/larica-traces as docs/images/trace.png. Then run
-`RESTAURANT_REJECT_RATE=0.3 make load-smoke`, save /d/larica (last 15 minutes) as
-docs/images/dashboard.png and uncomment:
+## A real order, traced and measured
 
-![The trace of one order across the services](docs/images/trace.png)
-![The dashboard of the platform with orders going through it](docs/images/dashboard.png)
--->
+One order is one trace, across the services and Kafka:
+
+![Trace of one order](docs/images/trace.png)
+
+The platform with orders going through it, some of them refused by the restaurant and refunded:
+
+![Dashboard of the saga: consumer lag, saga duration, compensation rate and dead letters](docs/images/dashboard.png)
+
+<details>
+<summary>Real-time dashboard</summary>
+
+![Dashboard of real-time tracking: ping latency, connections, pings, time to assign and oldest open order](docs/images/dashboard-realtime.png)
+
+</details>
 
 ## Performance
 

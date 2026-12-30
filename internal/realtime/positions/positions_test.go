@@ -14,6 +14,7 @@ import (
 	commonv1 "github.com/samuka7abr/larica/gen/larica/common/v1"
 	deliveryv1 "github.com/samuka7abr/larica/gen/larica/delivery/v1"
 	"github.com/samuka7abr/larica/internal/platform/testenv"
+	"github.com/samuka7abr/larica/internal/realtime"
 	"github.com/samuka7abr/larica/internal/realtime/positions"
 )
 
@@ -70,7 +71,7 @@ func send(t *testing.T, redis *goredis.Client, id uuid.UUID, value []byte) {
 	}
 }
 
-func expect(t *testing.T, follower *positions.Follower, latitude float64) positions.Position {
+func expect(t *testing.T, follower *positions.Follower, latitude float64) realtime.Position {
 	t.Helper()
 	select {
 	case got := <-follower.Positions():
@@ -80,7 +81,7 @@ func expect(t *testing.T, follower *positions.Follower, latitude float64) positi
 		return got
 	case <-time.After(patience):
 		t.Fatalf("latitude %v did not arrive", latitude)
-		return positions.Position{}
+		return realtime.Position{}
 	}
 }
 

@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/samuka7abr/larica/internal/realtime"
-	"github.com/samuka7abr/larica/internal/realtime/positions"
 )
 
 var errSlow = errors.New("client is too slow")
@@ -62,19 +61,13 @@ type locationData struct {
 }
 
 // locationEvent has no ID: a position is not a state that a client resumes from.
-func locationEvent(position positions.Position) string {
+func locationEvent(position realtime.Position) string {
 	var events strings.Builder
 	writeEvent(&events, "location", "", locationData{
-		pointData:  pointData{Latitude: position.Latitude, Longitude: position.Longitude},
+		pointData:  pointData(position.Point),
 		RecordedAt: position.RecordedAt,
 	})
 	return events.String()
-}
-
-// progress orders the statuses: a transition never goes back in it.
-var progress = map[realtime.Status]int{
-	"pending_payment": 1, "awaiting_restaurant": 2, "preparing": 3, "driver_assigned": 4,
-	realtime.StatusPickedUp: 5, realtime.StatusDelivered: 6, "refunding": 7, realtime.StatusCancelled: 8,
 }
 
 // parseEventID returns the state of a client that sends Last-Event-ID. An
@@ -82,16 +75,10 @@ var progress = map[realtime.Status]int{
 func parseEventID(id string) realtime.State {
 	name, suffix, found := strings.Cut(id, "+")
 	state := realtime.State{Status: realtime.Status(name), Nearby: found}
-	if progress[state.Status] == 0 || found && (suffix != "nearby" || state.Status != realtime.StatusPickedUp) {
+	if !state.Status.Known() || found && (suffix != "nearby" || state.Status != realtime.StatusPickedUp) {
 		return realtime.State{}
 	}
 	return state
-}
-
-// behind reports whether the state is older than what the client has.
-func behind(state, sent realtime.State) bool {
-	known := progress[state.Status]
-	return known != 0 && known < progress[sent.Status]
 }
 
 // difference returns the events that take a client from one state to another.
