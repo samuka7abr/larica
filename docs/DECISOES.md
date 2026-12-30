@@ -1,11 +1,12 @@
 # Decisões tomadas durante o desenvolvimento
 
-Registro curto do que foi decidido sem estar no PRD, para o autor auditar. Não substitui os ADRs, que o autor escreve à mão.
+Registro curto do que foi decidido sem estar no PRD, para o autor auditar. As decisões de arquitetura têm um [ADR](adr/).
 
 ## Do autor
 
 | Data | Decisão |
 | --- | --- |
+| 29/12/2026 | O autor pediu os ADRs ao agente, e os planos dos marcos saíram da árvore |
 | 29/12/2026 | O repositório fica só com o software. A infraestrutura saiu dele, com os documentos dela |
 | 28/12/2026 | O agente decide o que o PRD não cobre e registra aqui. Nos `.proto`, só mudança compatível |
 | 28/12/2026 | O agente faz o merge dos PRs com CI verde, e o autor audita depois |
@@ -23,7 +24,6 @@ Registro curto do que foi decidido sem estar no PRD, para o autor auditar. Não 
 | 28/12/2026 | Liveness e readiness não verificam Postgres nem Kafka | Falhar o probe quando a dependência cai | Reiniciar o pod não traz a dependência de volta, e todas as réplicas sairiam do ar juntas |
 | 28/12/2026 | Entregador atribuído depois do prazo do `preparing`, mas antes de o Order expirar o pedido, é aceito | Ignorar, como o aceite atrasado do restaurante | O Delivery não conhece esse prazo, e um entregador achado vale mais que um estorno |
 | 28/12/2026 | A migração dá 10 minutos aos pedidos que já estavam em `preparing` | Vencer na hora, como na migração dos primeiros prazos | Pedido em andamento durante a atualização não é estornado à toa |
-| 28/12/2026 | As decisões de cada plano ficam na tabela de `docs/M3.md`, `docs/M4.md` e `docs/M5.md`; aqui entram só as que surgiram ao implementar | Repetir tudo aqui | Uma fonte só para cada decisão |
 | 28/12/2026 | Redis sem persistência e sem porta publicada na máquina | Volume e porta 6379 aberta | Só guarda a última posição, que pode ser perdida. `docker compose exec redis redis-cli` resolve a inspeção |
 | 28/12/2026 | O serviço sobe mesmo com o Redis fora | Exigir resposta ao iniciar, como no Postgres | A verdade fica no Postgres, e o Redis é só um índice |
 | 28/12/2026 | Entregador que perde o prazo da coleta vai para o fim da fila daquela entrega | Excluir para sempre | Se ele for o único por perto, o pedido ficaria preso |
@@ -97,3 +97,42 @@ Registro curto do que foi decidido sem estar no PRD, para o autor auditar. Não 
 | 29/12/2026 | O `delivery` faz até 8 buscas de entregador ao mesmo tempo, com pelo menos 12 conexões; o entregador que uma busca está tentando é pulado pelas outras, em memória | Uma busca por vez; ou tirar o entregador do Redis antes de perguntar ao Postgres | Uma por vez não acompanha 100 pedidos/s, e o Redis continua sendo só um índice |
 | 29/12/2026 | O `restaurant` não grava em `processed_events` as mudanças de estado que ignora, e abre pelo menos 12 conexões. Dois testes mudaram junto | Gravar o evento e baratear a transação | O `delivery` já filtra assim, e o evento ignorado não tem efeito a repetir |
 | 29/12/2026 | O consumidor lê tudo o que está em buffer, com até 64 KiB por partição em cada busca | Uma goroutine por partição, com fila própria | Devolve o paralelismo quando há fila sem precisar tratar rebalanceamento |
+
+## Do agente, do plano do tempo real
+
+| Decisão | Alternativa descartada | Motivo |
+| --- | --- | --- |
+| Delivery cancela ao ler `order.status_changed` | Comando `delivery.cancel_requested` | O fato já chega, em ordem, e o contrato não muda |
+| Postgres decide quem está ocupado | Trava no Redis | Perder o Redis não pode dar dois pedidos a um entregador |
+| Gateway sem grupo e sem banco | Um grupo por instância, ou projeção no Redis | Não deixa grupos órfãos, e o Kafka refaz o estado |
+| Gateway também lê `deliveries` | Aviso pelo Redis Pub/Sub | O Pub/Sub perde mensagem, e o aviso é um critério do marco |
+| Stream nos dois sentidos | Entregador consulta a cada poucos segundos | Uma conexão só, e a entrega chega em cerca de 1 s |
+| `fetch` com cabeçalho | `EventSource` com token na URL ou cookie | O token não vai para logs, como nas outras rotas |
+| Leaflet | MapLibre GL | Um marcador não precisa de WebGL, e o DOM é fácil de testar |
+| Token de cliente continua com a `audience` `larica`, e o de entregador usa `larica-driver` | Renomear a do cliente para `larica-customer` | Os tokens já emitidos continuam valendo. Token sem `audience` é recusado, como antes |
+
+## Do agente, do plano de carga e caos
+
+| Decisão | Alternativa descartada | Motivo |
+| --- | --- | --- |
+| Smoke no CI sem limite de latência | Cobrar p95 no CI | A máquina compartilhada varia, e o teste ficaria instável |
+| Carga de entregadores pelo simulador, clientes pelo k6 | k6 também com gRPC | O PRD prova o ping com o simulador, que já segue rotas e confirma entregas |
+| Verificador em Go, separado dos testes | Consultas soltas no roteiro | O mesmo código julga qualquer ambiente |
+| O verificador lê os bancos de dois serviços | Contar só pela API | A cobrança só aparece no Payment. É ferramenta de teste, não serviço, e só abre transação de leitura |
+| Caos com pedidos gerados em Go | Caos dependendo do k6 | As tarefas 4 e 6 andam em paralelo, e o teste sabe o ID de cada pedido aceito |
+| `make chaos` fora do CI | Um job a mais em cada PR | Leva quase 20 minutos, e o plano não pede |
+| Sem exigir um aviso por pedido quando os pings param (Postgres, Redis, `delivery` e `simulator` fora) | Exigir sempre | Um aviso se perde sem os pings, e o teste ficaria instável |
+
+## Do agente, do plano do produto completo
+
+| Decisão | Alternativa descartada | Motivo |
+| --- | --- | --- |
+| Cotação em uma chamada; itens ausentes não vêm na resposta | Erro com detalhes por item | O Order distingue os casos sem interpretar mensagens de erro |
+| Token `larica-service` no gRPC interno | Porta sem autenticação | Reaproveita o `rpc.Serve`, e nenhum método fica aberto |
+| Cada restaurante cadastra a si mesmo, pelo `subject` do token | Papel de administrador | Não há cadastro de usuários no projeto |
+| Leitura do cardápio pública | Exigir token de cliente | Não há dado pessoal |
+| Cardápio de demonstração em migração | Script de carga | `make up` continua bastando, com os mesmos IDs das rotas do simulador |
+| Resposta automática pelo mesmo caminho do HTTP | Responder dentro do consumidor, como o stub | Um só código para estado, prazo e corrida |
+| Aviso gravado pelo consumidor e enviado por outro laço | Chamar o provedor no consumidor | Provedor lento não trava a partição |
+| Provedor simulado em log | Mailpit e e-mail de teste | O sistema não tem e-mail de ninguém, e não entra serviço novo |
+| Página chama as APIs com CORS | `realtime` como proxy | Proxy criaria outra chamada síncrona entre serviços |
