@@ -10,7 +10,8 @@ import (
 )
 
 const (
-	idleWait = 500 * time.Millisecond
+	// An idle loop looks this often, which bounds how late a notice leaves.
+	idleWait = 100 * time.Millisecond
 	// Orders sent at the same time, so that a slow one does not hold the rest.
 	concurrency = 4
 )
