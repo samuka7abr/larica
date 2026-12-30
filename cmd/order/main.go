@@ -57,6 +57,11 @@ func run(ctx context.Context, ready func()) error {
 	if err != nil {
 		return err
 	}
+	// Orders per second of one customer, or 0 for no limit.
+	rateLimit, err := service.EnvOr("ORDER_RATE_LIMIT", 5, service.Rate)
+	if err != nil {
+		return err
+	}
 	tokens, err := auth.NewTokens(secret, auth.Customer, time.Now)
 	if err != nil {
 		return err
@@ -99,7 +104,7 @@ func run(ctx context.Context, ready func()) error {
 			return worker.RunWoken(ctx, brokers, "order", pool, written, events.Routes(saga, store.In)...)
 		},
 		func(ctx context.Context) error {
-			return service.ServeHTTP(ctx, address, allowPage(httpapi.New(orders, tokens)), ready)
+			return service.ServeHTTP(ctx, address, allowPage(httpapi.New(orders, tokens, httpapi.WithRateLimit(rateLimit, time.Now))), ready)
 		},
 	)
 }

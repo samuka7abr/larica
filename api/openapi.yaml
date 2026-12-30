@@ -69,6 +69,13 @@ paths:
         "422":
           description: "`invalid_order` or `not_on_the_menu`"
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "429":
+          description: "`rate_limited`: each customer creates 5 orders per second, after a burst of 30"
+          headers:
+            Retry-After:
+              schema: { type: integer }
+              description: Seconds to wait.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "500": { $ref: "#/components/responses/Internal" }
         "503":
           description: "`menu_unavailable`: the price cannot be read now"

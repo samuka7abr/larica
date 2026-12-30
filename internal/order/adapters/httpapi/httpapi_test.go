@@ -65,7 +65,7 @@ type response struct {
 	code string
 }
 
-func newServer(t *testing.T) *server {
+func newServer(t *testing.T, options ...httpapi.Option) *server {
 	t.Helper()
 	pool := testenv.Pool(t, testenv.Database(t))
 	if err := pg.Migrate(t.Context(), pool); err != nil {
@@ -79,7 +79,7 @@ func newServer(t *testing.T) *server {
 	menu := memory.Default()
 	remote := &restaurant{Catalog: menu}
 	service := app.NewService(pg.NewStore(pool, uuid.New), remote, domain.Timeouts{Payment: time.Minute}, uuid.New, time.Now)
-	return &server{t: t, handler: httpapi.New(service, tokens), secret: secret, tokens: tokens, pool: pool, menu: menu, remote: remote}
+	return &server{t: t, handler: httpapi.New(service, tokens, options...), secret: secret, tokens: tokens, pool: pool, menu: menu, remote: remote}
 }
 
 func (s *server) do(customer, method, path, key, body string) response {
@@ -130,6 +130,30 @@ func (s *server) orders() (n int) {
 		s.t.Fatal(err)
 	}
 	return n
+}
+
+func TestCreationIsLimitedPerCustomer(t *testing.T) {
+	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	// One more order every two seconds, after a burst of 30.
+	s := newServer(t, httpapi.WithRateLimit(0.5, func() time.Time { return now }))
+
+	for range 30 {
+		s.mustCreate("alice", "k", body)
+	}
+	got := s.create("alice", "other", body)
+	if got.status != http.StatusTooManyRequests || got.code != "rate_limited" || got.header.Get("Retry-After") != "2" {
+		t.Fatalf("got %d %s, Retry-After %q", got.status, got.code, got.header.Get("Retry-After"))
+	}
+	if n := s.orders(); n != 1 {
+		t.Errorf("%d orders, want only the one of the burst", n)
+	}
+	s.mustCreate("bob", "k", body)
+
+	now = now.Add(2 * time.Second)
+	s.mustCreate("alice", "other", body)
+	if got := s.create("alice", "third", body); got.status != http.StatusTooManyRequests {
+		t.Errorf("got %d %s, want only one more", got.status, got.code)
+	}
 }
 
 func TestCreateGetAndCancel(t *testing.T) {

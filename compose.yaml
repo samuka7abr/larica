@@ -109,6 +109,8 @@ services:
       PAYMENT_TIMEOUT: ${PAYMENT_TIMEOUT:-2m}
       RESTAURANT_TIMEOUT: ${RESTAURANT_TIMEOUT:-5m}
       DELIVERY_TIMEOUT: ${DELIVERY_TIMEOUT:-10m}
+      # Orders per second of one customer, after a burst of 30. 0 for no limit.
+      ORDER_RATE_LIMIT: ${ORDER_RATE_LIMIT:-5}
     ports:
       - 127.0.0.1:8080:8080
     healthcheck:

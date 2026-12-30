@@ -51,11 +51,12 @@ const order = JSON.stringify({
   dropoff: { address: 'Rua Augusta, 100', latitude: -23.55, longitude: -46.66 },
 });
 
-// The same claims as "make token", for a customer called load.
+// The same claims as "make token". Each virtual user is a customer of its own,
+// as real load comes from many, and none reaches the limit of the API.
 function token() {
   const now = Math.floor(Date.now() / 1000);
   const encode = (value) => encoding.b64encode(JSON.stringify(value), 'rawurl');
-  const claims = { iss: 'larica-dev', aud: ['larica'], sub: 'load', iat: now, exp: now + 3600 };
+  const claims = { iss: 'larica-dev', aud: ['larica'], sub: `load-${__VU}`, iat: now, exp: now + 3600 };
   const unsigned = `${encode({ alg: 'HS256', typ: 'JWT' })}.${encode(claims)}`;
   return `${unsigned}.${crypto.hmac('sha256', __ENV.JWT_SECRET, unsigned, 'base64rawurl')}`;
 }

@@ -30,11 +30,14 @@ type Verifier interface {
 }
 
 // New returns the routes of the service.
-func New(service *app.Service, tokens Verifier) http.Handler {
+func New(service *app.Service, tokens Verifier, options ...Option) http.Handler {
 	api := &api{service: service, tokens: tokens}
+	for _, option := range options {
+		option(api)
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
-	mux.HandleFunc("POST /orders", api.authenticated(api.create))
+	mux.HandleFunc("POST /orders", api.authenticated(api.limited(api.create)))
 	mux.HandleFunc("GET /orders/{id}", api.authenticated(api.get))
 	mux.HandleFunc("POST /orders/{id}/cancel", api.authenticated(api.cancel))
 	return mux
@@ -43,6 +46,7 @@ func New(service *app.Service, tokens Verifier) http.Handler {
 type api struct {
 	service *app.Service
 	tokens  Verifier
+	limiter *limiter // nil for no limit
 }
 
 type handler func(w http.ResponseWriter, r *http.Request, customerID string)
