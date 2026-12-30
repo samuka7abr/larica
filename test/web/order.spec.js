@@ -77,6 +77,8 @@ test('orders from the menu and follows the order, without sending a price', asyn
   await expect(title(page)).toHaveText('Preparando o seu pedido');
   await expect(page.getByText(/Total: R\$\s51,80/)).toBeVisible();
   await expect(button(page)).toHaveCount(0);
+  // As it is seen: a flex box drops the space between its parts.
+  expect(await page.locator('#summary summary').innerText()).toBe('Itens do pedido · Burger House');
 
   expect(orders).toHaveLength(1);
   expect(orders[0].headers.authorization).toBe(`Bearer ${TOKEN}`);
@@ -85,6 +87,19 @@ test('orders from the menu and follows the order, without sending a price', asyn
     items: [{ menu_item_id: 'classic-burger', quantity: 2 }],
     dropoff: { address: 'Praça da Sé, 1', latitude: -23.5489, longitude: -46.6237 },
   });
+});
+
+test('an item not chosen keeps the size of the others', async ({ page, gateway }) => {
+  await fakeAPIs(page, {});
+  await open(page, gateway);
+  await restaurant(page).click();
+  const row = page.getByRole('list', { name: 'Cardápio' }).getByRole('listitem').filter({ hasText: 'Classic burger' });
+  await expect(burger(page)).toHaveValue('0');
+  const unchosen = (await row.boundingBox()).height;
+  await add(page).click();
+  await expect(burger(page)).toHaveValue('1');
+  expect((await row.boundingBox()).height).toBe(unchosen);
+  expect(unchosen).toBeLessThan(100);
 });
 
 test('a double click makes one order', async ({ page, gateway }) => {
