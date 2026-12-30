@@ -4,6 +4,7 @@ package app
 import (
 	"context"
 	"log/slog"
+	"slices"
 
 	"github.com/samuka7abr/larica/internal/restaurant"
 	"github.com/samuka7abr/larica/internal/restaurant/postgres"
@@ -29,6 +30,17 @@ func (m *Menu) Get(ctx context.Context, restaurantID string) (restaurant.Menu, e
 		return restaurant.Menu{}, restaurant.ErrNotFound
 	}
 	return m.store.Menu(ctx, restaurantID)
+}
+
+// Quote returns a restaurant with only those of the items that exist, available
+// or not.
+func (m *Menu) Quote(ctx context.Context, restaurantID string, itemIDs []string) (restaurant.Menu, error) {
+	if !restaurant.ValidID(restaurantID) {
+		return restaurant.Menu{}, restaurant.ErrNotFound
+	}
+	// Nor is an item looked up by such an ID: Postgres refuses some of them.
+	known := slices.DeleteFunc(slices.Clone(itemIDs), func(id string) bool { return !restaurant.ValidID(id) })
+	return m.store.Quote(ctx, restaurantID, known)
 }
 
 // SaveRestaurant registers the restaurant or changes it. The caller has to be
