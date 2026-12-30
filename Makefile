@@ -9,6 +9,9 @@ OPENAPI_VALIDATE ?= go run github.com/getkin/kin-openapi/cmd/validate@v0.154.0
 # Contracts are compared with this branch.
 BREAKING_AGAINST ?= .git\#branch=origin/main
 
+# What "make load-compare" compares with.
+BASE ?= origin/main
+
 # How long "make fuzz" looks for a failure.
 FUZZ_TIME ?= 30s
 
@@ -84,6 +87,10 @@ demo: up ## Cria um pedido e imprime o link da página que o acompanha
 load-smoke: up ## Cria 5 pedidos por segundo por 30 s e falha por erro ou pedido sem estado final
 	docker compose -f compose.yaml -f test/load/compose.yaml run --rm --no-deps \
 		--env RATE=5 --env DURATION=30s --env CHECK_LATENCY=false k6
+
+.PHONY: load-compare
+load-compare: ## Falha se criar um pedido ficou mais lento que no BASE (pare o "make up" antes)
+	./test/load/compare.sh $(BASE)
 
 .PHONY: load
 load: env ## Mede os degraus de carga e grava docs/CARGA.md (pare o "make up" antes)
