@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-// The two ladders of docs/M4.md.
+// The two ladders of docs/CARGA.md.
 const (
 	Orders  = "orders"  // orders per second, with drivers to spare
 	Drivers = "drivers" // simulated drivers, at a fixed rate of orders

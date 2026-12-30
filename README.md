@@ -2,12 +2,12 @@
 
 Event-driven food delivery platform in Go. Kafka, saga orchestration, real-time tracking.
 
-> Work in progress. The main flow runs end to end with no stub (M5). What is still open is listed in the plans.
+> Work in progress. The main flow runs end to end with no stub (M5). What is still open is listed in the architecture document.
 
 - [Product requirements](docs/PRD.md) (Portuguese)
 - [Decisions made along the way](docs/DECISOES.md) (Portuguese)
 - [Load test report](docs/CARGA.md) and [postmortem of a failure found by the chaos tests](docs/POSTMORTEM.md) (Portuguese)
-- Plans of each milestone: [M1](docs/M1.md), [M2](docs/M2.md), [M3](docs/M3.md), [M4](docs/M4.md) and [M5](docs/M5.md) (Portuguese)
+- [Architecture](docs/ARQUITETURA.md) and [decision records](docs/README.md#adrs) (Portuguese)
 
 Study project. All payments are simulated. This repository holds only the software: its infrastructure lives elsewhere.
 

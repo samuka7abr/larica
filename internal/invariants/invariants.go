@@ -1,5 +1,5 @@
 // Package invariants judges, after a failure or a load test, what must still be
-// true of the whole system (docs/M4.md). It is a test tool, not a service: it
+// true of the whole system (docs/ARQUITETURA.md). It is a test tool, not a service: it
 // reads the databases of Order and Payment and the topics of Kafka, and changes
 // nothing in any of them.
 //

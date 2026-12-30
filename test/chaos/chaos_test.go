@@ -2,7 +2,7 @@
 
 // Package chaos_test breaks the system on purpose, one failure per test, while
 // orders are being created, and then judges the whole system with the verifier
-// of the invariants (docs/M4.md). Run it with "make chaos".
+// of the invariants (docs/ARQUITETURA.md). Run it with "make chaos".
 package chaos_test
 
 import (
@@ -37,7 +37,7 @@ const (
 const (
 	// Orders created per second while the system is being broken.
 	rate = 2
-	// How long the system has to hold again after a failure (docs/M4.md).
+	// How long the system has to hold again after a failure (docs/ARQUITETURA.md).
 	recovery = 5 * time.Minute
 )
 
