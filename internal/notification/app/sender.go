@@ -10,6 +10,7 @@ import (
 	commonv1 "github.com/samuka7abr/larica/gen/larica/common/v1"
 	"github.com/samuka7abr/larica/internal/notification"
 	"github.com/samuka7abr/larica/internal/notification/postgres"
+	"github.com/samuka7abr/larica/internal/platform/backoff"
 	"github.com/samuka7abr/larica/internal/platform/telemetry"
 )
 
@@ -29,11 +30,12 @@ type Sender struct {
 	pool     *pgxpool.Pool
 	provider notification.Provider
 	now      func() time.Time
+	wake     backoff.Signal
 }
 
 // NewSender receives the provider and the clock.
 func NewSender(pool *pgxpool.Pool, provider notification.Provider, now func() time.Time) *Sender {
-	return &Sender{pool: pool, provider: provider, now: now}
+	return &Sender{pool: pool, provider: provider, now: now, wake: backoff.NewSignal()}
 }
 
 // SendNext sends the pending notices of one order that is due. It returns false

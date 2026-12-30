@@ -136,3 +136,4 @@ Registro curto do que foi decidido sem estar no PRD, para o autor auditar. As de
 | Aviso gravado pelo consumidor e enviado por outro laço | Chamar o provedor no consumidor | Provedor lento não trava a partição |
 | Provedor simulado em log | Mailpit e e-mail de teste | O sistema não tem e-mail de ninguém, e não entra serviço novo |
 | Página chama as APIs com CORS | `realtime` como proxy | Proxy criaria outra chamada síncrona entre serviços |
+| Laços acordados depois do commit, no mesmo processo (relay, busca de entregador, resposta automática, envio de avisos) | `LISTEN/NOTIFY`, ou só intervalos menores | A espera some sem consulta extra quando não há trabalho. O sinal é só uma dica: o intervalo continua de garantia |

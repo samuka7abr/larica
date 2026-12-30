@@ -35,13 +35,19 @@ func Run(ctx context.Context, brokers, group string, pool *pgxpool.Pool, routes 
 		return err
 	}
 	defer producer.Close()
-	events, err := consumer.New(brokers, group, pool, routes...)
+	relay := outbox.NewRelay(pool, producer)
+	// What a handler writes to the outbox leaves as soon as it is committed.
+	woken := make([]consumer.Route, len(routes))
+	for i, route := range routes {
+		woken[i] = route.AfterCommit(relay.Wake)
+	}
+	events, err := consumer.New(brokers, group, pool, woken...)
 	if err != nil {
 		return err
 	}
 	defer events.Close()
 	cleanup := func(ctx context.Context) error { return clean(ctx, pool, kept, time.Now, cleanupInterval) }
-	return service.RunAll(ctx, outbox.NewRelay(pool, producer).Run, events.Run, cleanup)
+	return service.RunAll(ctx, relay.Run, events.Run, cleanup)
 }
 
 // RunFromEnv runs a service that is only a worker. It opens the database, and
