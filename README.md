@@ -99,12 +99,10 @@ Local benchmark on a 22 CPU / 31 GiB machine running the load generator, Kafka, 
 
 | Orders/s | Drivers | p95 `POST /orders` | Errors | Within limits |
 | ---: | ---: | ---: | ---: | :---: |
-| 10 | 300 | 20 ms | 0% | Yes |
-| 25 | 750 | 18 ms | 0% | Yes |
-| 50 | 1,500 | 19 ms | 0% | Yes |
-| 100 | 3,000 | 19 ms | 0% | No |
-
-At 100 orders/s, the load generator could not create 20% of the requested orders.
+| 10 | 400 | 16 ms | 0% | Yes |
+| 25 | 1,000 | 19 ms | 0% | Yes |
+| 50 | 2,000 | 19 ms | 0% | Yes |
+| 100 | 4,000 | 26 ms | 0% | Yes |
 
 With 3 orders/s and up to 5,000 connected drivers, all measured limits were met, with p99 driver-to-stream latency at or below 100 ms (excluding the network to the client).
 
