@@ -1,0 +1,50 @@
+# Temporary: takes the pictures of the README. Removed before the merge.
+name: tmp-screenshots
+
+on:
+  push:
+    branches: [docs/screenshots]
+
+permissions:
+  contents: write
+
+jobs:
+  shoot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      OUT: ${{ github.workspace }}/shots-out
+      TILES: ${{ contains(github.event.head_commit.message, '[tiles]') && 'https://tile.openstreetmap.org/{z}/{x}/{y}.png' || '' }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: test/web/package-lock.json
+      - run: npm ci --no-audit --no-fund && npx playwright install --with-deps chromium
+        working-directory: test/web
+      - name: Page with made up data
+        working-directory: test/web
+        run: SCREENSHOTS="$OUT/fake" npx playwright test --config screenshots.config.js --reporter=line
+      - name: The whole system
+        if: always()
+        run: |
+          mkdir -p "$OUT/live"
+          export MAP_TILE_URL="$TILES"
+          RESTAURANT_REJECT_RATE=0.3 make load-smoke
+          make demo > "$RUNNER_TEMP/link" 2> "$RUNNER_TEMP/menu"
+          cd test/web && node tmp-shots.mjs "$(tail -1 "$RUNNER_TEMP/link")" "$(grep -o 'http://.*' "$RUNNER_TEMP/menu" | tail -1)" "$OUT/live"
+      - name: Send the pictures to a scratch branch
+        if: always()
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cd "$OUT"
+          git init -q
+          git add .
+          git -c user.name="Samuel Abrão" -c user.email="163413922+samuka7abr@users.noreply.github.com" commit -qm "chore: screenshots"
+          git push -q "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY" "HEAD:refs/heads/tmp/screenshots-$GITHUB_RUN_NUMBER"
