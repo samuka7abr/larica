@@ -37,7 +37,8 @@ jobs:
           export MAP_TILE_URL="$TILES"
           RESTAURANT_REJECT_RATE=0.3 make load-smoke
           make demo > "$RUNNER_TEMP/link" 2> "$RUNNER_TEMP/menu"
-          cd test/web && node tmp-shots.mjs "$(tail -1 "$RUNNER_TEMP/link")" "$(grep -o 'http://.*' "$RUNNER_TEMP/menu" | tail -1)" "$OUT/live"
+          cd test/web && node tmp-shots.mjs "$(tail -1 "$RUNNER_TEMP/link")" "$(grep -o 'http://.*' "$RUNNER_TEMP/menu" | tail -1)" "$OUT/live" 2>&1 | sed -E 's/token=[^ "]+/token=hidden/g' | tee "$OUT/live.log"
+          make -C ../.. -s web-test > "$OUT/web-test.log" 2>&1 || echo "web-test failed" >> "$OUT/web-test.log"
       - name: Send the pictures to a scratch branch
         if: always()
         env:

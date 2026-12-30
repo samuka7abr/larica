@@ -20,6 +20,16 @@ const shoot = async (page, name) => {
 };
 
 try {
+  const readme = (await import('node:fs')).readFileSync('../../README.md', 'utf8');
+  const badges = [...readme.matchAll(/https:\/\/img\.shields\.io\/[^)]+/g)].map((m) => m[0]);
+  const sheet = await (await browser.newContext({ viewport: { width: 1000, height: 120 } })).newPage();
+  for (const url of badges) {
+    const svg = await (await sheet.request.get(url)).text();
+    console.log('badge', url.split('/badge/')[1], 'logo:', svg.includes('<image'));
+  }
+  await sheet.setContent(badges.map((u) => `<img src="${u}">`).join(' '), { waitUntil: 'networkidle' });
+  await sheet.screenshot({ path: `${out}/badges.png` });
+
   const phone = await open(devices['Pixel 7'], orderLink);
   await phone.getByText('Seu pedido saiu para entrega').waitFor({ timeout: 240_000 });
   await phone.waitForTimeout(6000);
@@ -33,9 +43,11 @@ try {
   const traces = `http://localhost:3000/d/larica-traces?var-order_id=${order}&from=now-15m&to=now&kiosk`;
   await phone.waitForTimeout(30_000); // the last spans reach Tempo
   const trace = await open({ viewport: { width: 1440, height: 1100 }, colorScheme: 'dark' }, traces);
-  const id = trace.getByRole('link', { name: /^[0-9a-f]{16,32}$/ }).first();
-  await id.waitFor({ timeout: 60_000 });
-  const trace_id = (await id.textContent()).trim();
+  const q = encodeURIComponent(`{ span.order_id = "${order}" }`);
+  const found = await trace.request.get(`http://localhost:3000/api/datasources/proxy/uid/tempo/api/search?q=${q}`);
+  const body = await found.json();
+  console.log('tempo:', found.status(), body.traces?.length);
+  const trace_id = body.traces[0].traceID;
   await trace.goto(`${traces}&var-trace_id=${trace_id}`);
   await trace.waitForTimeout(8000);
   await shoot(trace, 'trace');
