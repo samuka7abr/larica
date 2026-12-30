@@ -99,13 +99,11 @@ func (s *Simulator) do(ctx context.Context, key string, amountCents int64, opera
 
 	operation.IdempotencyKey, operation.AmountCents = key, amountCents
 	operation.Reference = "sim_" + uuid.NewString()
-	if _, err := queries.InsertOperation(ctx, operation); err != nil {
+	done, err = queries.InsertOperation(ctx, operation)
+	if err != nil {
 		return done, err
 	}
-	if err := backoff.Wait(ctx, s.config.Latency); err != nil {
-		return done, err
-	}
-	return queries.GetOperation(ctx, key) // may be from a concurrent call
+	return done, backoff.Wait(ctx, s.config.Latency)
 }
 
 func happens(rate float64) bool {
