@@ -17,7 +17,7 @@ func TestLadders(t *testing.T) {
 		case report.Orders:
 			rates = append(rates, step.Rate)
 			// Enough drivers for every order, so that the ladder measures orders.
-			if step.Drivers != 30*step.Rate {
+			if step.Drivers != 40*step.Rate {
 				t.Errorf("%s: %d drivers", step.Name(), step.Drivers)
 			}
 		case report.Drivers:

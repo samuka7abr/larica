@@ -153,3 +153,13 @@ Registro curto do que foi decidido sem estar no PRD, para o autor auditar. As de
 | --- | --- | --- |
 | Cada cliente cria 5 pedidos por segundo, depois de uma rajada de 30 (`ORDER_RATE_LIMIT`); o resto recebe `429` | Contar no Redis, para o limite valer entre instâncias | O Order não usa Redis, e um limite por instância já barra um cliente em laço |
 | Na carga do k6, cada usuário virtual é um cliente | Desligar o limite para medir | A carga de verdade vem de muitos clientes, e a medição passa pelo mesmo caminho |
+
+## Do agente, da carga a 100 pedidos/s
+
+| Decisão | Alternativa descartada | Motivo |
+| --- | --- | --- |
+| O consumidor aplica até 4 pedidos de uma partição ao mesmo tempo (16 eventos por serviço); os eventos de um pedido seguem em ordem, e o offset só avança sobre o que terminou sem buraco | Mais partições nos tópicos; ou um lote de eventos por transação | Um evento por vez, cada partição andava no ritmo das idas ao Postgres e a fila crescia. Partições exigiriam recriar os tópicos, e o lote mistura a falha de um pedido com a dos outros |
+| O `restaurant` responde até 4 pedidos ao mesmo tempo | Um por vez | Uma resposta por vez não acompanha 100 pedidos/s |
+| O Postgres do Compose aceita 200 conexões | Limitar os pools de cada serviço | Os pools crescem com as CPUs da máquina, e somados passam de 100 |
+| Os degraus de pedidos usam 40 entregadores por pedido/s | Manter 30 | Pelas ruas gravadas uma entrega leva uns 28 s: com 30, os pedidos esperam entregador e a carga mede a frota simulada |
+
