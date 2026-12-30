@@ -13,6 +13,7 @@ import (
 	commonv1 "github.com/samuka7abr/larica/gen/larica/common/v1"
 	deliveryv1 "github.com/samuka7abr/larica/gen/larica/delivery/v1"
 	"github.com/samuka7abr/larica/internal/platform/backoff"
+	"github.com/samuka7abr/larica/internal/simulator/routes"
 )
 
 const (
@@ -73,7 +74,7 @@ func (w *worker) track(ctx context.Context, connected func()) error {
 	if err != nil {
 		return err
 	}
-	assignments, ended := make(chan *deliveryv1.Assignment), make(chan error, 1)
+	assignments, ended := make(chan *delivery), make(chan error, 1)
 	go func() {
 		for {
 			response, err := stream.Recv()
@@ -82,7 +83,7 @@ func (w *worker) track(ctx context.Context, connected func()) error {
 				return
 			}
 			select {
-			case assignments <- response.GetAssignment():
+			case assignments <- assignment(response.GetAssignment()):
 			case <-ctx.Done():
 				ended <- ctx.Err()
 				return
@@ -124,7 +125,7 @@ func (w *worker) track(ctx context.Context, connected func()) error {
 				RecordedAt: timestamppb.New(now),
 			})
 			if err != nil {
-				return <-ended // Recv has the reason
+				continue // Recv has the reason, and ends the loop
 			}
 			pingsCounter.Inc()
 			// Confirm only after a ping from the destination had time to
@@ -137,6 +138,20 @@ func (w *worker) track(ctx context.Context, connected func()) error {
 			w.next = w.next.Add(w.config.Interval)
 			timer.Reset(w.next.Sub(w.config.Now()))
 		}
+	}
+}
+
+// assignment returns what Delivery said, or nil if it is nothing to do.
+func assignment(a *deliveryv1.Assignment) *delivery {
+	if a.GetDeliveryId() == "" {
+		return nil
+	}
+	point := func(p *commonv1.GeoPoint) routes.Point {
+		return routes.Point{Latitude: p.GetLatitude(), Longitude: p.GetLongitude()}
+	}
+	return &delivery{
+		id: a.GetDeliveryId(), orderID: a.GetOrderId(), pickedUp: a.GetPickedUp(),
+		pickup: point(a.GetPickup()), dropoff: point(a.GetDropoff()),
 	}
 }
 
