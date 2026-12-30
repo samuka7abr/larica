@@ -39,7 +39,7 @@ type system struct {
 func newSystem(t *testing.T) *system {
 	t.Helper()
 	s := &system{t: t, orders: database(t, "../order/postgres"),
-		payments: database(t, "../payment/postgres", "../payment/simulator"), kafka: testenv.SharedKafka(t)}
+		payments: database(t, "../payment/adapters/pg", "../payment/adapters/provider"), kafka: testenv.SharedKafka(t)}
 	s.kafka.CreateTopics(t, "deliveries", dlq)
 	s.client = s.kafka.Client(t)
 	s.checker = invariants.New(s.orders, s.payments, s.kafka.Broker)
