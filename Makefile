@@ -6,6 +6,9 @@ GOLANGCI_LINT ?= go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v
 # Contracts are compared with this branch.
 BREAKING_AGAINST ?= .git\#branch=origin/main
 
+# How long "make fuzz" looks for a failure.
+FUZZ_TIME ?= 30s
+
 # Owner of the token printed by "make token".
 CUSTOMER ?= alice
 # Set it to print the token of a driver instead.
@@ -39,6 +42,10 @@ lint: ## Roda os linters
 .PHONY: test
 test: ## Roda todos os testes (precisa do Docker)
 	go test -race ./...
+
+.PHONY: fuzz
+fuzz: ## Procura uma sequência de mensagens que quebre a saga
+	go test -run '^$$' -fuzz '^FuzzSaga$$' -fuzztime $(FUZZ_TIME) ./test/fuzz
 
 .PHONY: web-test
 web-test: ## Testa a página de acompanhamento (precisa do Node e de um Chromium)
