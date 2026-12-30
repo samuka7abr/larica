@@ -1,0 +1,14 @@
+badge Go_1.27-00ADD8?logo=go&logoColor=white logo: true
+badge Apache_Kafka-231F20?logo=apachekafka&logoColor=white logo: true
+badge PostgreSQL_17-4169E1?logo=postgresql&logoColor=white logo: true
+badge Redis_8-FF4438?logo=redis&logoColor=white logo: true
+badge gRPC_%2B_Protobuf-244C5A logo: false
+badge Docker_Compose-2496ED?logo=docker&logoColor=white logo: true
+badge OpenTelemetry-000000?logo=opentelemetry&logoColor=white logo: true
+badge Prometheus-E6522C?logo=prometheus&logoColor=white logo: true
+badge Grafana_%2B_Tempo-F46800?logo=grafana&logoColor=white logo: true
+badge Leaflet-199900?logo=leaflet&logoColor=white logo: true
+badge k6-7D64FF?logo=k6&logoColor=white logo: true
+badge GitHub_Actions-2088FF?logo=githubactions&logoColor=white logo: true
+tempo: 200 1
+console errors: []
