@@ -242,6 +242,26 @@ func TestRestartedConsumerContinues(t *testing.T) {
 	f.waitEffects("1", "2", "3")
 }
 
+func TestWhatIsDoneBeforeAStuckEventIsCommitted(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, testenv.Database(t))
+	// An error that goes away by trying again, for the second event only.
+	_, err := f.pool.Exec(t.Context(), `CREATE FUNCTION stick() RETURNS trigger LANGUAGE plpgsql AS
+			$$ BEGIN RAISE EXCEPTION 'not yet'; END $$;
+		CREATE TRIGGER stuck BEFORE INSERT ON effects FOR EACH ROW WHEN (NEW.payment_id = '2') EXECUTE FUNCTION stick()`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.send(f.event("1"), f.event("2")) // both there when the consumer starts
+	f.start()
+	testenv.Eventually(t, patience, func() error {
+		if n := f.committed(); n != 1 {
+			return fmt.Errorf("%d messages committed, want 1", n)
+		}
+		return nil
+	})
+}
+
 func TestStuckPartitionShowsInTheLag(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, testenv.Database(t))

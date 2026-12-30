@@ -30,6 +30,9 @@ const (
 	maxPollRecords = 500
 	attemptTimeout = 30 * time.Second
 	commitTimeout  = 5 * time.Second
+	// commitInterval is how often the offsets of what is done are sent to
+	// Kafka. Whatever a crash loses of them is repeated, and skipped.
+	commitInterval = 500 * time.Millisecond
 	// maxFetchBytes is the most that one fetch brings from a partition, a few
 	// hundred events. Without it, a partition with a backlog fills the next
 	// poll alone, and the others wait while its events are applied one by one.
@@ -67,7 +70,8 @@ func New(brokers, group string, pool *pgxpool.Pool, routes ...Route) (*Consumer,
 		kgo.ConsumerGroup(group),
 		kgo.ConsumeTopics(topics...),
 		kgo.ConsumeResetOffset(kgo.NewOffset().AtStart()),
-		kgo.DisableAutoCommit(),
+		kgo.AutoCommitMarks(),
+		kgo.AutoCommitInterval(commitInterval),
 		kgo.FetchMaxPartitionBytes(maxFetchBytes),
 	)
 	if err != nil {
@@ -93,6 +97,8 @@ func (c *Consumer) Run(ctx context.Context) error {
 	defer cancel()
 	admin := kadm.NewClient(c.client)
 	watching.Go(func() { watchLag(ctx, func(ctx context.Context) error { return c.measureLag(ctx, admin) }) })
+	// Also during shutdown, to avoid repeating what is already done.
+	defer c.commit(context.WithoutCancel(ctx))
 
 	for {
 		// Everything that is buffered, so that every partition has its turn.
@@ -121,25 +127,26 @@ func logFetchErrors(ctx context.Context, fetches kgo.Fetches) {
 	})
 }
 
-// processPartition stops early only when ctx is done. A rebalance in the
-// meantime is harmless: the new owner repeats the events, in the same order,
-// and whoever comes second finds them in processed_events.
+// processPartition stops early only when ctx is done. It marks each message as
+// it is done, to be committed in the background: a partition that gets stuck
+// keeps what it did. A rebalance in the meantime is harmless: the new owner
+// repeats the events, in the same order, and whoever comes second finds them in
+// processed_events.
 func (c *Consumer) processPartition(ctx context.Context, records []*kgo.Record) {
-	var last *kgo.Record
 	for _, record := range records {
 		if err := c.process(ctx, record); err != nil {
-			break
+			return
 		}
-		last = record
+		c.client.MarkCommitRecords(record)
 	}
-	if last == nil {
-		return
-	}
-	// Also during shutdown, to avoid repeating what is already done.
-	committing, cancel := context.WithTimeout(context.WithoutCancel(ctx), commitTimeout)
+}
+
+// commit sends what is marked and was not sent yet.
+func (c *Consumer) commit(ctx context.Context) {
+	ctx, cancel := context.WithTimeout(ctx, commitTimeout)
 	defer cancel()
-	if err := c.client.CommitRecords(committing, last); err != nil {
-		slog.WarnContext(ctx, "offset not committed, events will be repeated", "topic", last.Topic, "error", err)
+	if err := c.client.CommitMarkedOffsets(ctx); err != nil {
+		slog.WarnContext(ctx, "offsets not committed, events will be repeated", "error", err)
 	}
 }
 
@@ -187,9 +194,8 @@ func (c *Consumer) apply(ctx context.Context, record *kgo.Record) (err error) {
 			attribute.String("order_id", meta.OrderID.String()),
 		))
 	defer func() { telemetry.End(span, err) }()
-	log := slog.With("event_id", meta.EventID, "order_id", meta.OrderID, "type", meta.Type)
 	if errors.Is(err, errUnknownEvent) {
-		log.InfoContext(ctx, "unknown event skipped")
+		logSkipped(ctx, "unknown event skipped", meta)
 		return nil
 	}
 	if err != nil {
@@ -202,7 +208,7 @@ func (c *Consumer) apply(ctx context.Context, record *kgo.Record) (err error) {
 			return fmt.Errorf("record event %s: %w", meta.EventID, err)
 		}
 		if tag.RowsAffected() == 0 {
-			log.InfoContext(ctx, "repeated event skipped")
+			logSkipped(ctx, "repeated event skipped", meta)
 			return nil
 		}
 		handled := &watched{Tx: tx}
@@ -217,6 +223,12 @@ func (c *Consumer) apply(ctx context.Context, record *kgo.Record) (err error) {
 		}
 		return nil
 	})
+}
+
+// logSkipped builds its attributes only when there is something to log: every
+// event passes by here.
+func logSkipped(ctx context.Context, message string, meta Metadata) {
+	slog.InfoContext(ctx, message, "event_id", meta.EventID, "order_id", meta.OrderID, "type", meta.Type)
 }
 
 // permanent tells if trying again is useless. When in doubt it is not: waiting
