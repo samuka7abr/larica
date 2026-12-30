@@ -179,7 +179,8 @@ func (c *Consumer) attempt(ctx context.Context, record *kgo.Record) error {
 }
 
 func (c *Consumer) apply(ctx context.Context, record *kgo.Record) (err error) {
-	meta, apply, err := c.routes[record.Topic].decode(record.Value)
+	route := c.routes[record.Topic]
+	meta, apply, err := route.decode(record.Value)
 	if err == nil && apply == nil {
 		return nil // an event of the topic that this service does not read
 	}
@@ -201,7 +202,8 @@ func (c *Consumer) apply(ctx context.Context, record *kgo.Record) (err error) {
 	if err != nil {
 		return err
 	}
-	return pgx.BeginFunc(ctx, c.pool, func(tx pgx.Tx) error {
+	worked := false
+	err = pgx.BeginFunc(ctx, c.pool, func(tx pgx.Tx) error {
 		// A concurrent delivery of the same event waits here for this one.
 		tag, err := tx.Exec(ctx, "INSERT INTO processed_events (event_id) VALUES ($1) ON CONFLICT DO NOTHING", meta.EventID)
 		if err != nil {
@@ -213,6 +215,7 @@ func (c *Consumer) apply(ctx context.Context, record *kgo.Record) (err error) {
 		}
 		handled := &watched{Tx: tx}
 		if err := apply(ctx, handled); err != nil || handled.used {
+			worked = handled.used
 			return err
 		}
 		// The event was meant for someone else: its record is all there is to
@@ -223,6 +226,12 @@ func (c *Consumer) apply(ctx context.Context, record *kgo.Record) (err error) {
 		}
 		return nil
 	})
+	if err == nil && worked {
+		for _, wake := range route.committed {
+			wake()
+		}
+	}
+	return err
 }
 
 // logSkipped builds its attributes only when there is something to log: every

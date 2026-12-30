@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/google/uuid"
@@ -42,8 +43,17 @@ type Handler[E Envelope] func(ctx context.Context, tx pgx.Tx, meta Metadata, eve
 
 // Route decodes the messages of a topic and hands them to its handler.
 type Route struct {
-	topic  string
-	decode func(value []byte) (Metadata, apply, error)
+	topic     string
+	decode    func(value []byte) (Metadata, apply, error)
+	committed []func()
+}
+
+// AfterCommit returns the route calling wake once the transaction of an event
+// that its handler worked on has committed, after the wakes that it already
+// had. wake must not block.
+func (r Route) AfterCommit(wake func()) Route {
+	r.committed = append(slices.Clip(r.committed), wake)
+	return r
 }
 
 type apply func(ctx context.Context, tx pgx.Tx) error

@@ -392,3 +392,46 @@ func TestEventThatIsNotWantedDoesNotReachTheDatabase(t *testing.T) {
 		t.Fatalf("handled %d, recorded %d, dead letters %d, want 1 of each", handled, recorded, f.deadLetters())
 	}
 }
+
+// The hook wakes whoever takes the work from there, so the work has to be there.
+func TestAfterCommitRunsOnceTheEffectIsVisible(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, testenv.Database(t))
+	seen := make(chan int, 10)
+	route := consumer.NewRoute(f.topic, func(ctx context.Context, tx pgx.Tx, _ consumer.Metadata, event *paymentsv1.PaymentEvent) error {
+		_, err := tx.Exec(ctx, "INSERT INTO effects VALUES ($1)", event.GetPaymentApproved().GetPaymentId())
+		return err
+	}).AfterCommit(func() {
+		var visible int // read by another connection
+		if err := f.pool.QueryRow(context.Background(), "SELECT count(*) FROM effects").Scan(&visible); err != nil {
+			visible = -1
+		}
+		seen <- visible
+	})
+	c, err := consumer.New(f.kafka.Broker, group, f.pool, route)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		defer c.Close()
+		_ = c.Run(ctx)
+	}()
+	t.Cleanup(func() { cancel(); <-done })
+
+	first := f.event("1")
+	f.send(first, first, f.event("2")) // the repeated one wakes nobody
+	f.waitEffects("1", "2")
+	for _, want := range []int{1, 2} {
+		select {
+		case got := <-seen:
+			if got != want {
+				t.Fatalf("the hook saw %d effects, want %d", got, want)
+			}
+		case <-time.After(patience):
+			t.Fatal("the hook did not run")
+		}
+	}
+}
