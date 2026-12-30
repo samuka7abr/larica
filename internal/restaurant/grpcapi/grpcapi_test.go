@@ -35,7 +35,7 @@ type env struct {
 	secret string
 }
 
-func tokens(t *testing.T, secret string, audience auth.Audience) *auth.Tokens {
+func tokens(t testing.TB, secret string, audience auth.Audience) *auth.Tokens {
 	t.Helper()
 	signer, err := auth.NewTokens(secret, audience, time.Now)
 	if err != nil {
@@ -44,7 +44,7 @@ func tokens(t *testing.T, secret string, audience auth.Audience) *auth.Tokens {
 	return signer
 }
 
-func setup(t *testing.T) env {
+func setup(t testing.TB) env {
 	t.Helper()
 	pool := testenv.Pool(t, testenv.Database(t))
 	if err := postgres.Migrate(t.Context(), pool); err != nil {
@@ -123,6 +123,20 @@ func TestQuoteHasTheRequestedItemsThatExist(t *testing.T) {
 	}
 }
 
+func TestQuoteWithoutAnyItemStillHasTheRestaurant(t *testing.T) {
+	e := setup(t)
+	for name, ids := range map[string][]string{
+		"none asked":   nil,
+		"none known":   {"no-such-item"},
+		"not even IDs": {"Not An ID", "nul\x00"},
+	} {
+		got, err := e.quote(t, auth.Service, demo, ids...)
+		if err != nil || got.GetLocation() == nil || len(got.GetItems()) != 0 {
+			t.Errorf("%s: got %v, %v", name, got, err)
+		}
+	}
+}
+
 func TestQuoteOfAnUnknownRestaurantIsNotFound(t *testing.T) {
 	e := setup(t)
 	for _, id := range []string{"no-such-place", "Not An ID", ""} {
@@ -177,4 +191,26 @@ func TestPriceChangedByHTTPIsInTheNextQuote(t *testing.T) {
 	if got := after.GetItems()[0]; got.GetPrice().GetAmountCents() != 12345 || got.GetName() != "New name" {
 		t.Errorf("got %v", got)
 	}
+}
+
+// BenchmarkQuote is the call that POST /orders waits for: two items, asked by
+// many customers at once.
+func BenchmarkQuote(b *testing.B) {
+	e := setup(b)
+	token, err := tokens(b, e.secret, auth.Service).Issue("order", time.Hour)
+	if err != nil {
+		b.Fatal(err)
+	}
+	ctx := metadata.AppendToOutgoingContext(b.Context(), "authorization", "Bearer "+token)
+	request := &restaurantv1.QuoteRequest{RestaurantId: demo, MenuItemIds: []string{"classic-burger", "soda"}}
+	b.SetParallelism(2)
+	b.ResetTimer()
+	b.RunParallel(func(pb *testing.PB) {
+		for pb.Next() {
+			if _, err := e.client.Quote(ctx, request); err != nil {
+				b.Error(err)
+				return
+			}
+		}
+	})
 }

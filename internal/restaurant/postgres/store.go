@@ -53,29 +53,35 @@ func (s *Store) Restaurants(ctx context.Context) ([]restaurant.Restaurant, error
 
 // Menu returns restaurant.ErrNotFound if the restaurant is not registered.
 func (s *Store) Menu(ctx context.Context, restaurantID string) (restaurant.Menu, error) {
-	return readMenu(ctx, s.queries, restaurantID)
+	return readMenu(ctx, s.queries, sqlcgen.ReadMenuParams{RestaurantID: restaurantID, Every: true})
 }
 
-// ReadMenu is Store.Menu inside a transaction.
-func ReadMenu(ctx context.Context, tx pgx.Tx, restaurantID string) (restaurant.Menu, error) {
-	return readMenu(ctx, sqlcgen.New(tx), restaurantID)
+// Quote is Menu with only those of itemIDs that exist.
+func (s *Store) Quote(ctx context.Context, restaurantID string, itemIDs []string) (restaurant.Menu, error) {
+	return readMenu(ctx, s.queries, sqlcgen.ReadMenuParams{RestaurantID: restaurantID, Ids: itemIDs})
 }
 
-func readMenu(ctx context.Context, queries *sqlcgen.Queries, restaurantID string) (restaurant.Menu, error) {
-	row, err := queries.GetRestaurant(ctx, restaurantID)
-	if errors.Is(err, pgx.ErrNoRows) {
+// ReadQuote is Store.Quote inside a transaction.
+func ReadQuote(ctx context.Context, tx pgx.Tx, restaurantID string, itemIDs []string) (restaurant.Menu, error) {
+	return readMenu(ctx, sqlcgen.New(tx), sqlcgen.ReadMenuParams{RestaurantID: restaurantID, Ids: itemIDs})
+}
+
+func readMenu(ctx context.Context, queries *sqlcgen.Queries, params sqlcgen.ReadMenuParams) (restaurant.Menu, error) {
+	rows, err := queries.ReadMenu(ctx, params)
+	if err != nil {
+		return restaurant.Menu{}, fmt.Errorf("read menu: %w", err)
+	}
+	if len(rows) == 0 {
 		return restaurant.Menu{}, restaurant.ErrNotFound
 	}
-	if err != nil {
-		return restaurant.Menu{}, fmt.Errorf("get restaurant: %w", err)
-	}
-	items, err := queries.ListItems(ctx, restaurantID)
-	if err != nil {
-		return restaurant.Menu{}, fmt.Errorf("list items: %w", err)
-	}
-	menu := restaurant.Menu{Restaurant: toRestaurant(row), Items: make([]restaurant.Item, len(items))}
-	for i, item := range items {
-		menu.Items[i] = restaurant.Item{ID: item.ID, Name: item.Name, PriceCents: item.PriceCents, Available: item.Available}
+	menu := restaurant.Menu{Restaurant: toRestaurant(rows[0].Restaurant), Items: make([]restaurant.Item, 0, len(rows))}
+	for _, row := range rows {
+		if row.ItemID.Valid {
+			menu.Items = append(menu.Items, restaurant.Item{
+				ID: row.ItemID.String, Name: row.ItemName.String,
+				PriceCents: row.PriceCents.Int64, Available: row.Available.Bool,
+			})
+		}
 	}
 	return menu, nil
 }
