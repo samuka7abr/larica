@@ -27,10 +27,11 @@ func (q *Queries) GetOperation(ctx context.Context, idempotencyKey string) (Simu
 	return i, err
 }
 
-const insertOperation = `-- name: InsertOperation :execrows
+const insertOperation = `-- name: InsertOperation :one
 INSERT INTO simulated_provider_operations (idempotency_key, reference, amount_cents, approved, decline_reason)
 VALUES ($1, $2, $3, $4, $5)
-ON CONFLICT DO NOTHING
+ON CONFLICT (idempotency_key) DO UPDATE SET idempotency_key = EXCLUDED.idempotency_key
+RETURNING idempotency_key, reference, amount_cents, approved, decline_reason, created_at
 `
 
 type InsertOperationParams struct {
@@ -41,16 +42,24 @@ type InsertOperationParams struct {
 	DeclineReason  string
 }
 
-func (q *Queries) InsertOperation(ctx context.Context, arg InsertOperationParams) (int64, error) {
-	result, err := q.db.Exec(ctx, insertOperation,
+// A concurrent call with the same key gets what the first one did: the update
+// changes nothing, and is there to return that row.
+func (q *Queries) InsertOperation(ctx context.Context, arg InsertOperationParams) (SimulatedProviderOperation, error) {
+	row := q.db.QueryRow(ctx, insertOperation,
 		arg.IdempotencyKey,
 		arg.Reference,
 		arg.AmountCents,
 		arg.Approved,
 		arg.DeclineReason,
 	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+	var i SimulatedProviderOperation
+	err := row.Scan(
+		&i.IdempotencyKey,
+		&i.Reference,
+		&i.AmountCents,
+		&i.Approved,
+		&i.DeclineReason,
+		&i.CreatedAt,
+	)
+	return i, err
 }
