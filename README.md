@@ -1,15 +1,66 @@
 # larica
 
-Event-driven food delivery platform in Go. Kafka, saga orchestration, real-time tracking.
+[![CI](https://github.com/samuka7abr/larica/actions/workflows/ci.yml/badge.svg)](https://github.com/samuka7abr/larica/actions/workflows/ci.yml)
 
-> Work in progress. The main flow runs end to end with no stub (M5). What is still open is listed in the architecture document.
+Food delivery platform in Go: event-driven microservices, an orchestrated saga and live tracking of the driver on a map.
 
-- [Product requirements](docs/PRD.md) (Portuguese)
-- [Decisions made along the way](docs/DECISOES.md) (Portuguese)
-- [Load test report](docs/CARGA.md) and [postmortem of a failure found by the chaos tests](docs/POSTMORTEM.md) (Portuguese)
-- [Architecture](docs/ARQUITETURA.md) and [decision records](docs/README.md#adrs) (Portuguese)
+![Go](https://img.shields.io/badge/Go_1.27-00ADD8?logo=go&logoColor=white)
+![Apache Kafka](https://img.shields.io/badge/Apache_Kafka-231F20?logo=apachekafka&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL_17-4169E1?logo=postgresql&logoColor=white)
+![Redis](https://img.shields.io/badge/Redis_8-FF4438?logo=redis&logoColor=white)
+![gRPC](https://img.shields.io/badge/gRPC_%2B_Protobuf-244C5A)
+![Docker](https://img.shields.io/badge/Docker_Compose-2496ED?logo=docker&logoColor=white)
+![OpenTelemetry](https://img.shields.io/badge/OpenTelemetry-000000?logo=opentelemetry&logoColor=white)
+![Prometheus](https://img.shields.io/badge/Prometheus-E6522C?logo=prometheus&logoColor=white)
+![Grafana](https://img.shields.io/badge/Grafana_%2B_Tempo-F46800?logo=grafana&logoColor=white)
+![Leaflet](https://img.shields.io/badge/Leaflet-199900?logo=leaflet&logoColor=white)
+![k6](https://img.shields.io/badge/k6-7D64FF?logo=k6&logoColor=white)
+![GitHub Actions](https://img.shields.io/badge/GitHub_Actions-2088FF?logo=githubactions&logoColor=white)
 
-Study project. All payments are simulated. This repository holds only the software: its infrastructure lives elsewhere.
+A customer orders, pays, the restaurant accepts, the nearest free driver picks it up, and the customer watches it arrive. The product is the pretext: the point is to show a distributed system that stays correct under load and under failure.
+
+It is a study project. Payments, restaurants' answers, drivers and notifications are [simulated](#what-is-simulated). This repository holds only the software; infrastructure is out of its scope.
+
+**Contents:** [Architecture](#architecture) · [Running it](#running-it) · [The web app](#the-web-app) · [Performance](#performance) · [Failure](#breaking-it) · [Development](#development) · [Documentation](#documentation)
+
+## Architecture
+
+Order owns the saga. It publishes a command, waits for the reply and is the only service that changes the status of an order. The single synchronous call between services is the price quote.
+
+```mermaid
+flowchart LR
+    client[Customer] -->|HTTP| order[Order]
+    client -->|HTTP: menus| restaurant[Restaurant]
+    order -->|gRPC: prices| restaurant
+    order -->|orders| kafka[[Kafka]]
+    kafka -->|payments, restaurants, deliveries| order
+    kafka <--> payment[Payment]
+    kafka <--> restaurant
+    kafka <--> delivery[Delivery]
+    drivers["Drivers (simulator)"] <-->|gRPC stream| delivery
+    delivery -->|positions| redis[(Redis)]
+    redis --> realtime[Real-time gateway]
+    kafka --> realtime
+    kafka --> notification[Notification]
+    realtime -->|SSE| client
+```
+
+| Service | What it does |
+| --- | --- |
+| `order` | HTTP API, saga, deadlines and compensation |
+| `payment` | At most one charge and one refund per order |
+| `restaurant` | Menus, price quotes over gRPC and the answer to each order |
+| `delivery` | Gives each order to the nearest free driver and follows it to the door |
+| `realtime` | Streams status and driver position (SSE) and serves the web app |
+| `notification` | One notice of each kind per order |
+
+What holds it together:
+
+- **[Transactional outbox](docs/adr/0003-outbox-relay.md):** a change and its events are written in one transaction, and a relay publishes them in order. Nothing is lost while Kafka is down.
+- **[Idempotent consumers](docs/adr/0004-consumidor-idempotente.md):** each event is recorded in the transaction of its effect, so a repeated delivery changes nothing.
+- **[Compensation](docs/adr/0001-saga-orquestrada.md):** a rejection, a timeout or a cancellation after the payment leads to a refund.
+- **[One database per service](docs/adr/0005-um-database-por-servico.md):** each with its own user, without access to the others.
+- **Tracing:** an order is one OpenTelemetry trace, from the request to the delivery, across Kafka, and every log has its `trace_id`.
 
 ## Running it
 
@@ -19,7 +70,17 @@ Requires Go 1.27 and Docker with Compose. One command builds and starts everythi
 make up
 ```
 
-Place an order and follow it:
+Then watch an order from start to end:
+
+```sh
+make demo
+```
+
+It creates an order and prints the link of its page and, after it, the link of the menu. The driver goes to the restaurant, then to the customer, and the page warns once when they are arriving. `SIM_SPEEDUP=1 make demo` drives at the speed of a real motorcycle.
+
+`make down` stops everything and `make clean` also deletes the data.
+
+### Using the API
 
 ```sh
 TOKEN=$(make -s token)
@@ -36,16 +97,9 @@ curl -i localhost:8080/orders \
 curl localhost:8080/orders/<id> -H "Authorization: Bearer $TOKEN"
 ```
 
-The dashboard at <http://localhost:3000/d/larica> shows consumer lag, saga duration, compensation rate and dead letters.
-The one at <http://localhost:3000/d/larica-realtime> shows the latency from a driver's ping to the customer, who is connected, the pings by result, the time to assign a driver and the orders that are stuck.
+`POST /orders/<id>/cancel` cancels it until the restaurant accepts. The menus are public, on <http://localhost:8081/restaurants>. `make token` also takes `CUSTOMER=name`, `DRIVER=name` or `RESTAURANT=id`.
 
-To see the trace of an order, open <http://localhost:3000/d/larica-traces>, type its ID, click the trace ID and choose *Show the trace below*. Traces reach Grafana Tempo about 10 seconds after the fact.
-
-`make token` also takes `CUSTOMER=name`, `DRIVER=name` or `RESTAURANT=id`.
-
-### Answer as the restaurant
-
-The menus are public, on <http://localhost:8081/restaurants>. Order asks Restaurant for the price of each item when the order is created, so a new price is for the next orders. With Restaurant down, a new order gets 503. The restaurants of the demonstration answer by themselves. To answer by hand:
+The restaurants of the demonstration answer by themselves. To answer by hand:
 
 ```sh
 RESTAURANT_AUTO_ANSWER=false make up
@@ -55,83 +109,63 @@ curl "localhost:8081/restaurants/burger-house/orders?status=pending" -H "Authori
 curl -X POST localhost:8081/restaurants/burger-house/orders/<id>/accept -H "Authorization: Bearer $TOKEN"
 ```
 
-### Order on the page
+### Observability
 
-`make demo` also prints a link that ends in `#token=...`, without an order. It opens the menu: choose the restaurant and the items, tap the map to move the delivery address, and the same page follows the order. The same link can be built by hand, with `make -s token`:
+| Dashboard | What it shows |
+| --- | --- |
+| <http://localhost:3000/d/larica> | Consumer lag, saga duration, compensation rate and dead letters |
+| <http://localhost:3000/d/larica-realtime> | Latency from a driver's ping to the customer, who is connected, pings by result, time to assign and stuck orders |
+| <http://localhost:3000/d/larica-traces> | The trace of one order: type its ID, click the trace ID and choose *Show the trace below* |
 
-```
-http://localhost:8082/tracking/#token=<token>
-```
+## The web app
 
-The page calls Order and Restaurant from the browser, which only those two allow for the origin in `WEB_ORIGIN`. What the customer is told along the way is in `docker compose logs notification`: there is no e-mail, the provider is simulated.
+A mobile-first page served by the gateway, in Portuguese: pick a restaurant, fill the cart, set the delivery address on the map and follow the driver live. It is plain HTML, CSS and JavaScript with a vendored Leaflet, without a framework or a build step. Updates arrive by [server-sent events](docs/adr/0007-sse.md), not WebSocket.
 
-### Watch the driver
+The link is `http://localhost:8082/tracking/#token=<token>`, built from `make -s token`. The part after `#` never reaches the server.
 
-```sh
-make demo
-```
+<!-- The pictures are still to be taken. They need Go, Node and a browser:
 
-It starts everything, with slower drivers than usual, creates an order and prints the link of its page (and, after it, the link of the menu). Open it in a browser: the driver goes to the restaurant, then to the customer, and the page warns once when they are arriving. The link has a token in the part after `#`, which never reaches the server.
+  cd test/web && npm ci && npx playwright install chromium && npx playwright test --config screenshots.config.js
 
-`SIM_SPEEDUP=1 make demo` drives at the speed of a real motorcycle.
+It writes to docs/images/. The background of the map comes from OpenStreetMap; TILES= leaves it out.
+Then uncomment the lines below.
 
-`POST /orders/<id>/cancel` cancels it until the restaurant accepts. `make down` stops everything and `make clean` also deletes the data.
+| Menu | Cart | Tracking | Arrival |
+| --- | --- | --- | --- |
+| ![Menu of a restaurant](docs/images/web-menu.png) | ![Cart](docs/images/web-cart.png) | ![Driver on the map](docs/images/web-tracking.png) | ![Arrival warning](docs/images/web-arrival.png) |
+-->
 
-## A real order, traced and measured
+<!-- A real order, traced and measured. After `make demo` is delivered, save a
+screenshot of /d/larica-traces as docs/images/trace.png. Then run
+`RESTAURANT_REJECT_RATE=0.3 make load-smoke`, save /d/larica (last 15 minutes) as
+docs/images/dashboard.png and uncomment:
 
-The two screenshots of this section are still to be taken.
-
-<!-- Uncomment each line once its file exists.
 ![The trace of one order across the services](docs/images/trace.png)
 ![The dashboard of the platform with orders going through it](docs/images/dashboard.png)
 -->
 
-To take them, on a machine with a browser:
+## Performance
 
-1. `make demo` starts everything and creates an order. Its ID is the `order=` part of the link it prints.
-2. Wait for the page of the link to say the order was delivered. Open <http://localhost:3000/d/larica-traces>, type the ID, click the trace ID and choose *Show the trace below*. Save the screenshot as `docs/images/trace.png`.
-3. `RESTAURANT_REJECT_RATE=0.3 make load-smoke` sends 150 orders, some of them refused, so that the compensation panel has data. Open <http://localhost:3000/d/larica>, choose the last 15 minutes and save the screenshot as `docs/images/dashboard.png`.
+**Local reference only.** One 4 CPU, 16 GiB machine ran the load generator, Kafka, Postgres and all services with Docker Compose. It does not prove anything about a server, which has not been measured yet.
 
-`make up` puts the restaurant back to accepting every order.
+| Orders/s | Drivers | p95 of `POST /orders` | Errors | Within limits |
+| --- | --- | --- | --- | --- |
+| 10 | 300 | 8 ms | 0% | yes |
+| 25 | 750 | 13 ms | 0% | yes |
+| 50 | 1500 | 24 ms | 0% | yes |
+| 100 | 3000 | 51 ms | 0% | no: the saturated machine could not generate 10% of the orders |
 
-## How it works
+With 3 orders/s, up to 5000 connected drivers stayed within every limit, with the p99 from a ping to the customer's stream at 0.1 s or less (network to the client not included). Method, resource usage and raw results are in the [load report](docs/CARGA.md) (Portuguese); `make load` repeats it.
 
-Order owns the saga. It publishes a command, waits for the reply and is the only service that changes the status of an order.
+## What is simulated
 
-```mermaid
-flowchart LR
-    client[Customer] -->|HTTP| order[Order]
-    client -->|HTTP: menus| restaurant
-    order -->|gRPC: prices| restaurant
-    order -->|orders| kafka[[Kafka]]
-    kafka -->|payments, restaurants, deliveries| order
-    kafka <--> payment[Payment]
-    kafka <--> restaurant["Restaurant"]
-    kafka <--> delivery["Delivery"]
-    drivers["Drivers (simulator)"] <-->|gRPC| delivery
-    delivery -->|positions| redis[(Redis)]
-    redis --> realtime["Real-time gateway"]
-    kafka --> realtime
-    kafka --> notification[Notification]
-    realtime -->|SSE| client
-```
-
-- **Outbox:** a change and its events are written in one transaction, and a relay publishes them in order. Nothing is lost while Kafka is down.
-- **Idempotent consumers:** each event is recorded in the transaction of its effect, so a repeated delivery changes nothing.
-- **Compensation:** a rejection, a timeout or a cancellation after the payment leads to a refund.
-- **Tracing:** an order is one OpenTelemetry trace, from the request to the delivery. It crosses Kafka inside the events, and every log has its `trace_id`.
-- **Isolation:** each service has its own database and user, without access to the others.
-
-## Status
-
-| Service | State |
+| Piece | Stand-in |
 | --- | --- |
-| Order | Done for M1: HTTP API, saga, deadlines and compensation |
-| Payment | Done: at most one charge and one refund per order, against a simulated provider |
-| Restaurant | Done: menus, prices over gRPC, and the answer to each order, by itself or over HTTP |
-| Delivery | Done: gives each order to the nearest free driver, and follows the pickup and the delivery |
-| Real-time gateway | Streams the status of an order and the position of its driver (SSE), and serves the tracking page |
-| Notification | Done: one notice of each kind per order, written to the log by a simulated provider |
+| Payment provider | Records charges and refunds; can decline, fail and lag |
+| Restaurant staff | Answer each order automatically, or by hand over HTTP |
+| Drivers | A process that moves them along recorded routes. The routes in the repository are synthetic (`make routes` records real ones from OSRM) |
+| Notifications | Written to the log: `docker compose logs notification` |
+| Login | Test JWTs made by `make token` |
 
 ## Breaking it
 
@@ -142,14 +176,28 @@ SIM_DRIVERS=0 make up               # there is never a driver
 docker compose stop payment         # orders wait, then go on or expire
 ```
 
-`make e2e` starts everything and runs scenarios like these, including one minute without Payment, every event delivered twice and a cancellation while the restaurant has not answered. It also follows orders on the page in a browser, restarting services during the delivery.
+`make chaos` injects one failure per test under load (killed services, Kafka, Postgres or Redis down, a cut network) and then checks the invariants: no order lost, no double charge, one refund per cancelled charge, nothing stuck. One of those runs found a real bug, written up in a [postmortem](docs/POSTMORTEM.md) (Portuguese).
 
 ## Development
 
 ```sh
 make lint test   # linters and tests, against real containers
-make e2e         # end-to-end scenarios, about 6 minutes; also needs Node and the Chromium of Playwright
+make web-test    # the page alone, without the system
+make e2e         # end-to-end scenarios, needs Node and the Chromium of Playwright
 make proto       # validates the contracts and regenerates gen/
 make sqlc        # regenerates the code of the SQL queries
 make help        # everything else
 ```
+
+The browser tests need it once: `cd test/web && npm ci && npx playwright install chromium`.
+
+To add a module or a service, follow [AGENTS.md](AGENTS.md) (Portuguese).
+
+## Documentation
+
+In Portuguese, indexed in [docs/](docs/README.md):
+
+- [Architecture](docs/ARQUITETURA.md): events, deadlines, races, real-time protocol and known limits
+- [Decision records](docs/README.md#adrs)
+- [Product requirements](docs/PRD.md)
+- [Load report](docs/CARGA.md) and [postmortem](docs/POSTMORTEM.md)
