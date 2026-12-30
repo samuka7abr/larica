@@ -138,20 +138,28 @@ func (h *Hub) Run(ctx context.Context) error {
 }
 
 // apply subscribes before it reads, so that no position is lost in between.
-func (h *Hub) apply(ctx context.Context, pubsub *redis.PubSub) error {
+// What it could not do stays marked, for the retry.
+func (h *Hub) apply(ctx context.Context, pubsub *redis.PubSub) (err error) {
 	var subscribe, unsubscribe []string
 	h.mu.Lock()
-	for channel := range h.changed {
+	changed, reads := h.changed, h.reads
+	h.changed, h.reads = map[string]struct{}{}, map[string]struct{}{}
+	for channel := range changed {
 		if h.followers[channel] != nil {
 			subscribe = append(subscribe, channel)
 		} else {
 			unsubscribe = append(unsubscribe, channel)
 		}
 	}
-	reads := slices.Collect(maps.Keys(h.reads))
-	clear(h.changed)
-	clear(h.reads)
 	h.mu.Unlock()
+	defer func() {
+		if err != nil {
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			maps.Copy(h.changed, changed)
+			maps.Copy(h.reads, reads)
+		}
+	}()
 
 	ctx, cancel := context.WithTimeout(ctx, commandTimeout)
 	defer cancel()
@@ -161,29 +169,20 @@ func (h *Hub) apply(ctx context.Context, pubsub *redis.PubSub) error {
 	}
 	if len(subscribe) > 0 {
 		if err := pubsub.Subscribe(ctx, subscribe...); err != nil {
-			h.mu.Lock()
-			defer h.mu.Unlock()
-			for _, channel := range subscribe {
-				h.changed[channel] = struct{}{} // for the retry
-			}
 			return err
 		}
 	}
 	if len(reads) == 0 {
 		return nil
 	}
-	values, err := h.redis.MGet(ctx, reads...).Result()
+	keys := slices.Collect(maps.Keys(reads))
+	values, err := h.redis.MGet(ctx, keys...).Result()
 	if err != nil {
-		h.mu.Lock()
-		defer h.mu.Unlock()
-		for _, channel := range reads {
-			h.reads[channel] = struct{}{} // for the retry
-		}
 		return err
 	}
 	for i, value := range values {
 		if text, ok := value.(string); ok { // not ok when there is none
-			h.deliver(reads[i], text, false)
+			h.deliver(keys[i], text, false)
 		}
 	}
 	return nil

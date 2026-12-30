@@ -3,8 +3,6 @@ package simulator
 import (
 	"time"
 
-	commonv1 "github.com/samuka7abr/larica/gen/larica/common/v1"
-	deliveryv1 "github.com/samuka7abr/larica/gen/larica/delivery/v1"
 	"github.com/samuka7abr/larica/internal/simulator/routes"
 )
 
@@ -41,30 +39,27 @@ func (d *driver) arrived(now time.Time) bool {
 	return d.speed*now.Sub(d.since).Seconds() >= routes.Length(d.path)
 }
 
-// assign follows what Delivery says, on connection and after each change.
-func (d *driver) assign(a *deliveryv1.Assignment, now time.Time) {
-	id := a.GetDeliveryId()
-	if id != "" && id == d.settled {
+// assign follows what Delivery says, on connection and after each change. A nil
+// assignment means that there is nothing to do.
+func (d *driver) assign(next *delivery, now time.Time) {
+	if next != nil && next.id == d.settled {
 		return
 	}
 	d.settled = ""
 	switch {
-	case id == "":
+	case next == nil:
 		if d.delivery != nil { // cancelled, or given to another driver
 			d.delivery = nil
 			d.stop(now)
 		}
-	case d.delivery == nil || d.delivery.id != id:
-		d.delivery = &delivery{
-			id: id, orderID: a.GetOrderId(), pickedUp: a.GetPickedUp(),
-			pickup: point(a.GetPickup()), dropoff: point(a.GetDropoff()),
-		}
-		to := d.delivery.pickup
-		if d.delivery.pickedUp {
-			to = d.delivery.dropoff
+	case d.delivery == nil || d.delivery.id != next.id:
+		d.delivery = next
+		to := next.pickup
+		if next.pickedUp {
+			to = next.dropoff
 		}
 		d.head(to, now)
-	case a.GetPickedUp() && !d.delivery.pickedUp:
+	case next.pickedUp && !d.delivery.pickedUp:
 		d.pickedUp(now)
 	}
 }
@@ -86,8 +81,4 @@ func (d *driver) head(to routes.Point, now time.Time) {
 
 func (d *driver) stop(now time.Time) {
 	d.path, d.since, d.heard = []routes.Point{d.position(now)}, now, false
-}
-
-func point(p *commonv1.GeoPoint) routes.Point {
-	return routes.Point{Latitude: p.GetLatitude(), Longitude: p.GetLongitude()}
 }
