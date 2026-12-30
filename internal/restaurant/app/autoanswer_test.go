@@ -12,6 +12,8 @@ import (
 	"github.com/samuka7abr/larica/internal/platform/testenv"
 	"github.com/samuka7abr/larica/internal/restaurant"
 	"github.com/samuka7abr/larica/internal/restaurant/app"
+	"github.com/samuka7abr/larica/internal/restaurant/events"
+	"github.com/samuka7abr/larica/internal/restaurant/postgres"
 )
 
 // drain answers until there is nothing left to answer.
@@ -39,6 +41,20 @@ func TestAnswersAfterTheDelay(t *testing.T) {
 
 	a.clock = now.Add(10 * time.Second)
 	drain(t, auto)
+	a.assert(orderID, "accepted", 1)
+}
+
+// The deadline can pass while an order is being answered: what counts is the
+// time at which it was picked.
+func TestAnswersWithTheTimeAtWhichItPickedTheOrder(t *testing.T) {
+	a := newAnswering(t)
+	orderID := a.ask()
+	calls := 0
+	slow := app.NewApprovals(a.pool, postgres.NewStore(a.pool), events.Encode, uuid.New, func() time.Time {
+		calls++
+		return now.Add(time.Duration(calls-1) * time.Hour)
+	})
+	drain(t, app.NewAutoAnswer(slow, 0, 0))
 	a.assert(orderID, "accepted", 1)
 }
 

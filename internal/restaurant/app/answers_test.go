@@ -14,6 +14,7 @@ import (
 	"github.com/samuka7abr/larica/internal/platform/testenv"
 	"github.com/samuka7abr/larica/internal/restaurant"
 	"github.com/samuka7abr/larica/internal/restaurant/app"
+	"github.com/samuka7abr/larica/internal/restaurant/events"
 	"github.com/samuka7abr/larica/internal/restaurant/postgres"
 )
 
@@ -32,7 +33,7 @@ func newAnswering(t *testing.T) *answering {
 		t.Fatal(err)
 	}
 	a := &answering{menu: app.NewMenu(postgres.NewStore(pool)), clock: now}
-	a.fixture = &fixture{t: t, pool: pool, approvals: app.NewApprovals(pool, uuid.New, func() time.Time { return a.clock })}
+	a.fixture = &fixture{t: t, pool: pool, approvals: app.NewApprovals(pool, postgres.NewStore(pool), events.Encode, uuid.New, func() time.Time { return a.clock })}
 	return a
 }
 

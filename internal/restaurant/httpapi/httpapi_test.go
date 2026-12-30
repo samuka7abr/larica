@@ -15,6 +15,7 @@ import (
 	"github.com/samuka7abr/larica/internal/platform/auth"
 	"github.com/samuka7abr/larica/internal/platform/testenv"
 	"github.com/samuka7abr/larica/internal/restaurant/app"
+	"github.com/samuka7abr/larica/internal/restaurant/events"
 	"github.com/samuka7abr/larica/internal/restaurant/httpapi"
 	"github.com/samuka7abr/larica/internal/restaurant/postgres"
 )
@@ -67,7 +68,7 @@ func newServer(t *testing.T) *server {
 		t.Fatal(err)
 	}
 	menu := app.NewMenu(postgres.NewStore(pool))
-	approvals := app.NewApprovals(pool, uuid.New, time.Now)
+	approvals := app.NewApprovals(pool, postgres.NewStore(pool), events.Encode, uuid.New, time.Now)
 	return &server{
 		t: t, handler: httpapi.New(menu, approvals, tokens), secret: secret, tokens: tokens,
 		pool: pool, catalog: menu, approvals: approvals,

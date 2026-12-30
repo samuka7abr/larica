@@ -7,16 +7,24 @@ import (
 	"slices"
 
 	"github.com/samuka7abr/larica/internal/restaurant"
-	"github.com/samuka7abr/larica/internal/restaurant/postgres"
 )
+
+// MenuStore is what the menus need from the storage.
+type MenuStore interface {
+	Restaurants(ctx context.Context) ([]restaurant.Restaurant, error)
+	Menu(ctx context.Context, restaurantID string) (restaurant.Menu, error)
+	Quote(ctx context.Context, restaurantID string, itemIDs []string) (restaurant.Menu, error)
+	SaveRestaurant(ctx context.Context, r restaurant.Restaurant) error
+	SaveItem(ctx context.Context, restaurantID string, item restaurant.Item) error
+}
 
 // Menu reads and changes what the restaurants sell.
 type Menu struct {
-	store *postgres.Store
+	store MenuStore
 }
 
 // NewMenu uses the given storage.
-func NewMenu(store *postgres.Store) *Menu { return &Menu{store: store} }
+func NewMenu(store MenuStore) *Menu { return &Menu{store: store} }
 
 // Restaurants returns all of them.
 func (m *Menu) Restaurants(ctx context.Context) ([]restaurant.Restaurant, error) {

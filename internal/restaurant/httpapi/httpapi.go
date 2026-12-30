@@ -68,11 +68,29 @@ func decode(w http.ResponseWriter, r *http.Request, v any) bool {
 	return true
 }
 
+// refusals are the errors that the caller is told about.
+var refusals = []struct {
+	err    error
+	status int
+	code   string
+}{
+	{restaurant.ErrNotFound, http.StatusNotFound, "not_found"},
+	{restaurant.ErrOrderNotFound, http.StatusNotFound, "not_found"},
+	{restaurant.ErrExpired, http.StatusConflict, "expired"},
+	{restaurant.ErrAnswered, http.StatusConflict, "already_answered"},
+	{restaurant.ErrCancelled, http.StatusConflict, "cancelled"},
+	{restaurant.ErrCannotPrepare, http.StatusConflict, "item_unavailable"},
+}
+
 func fail(ctx context.Context, w http.ResponseWriter, err error) {
+	for _, refusal := range refusals {
+		if errors.Is(err, refusal.err) {
+			writeError(w, refusal.status, refusal.code, refusal.err.Error())
+			return
+		}
+	}
 	var invalid *restaurant.ValidationError
 	switch {
-	case errors.Is(err, restaurant.ErrNotFound):
-		writeError(w, http.StatusNotFound, "not_found", err.Error())
 	case errors.As(err, &invalid):
 		writeError(w, http.StatusUnprocessableEntity, "invalid_menu", invalid.Error())
 	default:

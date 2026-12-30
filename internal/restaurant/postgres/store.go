@@ -61,9 +61,9 @@ func (s *Store) Quote(ctx context.Context, restaurantID string, itemIDs []string
 	return readMenu(ctx, s.queries, sqlcgen.ReadMenuParams{RestaurantID: restaurantID, Ids: itemIDs})
 }
 
-// ReadQuote is Store.Quote inside a transaction.
-func ReadQuote(ctx context.Context, tx pgx.Tx, restaurantID string, itemIDs []string) (restaurant.Menu, error) {
-	return readMenu(ctx, sqlcgen.New(tx), sqlcgen.ReadMenuParams{RestaurantID: restaurantID, Ids: itemIDs})
+// ReadQuote is Quote inside a transaction.
+func (s *Store) ReadQuote(ctx context.Context, tx pgx.Tx, restaurantID string, itemIDs []string) (restaurant.Menu, error) {
+	return readMenu(ctx, s.queries.WithTx(tx), sqlcgen.ReadMenuParams{RestaurantID: restaurantID, Ids: itemIDs})
 }
 
 func readMenu(ctx context.Context, queries *sqlcgen.Queries, params sqlcgen.ReadMenuParams) (restaurant.Menu, error) {

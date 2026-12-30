@@ -11,7 +11,6 @@ import (
 
 	"github.com/samuka7abr/larica/internal/platform/backoff"
 	"github.com/samuka7abr/larica/internal/restaurant"
-	"github.com/samuka7abr/larica/internal/restaurant/postgres"
 )
 
 // How often an idle loop looks for orders.
@@ -53,7 +52,7 @@ func (a *AutoAnswer) Next(ctx context.Context) (bool, error) {
 	var answered bool
 	err := pgx.BeginFunc(ctx, a.approvals.pool, func(tx pgx.Tx) error {
 		now := a.approvals.now()
-		approval, err := postgres.LockNextPending(ctx, tx, now, now.Add(-a.delay))
+		approval, err := a.approvals.store.LockNextPending(ctx, tx, now, now.Add(-a.delay))
 		if errors.Is(err, restaurant.ErrOrderNotFound) {
 			return nil
 		}
@@ -63,7 +62,7 @@ func (a *AutoAnswer) Next(ctx context.Context) (bool, error) {
 		if rand.Float64() < a.rejectRate { //nolint:gosec // a demo does not need to be unpredictable
 			answered, err = approval.Reject(restaurant.TooBusy, now)
 		} else {
-			answered, err = a.approvals.acceptOrRefuse(ctx, tx, &approval)
+			answered, err = a.approvals.acceptOrRefuse(ctx, tx, &approval, now)
 		}
 		if err != nil || !answered {
 			return err
