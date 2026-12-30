@@ -6,6 +6,8 @@ import (
 	"os"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/samuka7abr/larica/internal/platform/auth"
 	"github.com/samuka7abr/larica/internal/platform/consumer"
 	"github.com/samuka7abr/larica/internal/platform/redis"
@@ -85,7 +87,8 @@ func serve(ctx context.Context, c config, ready func()) error {
 				return ctx.Err()
 			case <-caughtUp:
 			}
-			handler := httpapi.New(ctx, orders, hub, tokens, time.Now, httpapi.DefaultTiming, httpapi.WithPage(page))
+			follow := func(order uuid.UUID) httpapi.Follower { return hub.Follow(order) }
+			handler := httpapi.New(ctx, orders, follow, tokens, time.Now, httpapi.DefaultTiming, httpapi.WithPage(page))
 			return service.ServeHTTP(ctx, c.address, handler, ready)
 		},
 	)
