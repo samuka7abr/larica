@@ -2,12 +2,16 @@
 BUF ?= go run github.com/bufbuild/buf/cmd/buf@v1.76.0
 SQLC ?= go run github.com/sqlc-dev/sqlc/cmd/sqlc@v1.32.0
 GOLANGCI_LINT ?= go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
+GOVULNCHECK ?= go run golang.org/x/vuln/cmd/govulncheck@v1.11.0
 
 # Contracts are compared with this branch.
 BREAKING_AGAINST ?= .git\#branch=origin/main
 
 # What "make load-compare" compares with.
 BASE ?= origin/main
+
+# How long "make fuzz" looks for a failure.
+FUZZ_TIME ?= 30s
 
 # Owner of the token printed by "make token".
 CUSTOMER ?= alice
@@ -39,9 +43,17 @@ lint: ## Roda os linters
 	go vet ./...
 	$(GOLANGCI_LINT) run --build-tags e2e,chaos
 
+.PHONY: vuln
+vuln: ## Procura vulnerabilidades conhecidas que o código alcança
+	$(GOVULNCHECK) ./...
+
 .PHONY: test
 test: ## Roda todos os testes (precisa do Docker)
 	go test -race ./...
+
+.PHONY: fuzz
+fuzz: ## Procura uma sequência de mensagens que quebre a saga
+	go test -run '^$$' -fuzz '^FuzzSaga$$' -fuzztime $(FUZZ_TIME) ./test/fuzz
 
 .PHONY: web-test
 web-test: ## Testa a página de acompanhamento (precisa do Node e de um Chromium)
