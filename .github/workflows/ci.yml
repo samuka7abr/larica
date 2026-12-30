@@ -106,6 +106,23 @@ jobs:
       - if: failure()
         run: docker compose logs --tail 200
 
+  # Builds the target branch and the change on the same runner and gives both
+  # the same load: how fast a runner is does not matter, only the difference.
+  # Only a pull request has something to compare with.
+  latency:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The checkout is a merge commit: its first parent is the target.
+          fetch-depth: 2
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: make load-compare BASE=HEAD^1
+
   # Builds and scans the image of each service. It runs on pull requests too and
   # has no permission to publish.
   images:
