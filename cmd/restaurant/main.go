@@ -99,7 +99,7 @@ func run(ctx context.Context, ready func()) error {
 	newID := func() uuid.UUID { return uuid.Must(uuid.NewV7()) }
 	store := pg.NewStore(pool)
 	menu := app.NewMenu(store)
-	approvals := app.NewApprovals(pool, store, events.Encode, newID, time.Now)
+	approvals := app.NewApprovals(store, newID, time.Now)
 	// Ready once both APIs accept connections.
 	var listening atomic.Int32
 	listens := func() {
@@ -107,7 +107,7 @@ func run(ctx context.Context, ready func()) error {
 			ready()
 		}
 	}
-	route := events.Route(approvals)
+	route := events.Route(approvals, pg.In)
 	var autoAnswer *app.AutoAnswer
 	if c.autoAnswer {
 		autoAnswer = app.NewAutoAnswer(approvals, c.autoDelay, c.rejectRate)

@@ -12,17 +12,18 @@ import (
 
 	ordersv1 "github.com/samuka7abr/larica/gen/larica/events/orders/v1"
 	"github.com/samuka7abr/larica/internal/platform/consumer"
+	"github.com/samuka7abr/larica/internal/restaurant/app"
 	"github.com/samuka7abr/larica/internal/restaurant/domain"
 )
 
 type spy struct{ requested []domain.Approval }
 
-func (s *spy) Requested(_ context.Context, _ pgx.Tx, approval domain.Approval) error {
+func (s *spy) Requested(_ context.Context, _ app.Tx, approval domain.Approval) error {
 	s.requested = append(s.requested, approval)
 	return nil
 }
 
-func (s *spy) Cancelled(context.Context, pgx.Tx, uuid.UUID) error { return nil }
+func (s *spy) Cancelled(context.Context, app.Tx, uuid.UUID) error { return nil }
 
 func TestInvalidRequestsAreNotApprovals(t *testing.T) {
 	for name, spoil := range map[string]func(*ordersv1.RestaurantApprovalRequested){
@@ -36,7 +37,7 @@ func TestInvalidRequestsAreNotApprovals(t *testing.T) {
 		}
 		spoil(request)
 		service := &spy{}
-		err := handler(service)(t.Context(), nil, consumer.Metadata{OrderID: uuid.New()}, &ordersv1.OrderEvent{
+		err := handler(service, func(pgx.Tx) app.Tx { return nil })(t.Context(), nil, consumer.Metadata{OrderID: uuid.New()}, &ordersv1.OrderEvent{
 			Payload: &ordersv1.OrderEvent_RestaurantApprovalRequested{RestaurantApprovalRequested: request},
 		})
 		if !errors.Is(err, consumer.ErrInvalid) || len(service.requested) != 0 {

@@ -5,10 +5,6 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgxpool"
-
-	commonv1 "github.com/samuka7abr/larica/gen/larica/common/v1"
-	"github.com/samuka7abr/larica/internal/notification/adapters/pg"
 	"github.com/samuka7abr/larica/internal/notification/domain"
 	"github.com/samuka7abr/larica/internal/platform/backoff"
 	"github.com/samuka7abr/larica/internal/platform/telemetry"
@@ -27,15 +23,15 @@ const (
 // Sender delivers the recorded notices, one order at a time and each order in
 // the sequence of its life.
 type Sender struct {
-	pool     *pgxpool.Pool
-	provider domain.Provider
+	queue    Queue
+	provider Provider
 	now      func() time.Time
 	wake     backoff.Signal
 }
 
 // NewSender receives the provider and the clock.
-func NewSender(pool *pgxpool.Pool, provider domain.Provider, now func() time.Time) *Sender {
-	return &Sender{pool: pool, provider: provider, now: now, wake: backoff.NewSignal()}
+func NewSender(queue Queue, provider Provider, now func() time.Time) *Sender {
+	return &Sender{queue: queue, provider: provider, now: now, wake: backoff.NewSignal()}
 }
 
 // SendNext sends the pending notices of one order that is due. It returns false
@@ -44,7 +40,7 @@ func NewSender(pool *pgxpool.Pool, provider domain.Provider, now func() time.Tim
 func (s *Sender) SendNext(ctx context.Context) (bool, error) {
 	// Postgres keeps microseconds, and the lease is compared when it is given back.
 	now := s.now().Truncate(time.Microsecond)
-	order, found, err := pg.ClaimOrder(ctx, s.pool, now, now.Add(Lease))
+	order, found, err := s.queue.ClaimOrder(ctx, now, now.Add(Lease))
 	if err != nil || !found {
 		return false, err
 	}
@@ -53,21 +49,21 @@ func (s *Sender) SendNext(ctx context.Context) (bool, error) {
 	return true, s.send(batch, order)
 }
 
-func (s *Sender) send(ctx context.Context, order pg.Order) error {
+func (s *Sender) send(ctx context.Context, order Order) error {
 	var sent, recorded int
 	for _, n := range order.Notices {
 		recorded = max(recorded, n.Step)
-		if n.State == pg.Sent {
+		if n.State == Sent {
 			sent = max(sent, n.Step)
 		}
 	}
 	for _, n := range order.Notices {
-		if n.State != pg.Pending {
+		if n.State != Pending {
 			continue
 		}
 		log := slog.With("order_id", order.ID, "kind", n.Kind)
 		if domain.Overtaken(n.Notice, sent, recorded) {
-			if err := pg.Mark(ctx, s.pool, order.ID, n.Kind, pg.Skipped, s.now()); err != nil {
+			if err := s.queue.Mark(ctx, order.ID, n.Kind, Skipped, s.now()); err != nil {
 				return err
 			}
 			count(n.Kind, resultSkipped)
@@ -79,9 +75,9 @@ func (s *Sender) send(ctx context.Context, order pg.Order) error {
 			delay := retryDelay(order.Attempts)
 			log.WarnContext(ctx, "notice not sent, trying again later", "error", err, "delay", delay)
 			// The time of the batch may be the one that ran out.
-			return pg.Release(context.WithoutCancel(ctx), s.pool, order, s.now().Add(delay), order.Attempts+1)
+			return s.queue.Release(context.WithoutCancel(ctx), order, s.now().Add(delay), order.Attempts+1)
 		}
-		if err := pg.Mark(ctx, s.pool, order.ID, n.Kind, pg.Sent, s.now()); err != nil {
+		if err := s.queue.Mark(ctx, order.ID, n.Kind, Sent, s.now()); err != nil {
 			return err
 		}
 		sent = max(sent, n.Step)
@@ -89,12 +85,12 @@ func (s *Sender) send(ctx context.Context, order pg.Order) error {
 		log.InfoContext(ctx, "notice sent")
 	}
 	// Due again at once: a notice may have been recorded while this one was busy.
-	return pg.Release(ctx, s.pool, order, s.now(), 0)
+	return s.queue.Release(ctx, order, s.now(), 0)
 }
 
 // deliver sends one notice within the trace of the event that caused it.
-func (s *Sender) deliver(ctx context.Context, order pg.Order, n pg.Notice) (err error) {
-	ctx = telemetry.Extract(ctx, &commonv1.EventMetadata{Traceparent: n.Trace.Parent, Tracestate: n.Trace.State})
+func (s *Sender) deliver(ctx context.Context, order Order, n Notice) (err error) {
+	ctx = telemetry.Continue(ctx, n.Trace.Parent, n.Trace.State)
 	ctx, span := telemetry.Start(ctx, "notification send "+string(n.Kind))
 	defer func() { telemetry.End(span, err) }()
 	return s.provider.Send(ctx, domain.Message{

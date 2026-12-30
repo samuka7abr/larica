@@ -14,6 +14,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/samuka7abr/larica/internal/delivery/adapters/pg"
 	"github.com/samuka7abr/larica/internal/delivery/adapters/positions"
 	"github.com/samuka7abr/larica/internal/delivery/app"
 	"github.com/samuka7abr/larica/internal/delivery/domain"
@@ -51,7 +52,7 @@ type assignment struct {
 func newAssignment(t *testing.T, server *testenv.Redis) *assignment {
 	t.Helper()
 	f := &assignment{fixture: newFixture(t), clock: &clock{now: time.Now()}, redis: server}
-	f.service = app.NewService(f.pool, timeouts, uuid.New, f.clock.Now)
+	f.service = app.NewService(pg.NewStore(f.pool), timeouts, uuid.New, f.clock.Now)
 	f.index = positions.NewIndex(server.Client(t))
 	f.assigner = app.NewAssigner(f.service, f.index)
 	return f
@@ -60,7 +61,7 @@ func newAssignment(t *testing.T, server *testenv.Redis) *assignment {
 // instance has nothing in common with the others but the servers.
 func (f *assignment) instance() *app.Assigner {
 	pool := testenv.Pool(f.t, f.pool.Config().ConnString())
-	service := app.NewService(pool, timeouts, uuid.New, f.clock.Now)
+	service := app.NewService(pg.NewStore(pool), timeouts, uuid.New, f.clock.Now)
 	return app.NewAssigner(service, positions.NewIndex(f.redis.Client(f.t)))
 }
 
@@ -77,7 +78,7 @@ func (f *assignment) put(driver string, location domain.Location) error {
 	if err := f.redis.Client(f.t).Del(f.t.Context(), "driver:"+driver).Err(); err != nil {
 		return err
 	}
-	_, err := f.index.Store(f.t.Context(), positions.Update{
+	_, err := f.index.Store(f.t.Context(), app.Update{
 		DriverID: driver, Position: domain.Position{Location: location, RecordedAt: f.clock.Now()}, Available: true,
 	})
 	return err

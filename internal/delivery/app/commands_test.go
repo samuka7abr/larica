@@ -160,14 +160,14 @@ func TestDriverWhoLostTheDeliveryIsTold(t *testing.T) {
 	d = f.create()
 	f.assign(d, "ana")
 	err := pgx.BeginFunc(t.Context(), f.pool, func(tx pgx.Tx) error {
-		late, err := pg.Lock(t.Context(), tx, d.ID)
+		late, err := pg.In(tx).Lock(t.Context(), d.ID)
 		if err != nil {
 			return err
 		}
 		if _, err := late.TakeBack(late.Deadline); err != nil {
 			return err
 		}
-		return pg.Update(t.Context(), tx, late)
+		return pg.In(tx).Update(t.Context(), late)
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -200,7 +200,7 @@ func TestPickupAndCancellationAtTheSameTime(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := pg.Lock(t.Context(), holder, d.ID); err != nil {
+		if _, err := pg.In(holder).Lock(t.Context(), d.ID); err != nil {
 			t.Fatal(err)
 		}
 		pickup, cancellation := make(chan error, 1), make(chan error, 1)

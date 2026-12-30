@@ -8,10 +8,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/jackc/pgx/v5"
-
-	"github.com/samuka7abr/larica/internal/delivery/adapters/pg"
-	"github.com/samuka7abr/larica/internal/delivery/adapters/positions"
 	"github.com/samuka7abr/larica/internal/delivery/domain"
 	"github.com/samuka7abr/larica/internal/platform/backoff"
 )
@@ -34,13 +30,13 @@ const (
 // one, and they share the work through Postgres.
 type Assigner struct {
 	service *Service
-	index   *positions.Index
+	index   Index
 	redis   outage
 	wake    backoff.Signal
 }
 
 // NewAssigner uses the clock of the service.
-func NewAssigner(service *Service, index *positions.Index) *Assigner {
+func NewAssigner(service *Service, index Index) *Assigner {
 	return &Assigner{service: service, index: index, wake: backoff.NewSignal(), redis: outage{
 		lost: "no driver can be found without Redis", back: "Redis is answering again",
 	}}
@@ -104,7 +100,7 @@ type round struct {
 
 // reserve takes a due delivery, so that no other search takes it for a while.
 func (a *Assigner) reserve(ctx context.Context, round *round) (domain.Delivery, error) {
-	return pg.ReserveSearch(ctx, a.service.pool, round.started, a.service.timestamp().Add(attemptInterval))
+	return a.service.store.ReserveSearch(ctx, round.started, a.service.timestamp().Add(attemptInterval))
 }
 
 // search handles what reserve returned, and then one due delivery after another
@@ -202,8 +198,8 @@ func (a *Assigner) offer(ctx context.Context, round *round, d domain.Delivery, d
 func (a *Assigner) takeBackLate(ctx context.Context) error {
 	for {
 		var late domain.Delivery
-		err := pgx.BeginFunc(ctx, a.service.pool, func(tx pgx.Tx) (err error) {
-			late, err = pg.LockLatePickup(ctx, tx, a.service.timestamp())
+		err := a.service.store.InTx(ctx, func(tx Tx) (err error) {
+			late, err = tx.LockLatePickup(ctx, a.service.timestamp())
 			if err != nil {
 				return err
 			}

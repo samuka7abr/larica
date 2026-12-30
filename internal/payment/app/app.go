@@ -9,14 +9,9 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 
-	"github.com/samuka7abr/larica/internal/payment/adapters/events"
-	"github.com/samuka7abr/larica/internal/payment/adapters/pg"
 	"github.com/samuka7abr/larica/internal/payment/domain"
 	"github.com/samuka7abr/larica/internal/platform/backoff"
-	"github.com/samuka7abr/larica/internal/platform/consumer"
-	"github.com/samuka7abr/larica/internal/platform/outbox"
 )
 
 const (
@@ -29,18 +24,18 @@ const (
 // consumer: if anything fails after the provider answered, everything is
 // rolled back and the next attempt repeats the call with the same key.
 type Service struct {
-	provider domain.Provider
+	provider Provider
 	newID    func() uuid.UUID
 	now      func() time.Time
 }
 
 // NewService receives the clock and the generator of payment and event IDs.
-func NewService(provider domain.Provider, newID func() uuid.UUID, now func() time.Time) *Service {
+func NewService(provider Provider, newID func() uuid.UUID, now func() time.Time) *Service {
 	return &Service{provider: provider, newID: newID, now: now}
 }
 
 // Charge charges an order at most once, whatever the number of requests.
-func (s *Service) Charge(ctx context.Context, tx pgx.Tx, orderID uuid.UUID, customerID string, amountCents int64) error {
+func (s *Service) Charge(ctx context.Context, tx Tx, orderID uuid.UUID, customerID string, amountCents int64) error {
 	p := domain.Payment{
 		ID:          s.newID(),
 		OrderID:     orderID,
@@ -48,7 +43,7 @@ func (s *Service) Charge(ctx context.Context, tx pgx.Tx, orderID uuid.UUID, cust
 		AmountCents: amountCents,
 		Status:      domain.StatusPending,
 	}
-	inserted, err := pg.Insert(ctx, tx, p, s.now())
+	inserted, err := tx.Insert(ctx, p, s.now())
 	if err != nil {
 		return err
 	}
@@ -100,11 +95,11 @@ func (s *Service) askCharge(ctx context.Context, orderID uuid.UUID, amountCents 
 
 // Refund returns the money of an approved payment at most once. It never gives
 // up: any failure makes the consumer try again.
-func (s *Service) Refund(ctx context.Context, tx pgx.Tx, orderID uuid.UUID, amountCents int64) error {
-	p, err := pg.Lock(ctx, tx, orderID)
-	if errors.Is(err, pg.ErrNotFound) {
+func (s *Service) Refund(ctx context.Context, tx Tx, orderID uuid.UUID, amountCents int64) error {
+	p, err := tx.Lock(ctx, orderID)
+	if errors.Is(err, domain.ErrNotFound) {
 		// Order asks for the charge first, and in the same partition.
-		return fmt.Errorf("%w: refund of an order that was never charged", consumer.ErrInvalid)
+		return fmt.Errorf("%w: the order was never charged", domain.ErrInvalidRefund)
 	}
 	if err != nil {
 		return err
@@ -114,9 +109,9 @@ func (s *Service) Refund(ctx context.Context, tx pgx.Tx, orderID uuid.UUID, amou
 		slog.InfoContext(ctx, "order already refunded, request ignored", "order_id", orderID)
 		return nil
 	case p.Status != domain.StatusApproved:
-		return fmt.Errorf("%w: refund of a %s payment", consumer.ErrInvalid, p.Status)
+		return fmt.Errorf("%w: the payment is %s", domain.ErrInvalidRefund, p.Status)
 	case p.AmountCents != amountCents:
-		return fmt.Errorf("%w: refund of %d cents for a payment of %d", consumer.ErrInvalid, amountCents, p.AmountCents)
+		return fmt.Errorf("%w: %d cents for a payment of %d", domain.ErrInvalidRefund, amountCents, p.AmountCents)
 	}
 
 	asking, cancel := context.WithTimeout(ctx, providerTimeout)
@@ -128,18 +123,15 @@ func (s *Service) Refund(ctx context.Context, tx pgx.Tx, orderID uuid.UUID, amou
 	return s.save(ctx, tx, p, domain.Refunded{PaymentID: p.ID, AmountCents: amountCents})
 }
 
-func (s *Service) save(ctx context.Context, tx pgx.Tx, p domain.Payment, event domain.Event) error {
+func (s *Service) save(ctx context.Context, tx Tx, p domain.Payment, event domain.Event) error {
 	now := s.now()
-	if err := pg.Update(ctx, tx, p, now); err != nil {
+	if err := tx.Update(ctx, p, now); err != nil {
 		return err
 	}
-	message, err := events.Encode(ctx, s.newID(), p.OrderID, now, event)
-	if err != nil {
+	id := s.newID()
+	if err := tx.Publish(ctx, id, p.OrderID, now, event); err != nil {
 		return err
 	}
-	if err := outbox.Write(ctx, tx, message); err != nil {
-		return err
-	}
-	slog.InfoContext(ctx, "payment "+string(p.Status), "order_id", p.OrderID, "event_id", message.EventID)
+	slog.InfoContext(ctx, "payment "+string(p.Status), "order_id", p.OrderID, "event_id", id)
 	return nil
 }

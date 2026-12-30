@@ -61,8 +61,8 @@ func run(ctx context.Context, ready func()) error {
 	}
 	defer sending.Close()
 
-	sender := app.NewSender(sending, simulator, time.Now)
-	routes := events.Routes(app.NewNotices(maxAge, time.Now))
+	sender := app.NewSender(pg.NewQueue(sending), simulator, time.Now)
+	routes := events.Routes(app.NewNotices(maxAge, time.Now), pg.In)
 	for i := range routes {
 		routes[i] = routes[i].AfterCommit(sender.Wake)
 	}

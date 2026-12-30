@@ -7,8 +7,6 @@ import (
 	"math/rand/v2"
 	"time"
 
-	"github.com/jackc/pgx/v5"
-
 	"github.com/samuka7abr/larica/internal/platform/backoff"
 	"github.com/samuka7abr/larica/internal/restaurant/domain"
 )
@@ -54,9 +52,9 @@ func (a *AutoAnswer) Run(ctx context.Context) error {
 // Instances running together take different orders.
 func (a *AutoAnswer) Next(ctx context.Context) (bool, error) {
 	var answered bool
-	err := pgx.BeginFunc(ctx, a.approvals.pool, func(tx pgx.Tx) error {
+	err := a.approvals.store.InTx(ctx, func(tx Tx) error {
 		now := a.approvals.now()
-		approval, err := a.approvals.store.LockNextPending(ctx, tx, now, now.Add(-a.delay))
+		approval, err := tx.LockNextPending(ctx, now, now.Add(-a.delay))
 		if errors.Is(err, domain.ErrOrderNotFound) {
 			return nil
 		}

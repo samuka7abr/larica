@@ -13,6 +13,7 @@ import (
 	commonv1 "github.com/samuka7abr/larica/gen/larica/common/v1"
 	deliveriesv1 "github.com/samuka7abr/larica/gen/larica/events/deliveries/v1"
 	ordersv1 "github.com/samuka7abr/larica/gen/larica/events/orders/v1"
+	"github.com/samuka7abr/larica/internal/delivery/app"
 	"github.com/samuka7abr/larica/internal/delivery/domain"
 	"github.com/samuka7abr/larica/internal/platform/consumer"
 	"github.com/samuka7abr/larica/internal/platform/outbox"
@@ -26,14 +27,15 @@ const ordersTopic = "orders"
 
 // Service handles what Order tells.
 type Service interface {
-	Request(ctx context.Context, tx pgx.Tx, request domain.Request) error
-	Cancel(ctx context.Context, tx pgx.Tx, orderID uuid.UUID) error
+	Request(ctx context.Context, tx app.Tx, request domain.Request) error
+	Cancel(ctx context.Context, tx app.Tx, orderID uuid.UUID) error
 }
 
 // Route delivers to the service the commands of the orders topic, and the
 // orders that no longer need a delivery.
-func Route(service Service) consumer.Route {
-	return consumer.NewFilteredRoute(ordersTopic, wanted, handler(service))
+// The in argument binds the storage to the transaction of each event.
+func Route(service Service, in func(pgx.Tx) app.Tx) consumer.Route {
+	return consumer.NewFilteredRoute(ordersTopic, wanted, handler(service, in))
 }
 
 // wanted picks what handler acts on out of the topic.
@@ -48,7 +50,7 @@ func wanted(event *ordersv1.OrderEvent) bool {
 	return false
 }
 
-func handler(service Service) consumer.Handler[*ordersv1.OrderEvent] {
+func handler(service Service, in func(pgx.Tx) app.Tx) consumer.Handler[*ordersv1.OrderEvent] {
 	return func(ctx context.Context, tx pgx.Tx, meta consumer.Metadata, event *ordersv1.OrderEvent) error {
 		switch payload := event.GetPayload().(type) {
 		case *ordersv1.OrderEvent_DeliveryRequested:
@@ -56,11 +58,11 @@ func handler(service Service) consumer.Handler[*ordersv1.OrderEvent] {
 			if err != nil {
 				return err
 			}
-			return service.Request(ctx, tx, request)
+			return service.Request(ctx, in(tx), request)
 		case *ordersv1.OrderEvent_OrderStatusChanged:
 			switch payload.OrderStatusChanged.GetCurrentStatus() {
 			case ordersv1.OrderStatus_ORDER_STATUS_REFUNDING, ordersv1.OrderStatus_ORDER_STATUS_CANCELLED:
-				return service.Cancel(ctx, tx, meta.OrderID)
+				return service.Cancel(ctx, in(tx), meta.OrderID)
 			}
 		}
 		return nil // meant for another service

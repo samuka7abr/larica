@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/samuka7abr/larica/internal/payment/adapters/provider/sqlcgen"
+	"github.com/samuka7abr/larica/internal/payment/app"
 	"github.com/samuka7abr/larica/internal/payment/domain"
 	"github.com/samuka7abr/larica/internal/platform/backoff"
 	"github.com/samuka7abr/larica/internal/platform/postgres"
@@ -38,14 +39,14 @@ type Config struct {
 	Latency time.Duration
 }
 
-// Simulator implements payment.Provider. It remembers the operations in the
+// Simulator implements app.Provider. It remembers the operations in the
 // database, because the promise of idempotency must survive a restart.
 type Simulator struct {
 	pool   *pgxpool.Pool
 	config Config
 }
 
-var _ domain.Provider = (*Simulator)(nil)
+var _ app.Provider = (*Simulator)(nil)
 
 // New needs a pool of its own: calls happen while the service holds a
 // transaction open, and sharing connections could lock both.
@@ -58,7 +59,7 @@ func New(pool *pgxpool.Pool, config Config) (*Simulator, error) {
 	return &Simulator{pool: pool, config: config}, nil
 }
 
-// Charge implements payment.Provider.
+// Charge implements app.Provider.
 func (s *Simulator) Charge(ctx context.Context, key string, amountCents int64) (domain.Charge, error) {
 	operation := sqlcgen.InsertOperationParams{Approved: true}
 	if happens(s.config.DeclineRate) {
@@ -79,7 +80,7 @@ func (s *Simulator) Charge(ctx context.Context, key string, amountCents int64) (
 	}, nil
 }
 
-// Refund implements payment.Provider.
+// Refund implements app.Provider.
 func (s *Simulator) Refund(ctx context.Context, key, _ string, amountCents int64) error {
 	if _, err := s.do(ctx, key, amountCents, sqlcgen.InsertOperationParams{Approved: true}); err != nil {
 		return fmt.Errorf("refund: %w", err)

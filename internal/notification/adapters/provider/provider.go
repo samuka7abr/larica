@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/samuka7abr/larica/internal/notification/adapters/provider/sqlcgen"
+	"github.com/samuka7abr/larica/internal/notification/app"
 	"github.com/samuka7abr/larica/internal/notification/domain"
 	"github.com/samuka7abr/larica/internal/platform/backoff"
 	"github.com/samuka7abr/larica/internal/platform/postgres"
@@ -39,14 +40,14 @@ type Config struct {
 	Latency time.Duration
 }
 
-// Simulator implements notification.Provider. It remembers what it delivered in
+// Simulator implements app.Provider. It remembers what it delivered in
 // the database, because the promise of idempotency must survive a restart.
 type Simulator struct {
 	pool   *pgxpool.Pool
 	config Config
 }
 
-var _ domain.Provider = (*Simulator)(nil)
+var _ app.Provider = (*Simulator)(nil)
 
 // New refuses a rate outside of 0 to 1.
 func New(pool *pgxpool.Pool, config Config) (*Simulator, error) {
@@ -56,7 +57,7 @@ func New(pool *pgxpool.Pool, config Config) (*Simulator, error) {
 	return &Simulator{pool: pool, config: config}, nil
 }
 
-// Send implements notification.Provider. The key of a delivery is the order and
+// Send implements app.Provider. The key of a delivery is the order and
 // the kind of the notice.
 func (s *Simulator) Send(ctx context.Context, message domain.Message) error {
 	if rand.Float64() < s.config.ErrorRate { //nolint:gosec // a simulation does not need to be unpredictable

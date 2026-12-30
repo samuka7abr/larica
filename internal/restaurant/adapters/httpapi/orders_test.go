@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/samuka7abr/larica/internal/platform/auth"
+	"github.com/samuka7abr/larica/internal/restaurant/adapters/pg"
 	"github.com/samuka7abr/larica/internal/restaurant/domain"
 )
 
@@ -25,7 +26,7 @@ func (s *server) ask(left time.Duration) string {
 		Items: []domain.ApprovalItem{{MenuItemID: "classic-burger", Name: "Burger", Quantity: 2, UnitPriceCents: 100}},
 	}
 	err := pgx.BeginFunc(s.t.Context(), s.pool, func(tx pgx.Tx) error {
-		return s.approvals.Requested(s.t.Context(), tx, approval)
+		return s.approvals.Requested(s.t.Context(), pg.In(tx), approval)
 	})
 	if err != nil {
 		s.t.Fatal(err)
@@ -84,7 +85,7 @@ func TestAnswers(t *testing.T) {
 	s := newServer(t)
 	accepted, rejected, cancelled, late := s.ask(time.Minute), s.ask(time.Minute), s.ask(time.Minute), s.ask(-time.Second)
 	err := pgx.BeginFunc(t.Context(), s.pool, func(tx pgx.Tx) error {
-		return s.approvals.Cancelled(t.Context(), tx, uuid.MustParse(cancelled))
+		return s.approvals.Cancelled(t.Context(), pg.In(tx), uuid.MustParse(cancelled))
 	})
 	if err != nil {
 		t.Fatal(err)

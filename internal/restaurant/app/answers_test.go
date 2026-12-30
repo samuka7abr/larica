@@ -12,7 +12,6 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/samuka7abr/larica/internal/platform/testenv"
-	"github.com/samuka7abr/larica/internal/restaurant/adapters/events"
 	"github.com/samuka7abr/larica/internal/restaurant/adapters/pg"
 	"github.com/samuka7abr/larica/internal/restaurant/app"
 	"github.com/samuka7abr/larica/internal/restaurant/domain"
@@ -33,7 +32,7 @@ func newAnswering(t *testing.T) *answering {
 		t.Fatal(err)
 	}
 	a := &answering{menu: app.NewMenu(pg.NewStore(pool)), clock: now}
-	a.fixture = &fixture{t: t, pool: pool, approvals: app.NewApprovals(pool, pg.NewStore(pool), events.Encode, uuid.New, func() time.Time { return a.clock })}
+	a.fixture = &fixture{t: t, pool: pool, approvals: app.NewApprovals(pg.NewStore(pool), uuid.New, func() time.Time { return a.clock })}
 	return a
 }
 
@@ -44,13 +43,13 @@ func (a *answering) ask() uuid.UUID {
 		OrderID: uuid.New(), RestaurantID: demo, ExpiresAt: now.Add(time.Minute), State: domain.Pending,
 		Items: []domain.ApprovalItem{{MenuItemID: "classic-burger", Name: "Burger", Quantity: 2, UnitPriceCents: 100}},
 	}
-	a.inTx(func(ctx context.Context, tx pgx.Tx) error { return a.approvals.Requested(ctx, tx, approval) })
+	a.inTx(func(ctx context.Context, tx pgx.Tx) error { return a.approvals.Requested(ctx, pg.In(tx), approval) })
 	return approval.OrderID
 }
 
 func (a *answering) cancel(orderID uuid.UUID) {
 	a.t.Helper()
-	a.inTx(func(ctx context.Context, tx pgx.Tx) error { return a.approvals.Cancelled(ctx, tx, orderID) })
+	a.inTx(func(ctx context.Context, tx pgx.Tx) error { return a.approvals.Cancelled(ctx, pg.In(tx), orderID) })
 }
 
 func (a *answering) inTx(do func(context.Context, pgx.Tx) error) {

@@ -3,6 +3,7 @@ package events
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 	commonv1 "github.com/samuka7abr/larica/gen/larica/common/v1"
 	ordersv1 "github.com/samuka7abr/larica/gen/larica/events/orders/v1"
 	paymentsv1 "github.com/samuka7abr/larica/gen/larica/events/payments/v1"
+	"github.com/samuka7abr/larica/internal/payment/app"
 	"github.com/samuka7abr/larica/internal/payment/domain"
 	"github.com/samuka7abr/larica/internal/platform/consumer"
 	"github.com/samuka7abr/larica/internal/platform/outbox"
@@ -30,13 +32,14 @@ const (
 
 // Service handles the commands sent by Order.
 type Service interface {
-	Charge(ctx context.Context, tx pgx.Tx, orderID uuid.UUID, customerID string, amountCents int64) error
-	Refund(ctx context.Context, tx pgx.Tx, orderID uuid.UUID, amountCents int64) error
+	Charge(ctx context.Context, tx app.Tx, orderID uuid.UUID, customerID string, amountCents int64) error
+	Refund(ctx context.Context, tx app.Tx, orderID uuid.UUID, amountCents int64) error
 }
 
 // Route delivers the commands of the orders topic to the service.
-func Route(service Service) consumer.Route {
-	return consumer.NewFilteredRoute(ordersTopic, wanted, handler(service))
+// The in argument binds the storage to the transaction of each command.
+func Route(service Service, in func(pgx.Tx) app.Tx) consumer.Route {
+	return consumer.NewFilteredRoute(ordersTopic, wanted, handler(service, in))
 }
 
 // wanted tells the commands to Payment apart from the rest of the topic.
@@ -48,7 +51,7 @@ func wanted(event *ordersv1.OrderEvent) bool {
 	return false
 }
 
-func handler(service Service) consumer.Handler[*ordersv1.OrderEvent] {
+func handler(service Service, in func(pgx.Tx) app.Tx) consumer.Handler[*ordersv1.OrderEvent] {
 	return func(ctx context.Context, tx pgx.Tx, meta consumer.Metadata, event *ordersv1.OrderEvent) error {
 		switch payload := event.GetPayload().(type) {
 		case *ordersv1.OrderEvent_PaymentRequested:
@@ -56,17 +59,27 @@ func handler(service Service) consumer.Handler[*ordersv1.OrderEvent] {
 			if err != nil {
 				return err
 			}
-			return service.Charge(ctx, tx, meta.OrderID, payload.PaymentRequested.GetCustomerId(), amount)
+			return service.Charge(ctx, in(tx), meta.OrderID, payload.PaymentRequested.GetCustomerId(), amount)
 		case *ordersv1.OrderEvent_PaymentRefundRequested:
 			amount, err := cents(payload.PaymentRefundRequested.GetAmount())
 			if err != nil {
 				return err
 			}
-			return service.Refund(ctx, tx, meta.OrderID, amount)
+			return permanent(service.Refund(ctx, in(tx), meta.OrderID, amount))
 		default:
 			return nil // meant for another service
 		}
 	}
+}
+
+// permanent sends to the dead letter topic what would fail again. Order asks
+// for the charge first, and in the same partition, so a refund that does not
+// match is never merely early.
+func permanent(err error) error {
+	if errors.Is(err, domain.ErrInvalidRefund) {
+		return fmt.Errorf("%w: %w", consumer.ErrInvalid, err)
+	}
+	return err
 }
 
 func cents(money *commonv1.Money) (int64, error) {

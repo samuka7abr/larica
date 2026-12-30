@@ -61,7 +61,7 @@ func newGatewayWith(t *testing.T, timing httpapi.Timing, hub *positions.Hub) *ga
 	g.change("pending_payment", "awaiting_restaurant", "")
 	// With the wrapper of every service.
 	follow := func(order uuid.UUID) httpapi.Follower { return hub.Follow(order) }
-	g.handler = telemetry.HTTPHandler(httpapi.New(stopping, g.orders, follow, tokens, time.Now, timing))
+	g.handler = telemetry.HTTPHandler(httpapi.New(stopping, g.orders, follow, tokens, time.Now, timing, nil))
 	return g
 }
 

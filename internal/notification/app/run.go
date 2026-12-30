@@ -3,9 +3,8 @@ package app
 import (
 	"context"
 	"log/slog"
+	"sync"
 	"time"
-
-	"github.com/samuka7abr/larica/internal/platform/service"
 )
 
 const (
@@ -20,19 +19,20 @@ func (s *Sender) Wake() { s.wake.Set() }
 
 // Run sends until ctx is done.
 func (s *Sender) Run(ctx context.Context) error {
-	loops := make([]func(context.Context) error, concurrency)
-	for i := range loops {
-		loops[i] = s.loop
+	var loops sync.WaitGroup
+	for range concurrency {
+		loops.Go(func() { s.loop(ctx) })
 	}
-	return service.RunAll(ctx, loops...)
+	loops.Wait()
+	return ctx.Err()
 }
 
-func (s *Sender) loop(ctx context.Context) error {
+func (s *Sender) loop(ctx context.Context) {
 	failing := false
 	for {
 		found, err := s.SendNext(ctx)
 		if ctx.Err() != nil {
-			return ctx.Err()
+			return
 		}
 		// Once per outage, not once per try.
 		if err != nil && !failing {
@@ -42,8 +42,8 @@ func (s *Sender) loop(ctx context.Context) error {
 		if found && !failing {
 			continue
 		}
-		if err := s.wake.Wait(ctx, idleWait); err != nil {
-			return err
+		if s.wake.Wait(ctx, idleWait) != nil {
+			return
 		}
 	}
 }

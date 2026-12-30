@@ -3,7 +3,6 @@ package domain
 // The recorded routes connect each restaurant with each customer point, both
 // ways. The restaurants repeat what is in the catalog of Order, which the
 // simulator may not import; a test under test/ keeps them equal.
-// The ends of the recorded routes.
 var (
 	Restaurants = []Place{
 		{ID: "burger-house", Point: Point{-23.5614, -46.6559}},

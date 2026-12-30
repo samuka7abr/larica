@@ -27,6 +27,7 @@ import (
 
 	commonv1 "github.com/samuka7abr/larica/gen/larica/common/v1"
 	deliveryv1 "github.com/samuka7abr/larica/gen/larica/delivery/v1"
+	"github.com/samuka7abr/larica/internal/delivery/app"
 	"github.com/samuka7abr/larica/internal/delivery/domain"
 )
 
@@ -78,7 +79,7 @@ func NewIndex(client *redis.Client) *Index { return &Index{client: client} }
 // Nearest returns the drivers around a point that seem to be free, nearest
 // first.
 func (i *Index) Nearest(ctx context.Context, point domain.Location, now time.Time) ([]string, error) {
-	if !Supports(point) {
+	if !i.Supports(point) {
 		return nil, nil // no driver can be indexed there
 	}
 	for {
@@ -108,7 +109,7 @@ func (i *Index) Remove(ctx context.Context, drivers ...string) error {
 }
 
 // Supports is false for places that Redis cannot index. Nobody delivers there.
-func Supports(location domain.Location) bool {
+func (i *Index) Supports(location domain.Location) bool {
 	return location.Valid() && math.Abs(location.Latitude) <= maxLatitude
 }
 
@@ -131,22 +132,10 @@ end
 return {}
 `)
 
-// Update is a new position of a driver.
-type Update struct {
-	DriverID string
-	// Last is the position that Position was compared with, or zero.
-	Last, Position domain.Position
-	// Available drivers can be found by the search.
-	Available bool
-	// OrderID is the order that the driver is carrying, whose customer sees the
-	// position. It is uuid.Nil if there is none.
-	OrderID uuid.UUID
-}
-
 // Store returns the position that is now the last one of the driver. If it is
 // not the one of the update, another connection of the same driver was faster:
 // nothing was written, and the update has to be compared with that one.
-func (i *Index) Store(ctx context.Context, update Update) (domain.Position, error) {
+func (i *Index) Store(ctx context.Context, update app.Update) (domain.Position, error) {
 	last, member, order, payload := "", "", "", []byte{}
 	if !update.Last.RecordedAt.IsZero() {
 		last = milliseconds(update.Last)

@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/samuka7abr/larica/internal/notification/adapters/pg"
 	"github.com/samuka7abr/larica/internal/notification/app"
 	"github.com/samuka7abr/larica/internal/notification/domain"
 	"github.com/samuka7abr/larica/internal/platform/testenv"
@@ -29,7 +30,7 @@ func TestTwoInstancesKeepTheOrderOfEachOrder(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	var instances sync.WaitGroup
 	for range 2 {
-		instances.Go(func() { _ = app.NewSender(pool, out, time.Now).Run(ctx) })
+		instances.Go(func() { _ = app.NewSender(pg.NewQueue(pool), out, time.Now).Run(ctx) })
 	}
 	defer instances.Wait()
 	defer cancel()
@@ -56,7 +57,7 @@ func TestSendingStaysInTheTraceOfTheOrder(t *testing.T) {
 	var sent string
 	out.after = func(ctx context.Context) { sent = trace.SpanContextFromContext(ctx).TraceID().String() }
 	record(t, pool, uuid.New(), "alice", approved)
-	drain(t, app.NewSender(pool, out, c.now))
+	drain(t, app.NewSender(pg.NewQueue(pool), out, c.now))
 	if sent != "4bf92f3577b34da6a3ce929d0e0e4736" {
 		t.Fatalf("got trace %q", sent)
 	}
@@ -81,7 +82,7 @@ func TestLogsNameTheOrderAndNeverTheCustomer(t *testing.T) {
 	record(t, pool, uuid.New(), "customer-secret", pickedUp)
 	id := uuid.New()
 	record(t, pool, id, "customer-secret", pickedUp, domain.DriverNearby(), completed)
-	sender := app.NewSender(pool, out, c.now)
+	sender := app.NewSender(pg.NewQueue(pool), out, c.now)
 	drain(t, sender)
 	c.add(time.Minute)
 	drain(t, sender)

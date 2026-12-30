@@ -2,7 +2,6 @@
 package domain
 
 import (
-	"context"
 	"time"
 
 	"github.com/google/uuid"
@@ -119,12 +118,6 @@ type Message struct {
 	CustomerID string
 	Kind       Kind
 	Text       string
-}
-
-// Provider delivers messages. The order and the kind identify one: sending it
-// again must not reach the customer twice.
-type Provider interface {
-	Send(ctx context.Context, message Message) error
 }
 
 // Overtaken tells whether a pending notice is no longer news: a later one was

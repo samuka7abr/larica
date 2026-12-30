@@ -16,6 +16,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	deliveryv1 "github.com/samuka7abr/larica/gen/larica/delivery/v1"
+	"github.com/samuka7abr/larica/internal/delivery/adapters/pg"
 	"github.com/samuka7abr/larica/internal/delivery/adapters/positions"
 	"github.com/samuka7abr/larica/internal/delivery/app"
 	"github.com/samuka7abr/larica/internal/delivery/domain"
@@ -26,7 +27,7 @@ import (
 func (f *assignment) tracker() *app.Tracker {
 	f.t.Helper()
 	pool := testenv.Pool(f.t, f.pool.Config().ConnString())
-	service := app.NewService(pool, timeouts, uuid.New, f.clock.Now)
+	service := app.NewService(pg.NewStore(pool), timeouts, uuid.New, f.clock.Now)
 	tracker := app.NewTracker(service, positions.NewIndex(f.redis.Client(f.t)), domain.DefaultMaxSpeed)
 	f.refresh(tracker)
 	return tracker

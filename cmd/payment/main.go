@@ -55,7 +55,7 @@ func run(ctx context.Context, ready func()) error {
 
 	newID := func() uuid.UUID { return uuid.Must(uuid.NewV7()) }
 	ready()
-	return worker.Run(ctx, brokers, "payment", pool, events.Route(app.NewService(provider, newID, time.Now)))
+	return worker.Run(ctx, brokers, "payment", pool, events.Route(app.NewService(provider, newID, time.Now), pg.In))
 }
 
 func simulatorConfig() (config provider.Config, err error) {

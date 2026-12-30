@@ -10,7 +10,6 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/samuka7abr/larica/internal/platform/testenv"
-	"github.com/samuka7abr/larica/internal/restaurant/adapters/events"
 	"github.com/samuka7abr/larica/internal/restaurant/adapters/pg"
 	"github.com/samuka7abr/larica/internal/restaurant/app"
 	"github.com/samuka7abr/larica/internal/restaurant/domain"
@@ -50,7 +49,7 @@ func TestAnswersWithTheTimeAtWhichItPickedTheOrder(t *testing.T) {
 	a := newAnswering(t)
 	orderID := a.ask()
 	calls := 0
-	slow := app.NewApprovals(a.pool, pg.NewStore(a.pool), events.Encode, uuid.New, func() time.Time {
+	slow := app.NewApprovals(pg.NewStore(a.pool), uuid.New, func() time.Time {
 		calls++
 		return now.Add(time.Duration(calls-1) * time.Hour)
 	})
