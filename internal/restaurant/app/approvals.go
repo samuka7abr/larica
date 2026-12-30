@@ -138,7 +138,11 @@ func (a *Approvals) save(ctx context.Context, tx pgx.Tx, approval restaurant.App
 
 // refusal is why the restaurant cannot prepare the order, or empty.
 func refusal(ctx context.Context, tx pgx.Tx, approval restaurant.Approval) (restaurant.Reason, error) {
-	menu, err := postgres.ReadMenu(ctx, tx, approval.RestaurantID)
+	ids := make([]string, len(approval.Items))
+	for i, item := range approval.Items {
+		ids[i] = item.MenuItemID
+	}
+	menu, err := postgres.ReadQuote(ctx, tx, approval.RestaurantID, ids)
 	switch {
 	case errors.Is(err, restaurant.ErrNotFound):
 		return restaurant.Closed, nil

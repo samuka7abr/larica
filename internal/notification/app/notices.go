@@ -31,33 +31,27 @@ func NewNotices(maxAge time.Duration, now func() time.Time) *Notices {
 // StatusChanged records the owner of the order and the notice of its new state.
 func (n *Notices) StatusChanged(ctx context.Context, tx pgx.Tx, change notification.StatusChange) error {
 	notice, tells := notification.ForStatus(change.Previous, change.Current, change.Reason)
-	// The owner is kept even without a notice: the ones of other events wait for it.
-	if err := postgres.SaveOrder(ctx, tx, change.OrderID, change.CustomerID, n.now()); err != nil {
-		return err
-	}
 	if !tells {
-		return nil
+		// The owner is kept anyway: the notices of other events wait for it.
+		return postgres.SaveOrder(ctx, tx, change.OrderID, change.CustomerID, n.now())
 	}
-	return n.record(ctx, tx, change.Event, notice)
+	return n.record(ctx, tx, change.CustomerID, change.Event, notice)
 }
 
 // DriverNearby records the notice even if the owner of the order is not known
 // yet: it comes from another topic, and can be ahead.
 func (n *Notices) DriverNearby(ctx context.Context, tx pgx.Tx, event notification.Event) error {
-	if err := postgres.SaveOrder(ctx, tx, event.OrderID, "", n.now()); err != nil {
-		return err
-	}
-	return n.record(ctx, tx, event, notification.DriverNearby())
+	return n.record(ctx, tx, "", event, notification.DriverNearby())
 }
 
-func (n *Notices) record(ctx context.Context, tx pgx.Tx, event notification.Event, notice notification.Notice) error {
+func (n *Notices) record(ctx context.Context, tx pgx.Tx, customerID string, event notification.Event, notice notification.Notice) error {
 	log := slog.With("order_id", event.OrderID, "event_id", event.ID, "kind", notice.Kind)
 	now := n.now()
 	if now.Sub(event.OccurredAt) > n.maxAge {
 		log.InfoContext(ctx, "event too old, no notice")
-		return nil
+		return postgres.SaveOrder(ctx, tx, event.OrderID, customerID, now)
 	}
-	added, err := postgres.AddNotice(ctx, tx, event, notice, now)
+	added, err := postgres.AddNotice(ctx, tx, customerID, event, notice, now)
 	if err != nil {
 		return err
 	}

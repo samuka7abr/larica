@@ -53,10 +53,18 @@ func run(ctx context.Context, ready func()) error {
 		return err
 	}
 
+	// The sender has its own connections, so that it and the consumer never wait
+	// for each other.
+	sending, err := postgres.Open(ctx, databaseURL, notificationpg.LazyCommit)
+	if err != nil {
+		return err
+	}
+	defer sending.Close()
+
 	routes := events.Routes(app.NewNotices(maxAge, time.Now))
 	consume := func(ctx context.Context) error {
 		return worker.Run(ctx, brokers, "notification", pool, routes...)
 	}
 	ready()
-	return service.RunAll(ctx, consume, app.NewSender(pool, simulator, time.Now).Run)
+	return service.RunAll(ctx, consume, app.NewSender(sending, simulator, time.Now).Run)
 }
