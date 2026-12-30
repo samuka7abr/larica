@@ -37,6 +37,13 @@ const (
 	// hundred events. Without it, a partition with a backlog fills the next
 	// poll alone, and the others wait while its events are applied one by one.
 	maxFetchBytes = 64 << 10
+	// stuckAfter is how long the next poll waits for what the last one brought.
+	// A partition still at work by then is set aside, so that an event that
+	// keeps failing, or a provider that hangs, holds only its own partition.
+	stuckAfter = 2 * time.Second
+	// fetchMaxWait bounds how long a partition that was set aside waits to be
+	// fetched again: a fetch already waiting for the others does not include it.
+	fetchMaxWait  = 500 * time.Millisecond
 	minRetryDelay = 100 * time.Millisecond
 	maxRetryDelay = 5 * time.Second
 )
@@ -73,6 +80,7 @@ func New(brokers, group string, pool *pgxpool.Pool, routes ...Route) (*Consumer,
 		kgo.AutoCommitMarks(),
 		kgo.AutoCommitInterval(commitInterval),
 		kgo.FetchMaxPartitionBytes(maxFetchBytes),
+		kgo.FetchMaxWait(fetchMaxWait),
 	)
 	if err != nil {
 		return nil, err
@@ -89,7 +97,8 @@ func (c *Consumer) Close() { c.client.Close() }
 func DeadLetterTopic(topic, group string) string { return topic + "." + group + ".dlq" }
 
 // Run consumes until ctx is done. Partitions are processed in parallel, and
-// the messages of a partition one by one.
+// the messages of a partition one by one. A partition that takes long does not
+// hold the others.
 func (c *Consumer) Run(ctx context.Context) error {
 	var watching sync.WaitGroup
 	defer watching.Wait()
@@ -99,6 +108,12 @@ func (c *Consumer) Run(ctx context.Context) error {
 	watching.Go(func() { watchLag(ctx, func(ctx context.Context) error { return c.measureLag(ctx, admin) }) })
 	// Also during shutdown, to avoid repeating what is already done.
 	defer c.commit(context.WithoutCancel(ctx))
+	// Runs first: the commit has what the partitions set aside have finished.
+	var working sync.WaitGroup
+	defer func() {
+		cancel()
+		working.Wait()
+	}()
 
 	for {
 		// Everything that is buffered, so that every partition has its turn.
@@ -111,14 +126,65 @@ func (c *Consumer) Run(ctx context.Context) error {
 		}
 		logFetchErrors(ctx, fetches)
 
-		var partitions sync.WaitGroup
+		var polled []*batch
 		fetches.EachPartition(func(partition kgo.FetchTopicPartition) {
-			if len(partition.Records) > 0 {
-				partitions.Go(func() { c.processPartition(ctx, partition.Records) })
+			if len(partition.Records) == 0 {
+				return
 			}
+			b := &batch{partition: map[string][]int32{partition.Topic: {partition.Partition}}, done: make(chan struct{})}
+			polled = append(polled, b)
+			working.Go(func() {
+				defer b.finish(c.client)
+				c.processPartition(ctx, partition.Records)
+			})
 		})
-		partitions.Wait()
+		c.await(ctx, polled)
 	}
+}
+
+// batch is what one poll brought from a partition.
+type batch struct {
+	partition map[string][]int32
+	done      chan struct{}
+
+	mu            sync.Mutex
+	finished, set bool // set aside: paused until finished
+}
+
+// await returns when every batch is finished, or after stuckAfter, having
+// paused the partitions of those that are not. A paused partition is left out
+// of the polls, so it never has two batches at work.
+func (c *Consumer) await(ctx context.Context, batches []*batch) {
+	waiting, cancel := context.WithTimeout(ctx, stuckAfter)
+	defer cancel()
+	for _, b := range batches {
+		select {
+		case <-b.done:
+		case <-waiting.Done():
+			b.setAside(ctx, c.client)
+		}
+	}
+}
+
+func (b *batch) setAside(ctx context.Context, client *kgo.Client) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.finished || ctx.Err() != nil {
+		return
+	}
+	b.set = true
+	client.PauseFetchPartitions(b.partition)
+	slog.WarnContext(ctx, "partition set aside until its events are applied", "partition", b.partition)
+}
+
+func (b *batch) finish(client *kgo.Client) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.finished = true
+	if b.set {
+		client.ResumeFetchPartitions(b.partition)
+	}
+	close(b.done)
 }
 
 func logFetchErrors(ctx context.Context, fetches kgo.Fetches) {
