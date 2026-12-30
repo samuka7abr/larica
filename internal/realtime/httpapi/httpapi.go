@@ -15,7 +15,6 @@ import (
 
 	"github.com/samuka7abr/larica/internal/platform/auth"
 	"github.com/samuka7abr/larica/internal/realtime"
-	"github.com/samuka7abr/larica/internal/realtime/positions"
 )
 
 var clientsGauge = promauto.NewGauge(prometheus.GaugeOpts{
@@ -34,6 +33,18 @@ type Verifier interface {
 	Session(token string) (auth.Session, error)
 }
 
+// Follower receives the positions of the driver of one order, until it is closed.
+type Follower interface {
+	// Positions gets the newest position. It may repeat one.
+	Positions() <-chan realtime.Position
+	// Refresh asks for the last stored position, which arrives at Positions.
+	Refresh()
+	Close()
+}
+
+// Follow starts to follow the positions of an order. It must not block.
+type Follow func(order uuid.UUID) Follower
+
 // Timing of the streams.
 type Timing struct {
 	KeepAlive    time.Duration // between comments that keep the connection open
@@ -44,12 +55,12 @@ type Timing struct {
 var DefaultTiming = Timing{KeepAlive: 15 * time.Second, WriteTimeout: 10 * time.Second}
 
 type api struct {
-	stop      context.Context // of the service, not of a request
-	orders    *realtime.Orders
-	positions *positions.Hub
-	tokens    Verifier
-	now       func() time.Time
-	timing    Timing
+	stop   context.Context // of the service, not of a request
+	orders *realtime.Orders
+	follow Follow
+	tokens Verifier
+	now    func() time.Time
+	timing Timing
 }
 
 // Option adds to what New serves.
@@ -61,8 +72,8 @@ func WithPage(page http.Handler) Option {
 }
 
 // New returns the routes of the service. Every stream ends when stop is done.
-func New(stop context.Context, orders *realtime.Orders, hub *positions.Hub, tokens Verifier, now func() time.Time, timing Timing, options ...Option) http.Handler {
-	api := &api{stop: stop, orders: orders, positions: hub, tokens: tokens, now: now, timing: timing}
+func New(stop context.Context, orders *realtime.Orders, follow Follow, tokens Verifier, now func() time.Time, timing Timing, options ...Option) http.Handler {
+	api := &api{stop: stop, orders: orders, follow: follow, tokens: tokens, now: now, timing: timing}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 	mux.HandleFunc("GET /tracking/orders/{id}", api.track)
@@ -91,7 +102,7 @@ func (a *api) track(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer watch.Close()
-	follower := a.positions.Follow(id)
+	follower := a.follow(id)
 	defer follower.Close()
 
 	stream := &stream{stop: a.stop, w: w, control: http.NewResponseController(w), timeout: a.timing.WriteTimeout}
@@ -101,24 +112,23 @@ func (a *api) track(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	clientsGauge.Inc()
 	defer clientsGauge.Dec()
-	sent := parseEventID(r.Header.Get("Last-Event-ID"))
-	if err := a.follow(r.Context(), stream, watch, follower, sent, session.ExpiresAt); err != nil {
+	progress := &realtime.Progress{Told: parseEventID(r.Header.Get("Last-Event-ID"))}
+	if err := a.relay(r.Context(), stream, watch, follower, progress, session.ExpiresAt); err != nil {
 		slog.InfoContext(r.Context(), "client dropped", "order_id", id, "error", err)
 	}
 }
 
-// follow returns nil when the stream has a reason to end: the order, the token
-// or the service did, or the client left. sent is what the client already has.
-func (a *api) follow(ctx context.Context, stream *stream, watch *realtime.Watch, follower *positions.Follower,
-	sent realtime.State, until time.Time,
+// relay returns nil when the stream has a reason to end: the order, the token
+// or the service did, or the client left.
+func (a *api) relay(ctx context.Context, stream *stream, watch *realtime.Watch, follower Follower,
+	progress *realtime.Progress, until time.Time,
 ) error {
 	expired := time.NewTimer(until.Sub(a.now()))
 	defer expired.Stop()
 	keepAlive := time.NewTicker(a.timing.KeepAlive)
 	defer keepAlive.Stop()
 
-	tracking := false // positions are only sent while the order is picked up
-	var lastPosition time.Time
+	tracking := false
 	for {
 		var err error
 		select {
@@ -134,30 +144,21 @@ func (a *api) follow(ctx context.Context, stream *stream, watch *realtime.Watch,
 			if !ok {
 				return errSlow
 			}
-			if behind(state, sent) {
-				// Another instance told the client more than this one knows.
-				// The empty write still sends the headers.
-				err = stream.write("")
-				break
-			}
-			if state.Status == sent.Status {
-				state.Nearby = state.Nearby || sent.Nearby // warn only once
-			}
-			err = stream.write(difference(sent, state))
-			if state.Final() {
+			// With nothing new, the empty write still sends the headers.
+			from, to := progress.Advance(state)
+			err = stream.write(difference(from, to))
+			if to.Final() {
 				return err
 			}
-			sent = state
-			if pickedUp := state.Status == realtime.StatusPickedUp; pickedUp != tracking {
-				if tracking = pickedUp; tracking {
+			if on := progress.Tracking(); on != tracking {
+				if tracking = on; tracking {
 					follower.Refresh()
 				}
 			}
 		case position := <-follower.Positions():
-			if !tracking || !position.RecordedAt.After(lastPosition) {
+			if !progress.News(position) {
 				continue
 			}
-			lastPosition = position.RecordedAt
 			if err = stream.write(locationEvent(position)); err == nil && position.Live {
 				// The clock of the driver may be ahead.
 				locationLatency.Observe(max(0, a.now().Sub(position.RecordedAt).Seconds()))
