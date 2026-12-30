@@ -7,13 +7,13 @@ import (
 	"strings"
 )
 
-// clusterTitle starts the section that the author writes by hand.
-const clusterTitle = "## Cluster do autor" //nolint:misspell // Portuguese
+// serverTitle starts the section that the author writes by hand.
+const serverTitle = "## Medição em servidor"
 
 //nolint:misspell // Portuguese
-const clusterText = clusterTitle + `
+const serverText = serverTitle + `
 
-Preenchido pelo autor depois de rodar no EKS (docs/M4.md, tarefa 10).
+Preenchido pelo autor depois de medir num servidor dedicado.
 `
 
 // Info says where and how a run happened.
@@ -26,15 +26,15 @@ type Info struct {
 	Duration    string // of each step
 }
 
-// Markdown writes docs/CARGA.md. The section of the cluster in previous, the
+// Markdown writes docs/CARGA.md. The section of the server in previous, the
 // file as it was, is kept.
 func Markdown(info Info, results []Result, previous string) string {
 	var b strings.Builder
 	line := func(format string, args ...any) { fmt.Fprintf(&b, format+"\n", args...) }
 
 	line("# Teste de carga\n")
-	line("Gerado por `make load`. Não edite à mão acima de \"Cluster do autor\".\n") //nolint:misspell // Portuguese
-	line("Os números saem de uma máquina em que o gerador, o Kafka, o Postgres e os serviços dividem tudo. São **só uma referência** e não provam as metas do PRD no EKS.\n")
+	line("Gerado por `make load`. Não edite à mão acima de \"Medição em servidor\".\n") //nolint:misspell // Portuguese
+	line("Os números saem de uma máquina em que o gerador, o Kafka, o Postgres e os serviços dividem tudo. São **só uma referência** e não provam as metas do PRD num servidor.\n")
 	line("| | |\n| --- | --- |")
 	line("| Data | %s |\n| Ambiente | %s |\n| Máquina | %s |", info.Date, info.Environment, info.Machine)
 	line("| Commit | `%s` |\n| Comando | `%s` |\n| Duração de cada degrau | %s |\n", info.Commit, info.Command, info.Duration) //nolint:misspell // Portuguese
@@ -49,11 +49,11 @@ func Markdown(info Info, results []Result, previous string) string {
 		writeLadder(line, ladder.id, results)
 	}
 
-	cluster := clusterText
-	if at := strings.Index(previous, clusterTitle); at >= 0 {
-		cluster = previous[at:]
+	server := serverText
+	if at := strings.Index(previous, serverTitle); at >= 0 {
+		server = previous[at:]
 	}
-	line("\n%s", strings.TrimSuffix(cluster, "\n"))
+	line("\n%s", strings.TrimSuffix(server, "\n"))
 	return b.String()
 }
 
