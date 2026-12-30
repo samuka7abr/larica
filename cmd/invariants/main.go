@@ -1,5 +1,5 @@
 // Command invariants checks what must still be true after a failure or a load
-// test (docs/ARQUITETURA.md). It only reads.
+// test (docs/ARCHITECTURE.md). It only reads.
 //
 // It prints one violation per line, "<order_id>: <problem>", and exits with 0
 // if there is none, 1 if there is any, and 2 if it could not check.

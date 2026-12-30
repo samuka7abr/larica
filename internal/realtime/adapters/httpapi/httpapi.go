@@ -52,7 +52,7 @@ type Timing struct {
 	WriteTimeout time.Duration // for a client that does not read
 }
 
-// DefaultTiming is the one of the contract in docs/ARQUITETURA.md.
+// DefaultTiming is the one of the contract in docs/ARCHITECTURE.md.
 var DefaultTiming = Timing{KeepAlive: 15 * time.Second, WriteTimeout: 10 * time.Second}
 
 type api struct {

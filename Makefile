@@ -23,106 +23,106 @@ DRIVER ?=
 RESTAURANT ?=
 
 .PHONY: help
-help: ## Lista os comandos
+help: ## List the commands
 	@grep -hE '^[a-z0-9-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "%-16s %s\n", $$1, $$2}'
 
 .PHONY: proto
-proto: ## Valida os contratos e gera o código Go
+proto: ## Lint the contracts and generate the Go code
 	$(BUF) lint
 	$(BUF) format --diff --exit-code
 	$(BUF) generate
 
 .PHONY: proto-breaking
-proto-breaking: ## Falha se um contrato ficou incompatível com a main
+proto-breaking: ## Fail if a contract became incompatible with main
 	$(BUF) breaking --against '$(BREAKING_AGAINST)'
 
 .PHONY: openapi
-openapi: ## Valida o contrato das APIs HTTP (api/openapi.yaml)
+openapi: ## Validate the HTTP API contract (api/openapi.yaml)
 	$(OPENAPI_VALIDATE) api/openapi.yaml
 
 .PHONY: api
-api: ## Abre em http://localhost:8083 a página para testar as APIs (depois do "make up")
+api: ## Open the API test page at http://localhost:8083 (after "make up")
 	go run ./cmd/apidocs
 
 .PHONY: sqlc
-sqlc: ## Gera o código Go das consultas SQL
+sqlc: ## Generate the Go code of the SQL queries
 	$(SQLC) generate
 
 .PHONY: lint
-lint: ## Roda os linters
+lint: ## Run the linters
 	go vet ./...
 	$(GOLANGCI_LINT) run --build-tags e2e,chaos
 
 .PHONY: vuln
-vuln: ## Procura vulnerabilidades conhecidas que o código alcança
+vuln: ## Look for known vulnerabilities the code reaches
 	$(GOVULNCHECK) ./...
 
 .PHONY: test
-test: ## Roda todos os testes (precisa do Docker)
+test: ## Run all tests (needs Docker)
 	go test -race ./...
 
 .PHONY: fuzz
-fuzz: ## Procura uma sequência de mensagens que quebre a saga
+fuzz: ## Look for a message sequence that breaks the saga
 	go test -run '^$$' -fuzz '^FuzzSaga$$' -fuzztime $(FUZZ_TIME) ./test/fuzz
 
 .PHONY: web-test
-web-test: ## Testa a página de acompanhamento (precisa do Node e de um Chromium)
+web-test: ## Test the tracking page (needs Node and Chromium)
 	cd test/web && npm ci --no-audit --no-fund && npx playwright test $(PLAYWRIGHT_FLAGS)
 
 .PHONY: e2e
-e2e: up ## Sobe tudo e roda os cenários de ponta a ponta (cerca de 6 minutos; precisa do Node e de um Chromium)
+e2e: up ## Start everything and run the end-to-end scenarios (about 6 minutes; needs Node and Chromium)
 	@set -a; . ./.env; set +a; go test -tags e2e -count 1 -timeout 15m -v ./test/e2e
 	cd test/web && npm ci --no-audit --no-fund && npx playwright test --config live.config.js $(PLAYWRIGHT_FLAGS)
 
 .PHONY: chaos
-chaos: up ## Sobe tudo e injeta uma falha por teste, sob carga (mais de 10 minutos; precisa do Docker)
+chaos: up ## Start everything and inject one failure per test, under load (over 10 minutes; needs Docker)
 	@set -a; . ./.env; set +a; go test -tags chaos -count 1 -timeout 45m -v ./test/chaos
 
 .PHONY: demo
 demo: export SIM_SPEEDUP ?= 4
-demo: up ## Cria um pedido e imprime o link da página que o acompanha
+demo: up ## Create an order and print the link of the page that tracks it
 	@./scripts/demo.sh
 
 .PHONY: gif
 # A faster trip and more pings than usual, for a short and smooth recording.
 gif: export SIM_SPEEDUP ?= 30
 gif: export SIM_PING_INTERVAL ?= 250ms
-gif: up ## Grava docs/images/demo.gif com o sistema rodando (precisa do Node, de um Chromium e do ffmpeg)
+gif: up ## Record docs/images/demo.gif with the system running (needs Node, Chromium and ffmpeg)
 	cd test/web && npm ci --no-audit --no-fund && npx playwright test --config demo.config.js $(PLAYWRIGHT_FLAGS)
 
 .PHONY: load-smoke
-load-smoke: up ## Cria 5 pedidos por segundo por 30 s e falha por erro ou pedido sem estado final
+load-smoke: up ## Create 5 orders per second for 30 s and fail on an error or an order with no final state
 	docker compose -f compose.yaml -f test/load/compose.yaml run --rm --no-deps \
 		--env RATE=5 --env DURATION=30s --env CHECK_LATENCY=false k6
 
 .PHONY: load-compare
-load-compare: ## Falha se criar um pedido ficou mais lento que no BASE (pare o "make up" antes)
+load-compare: ## Fail if creating an order got slower than on BASE (stop "make up" first)
 	./test/load/compare.sh $(BASE)
 
 .PHONY: load
-load: env ## Mede os degraus de carga e grava docs/CARGA.md (pare o "make up" antes)
+load: env ## Measure the load steps and write docs/LOAD.md (stop "make up" first)
 	@set -a; . ./.env; set +a; go run ./test/load/run $(LOAD_FLAGS)
 
 .PHONY: routes
-routes: ## Grava as rotas do simulador (servidor OSRM em OSRM_URL)
+routes: ## Record the simulator routes (OSRM server in OSRM_URL)
 	go run ./cmd/routes
 
 .PHONY: env
-env: ## Gera o .env com segredos locais aleatórios
+env: ## Generate .env with random local secrets
 	@./scripts/env.sh
 
 .PHONY: up
-up: env ## Sobe o ambiente local
+up: env ## Start the local environment
 	docker compose up --build --detach --wait
 
 .PHONY: token
-token: env ## Imprime um JWT de teste; use CUSTOMER=nome, DRIVER=nome ou RESTAURANT=id
+token: env ## Print a test JWT; use CUSTOMER=name, DRIVER=name or RESTAURANT=id
 	@set -a; . ./.env; set +a; go run ./cmd/token $(if $(DRIVER),-driver '$(DRIVER)',$(if $(RESTAURANT),-restaurant '$(RESTAURANT)',-customer '$(CUSTOMER)'))
 
 .PHONY: down
-down: env ## Derruba o ambiente local e mantém os dados
+down: env ## Stop the local environment and keep the data
 	docker compose down
 
 .PHONY: clean
-clean: env ## Derruba o ambiente local e apaga os dados
+clean: env ## Stop the local environment and erase the data
 	docker compose down --volumes

@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-// The two ladders of docs/CARGA.md.
+// The two ladders of docs/LOAD.md.
 const (
 	Orders  = "orders"  // orders per second, with drivers to spare
 	Drivers = "drivers" // simulated drivers, at a fixed rate of orders
@@ -94,28 +94,28 @@ func (r Result) Violations() []string {
 		violations = append(violations, fmt.Sprintf(format, args...))
 	}
 	if r.CreateP95 >= maxCreateP95 {
-		violated("p95 de `POST /orders` em %.0f ms", r.CreateP95)
+		violated("p95 of `POST /orders` at %.0f ms", r.CreateP95)
 	}
 	if r.ErrorRate >= maxErrorRate {
-		violated("%s de erro nas requisições", percent(r.ErrorRate))
+		violated("%s of requests failed", percent(r.ErrorRate))
 	}
 	if r.Unfinished > 0 {
-		violated("%d pedidos sem estado final", r.Unfinished)
+		violated("%d orders with no final state", r.Unfinished)
 	}
 	if float64(r.Dropped) > maxDropped*float64(r.Planned) {
-		violated("o gerador não criou %d de %d pedidos", r.Dropped, r.Planned)
+		violated("the generator did not create %d of %d orders", r.Dropped, r.Planned)
 	}
 	switch {
 	case r.PingP99 < 0:
-		violated("nenhum ping medido até o cliente")
+		violated("no ping measured up to the customer")
 	case r.PingP99 >= maxPingP99:
-		violated("p99 do ping em %s s", decimal(r.PingP99))
+		violated("ping p99 at %s s", decimal(r.PingP99))
 	}
 	if r.Connected < r.Step.Drivers {
-		violated("só %d de %d entregadores conectados", r.Connected, r.Step.Drivers)
+		violated("only %d of %d drivers connected", r.Connected, r.Step.Drivers)
 	}
 	if len(r.Invariants) > 0 {
-		violated("%d invariantes violadas, a primeira: %s", len(r.Invariants), strings.TrimSpace(r.Invariants[0]))
+		violated("%d invariant violations, the first: %s", len(r.Invariants), strings.TrimSpace(r.Invariants[0]))
 	}
 	return violations
 }
