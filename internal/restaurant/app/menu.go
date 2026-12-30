@@ -6,16 +6,16 @@ import (
 	"log/slog"
 	"slices"
 
-	"github.com/samuka7abr/larica/internal/restaurant"
+	"github.com/samuka7abr/larica/internal/restaurant/domain"
 )
 
 // MenuStore is what the menus need from the storage.
 type MenuStore interface {
-	Restaurants(ctx context.Context) ([]restaurant.Restaurant, error)
-	Menu(ctx context.Context, restaurantID string) (restaurant.Menu, error)
-	Quote(ctx context.Context, restaurantID string, itemIDs []string) (restaurant.Menu, error)
-	SaveRestaurant(ctx context.Context, r restaurant.Restaurant) error
-	SaveItem(ctx context.Context, restaurantID string, item restaurant.Item) error
+	Restaurants(ctx context.Context) ([]domain.Restaurant, error)
+	Menu(ctx context.Context, restaurantID string) (domain.Menu, error)
+	Quote(ctx context.Context, restaurantID string, itemIDs []string) (domain.Menu, error)
+	SaveRestaurant(ctx context.Context, r domain.Restaurant) error
+	SaveItem(ctx context.Context, restaurantID string, item domain.Item) error
 }
 
 // Menu reads and changes what the restaurants sell.
@@ -27,33 +27,33 @@ type Menu struct {
 func NewMenu(store MenuStore) *Menu { return &Menu{store: store} }
 
 // Restaurants returns all of them.
-func (m *Menu) Restaurants(ctx context.Context) ([]restaurant.Restaurant, error) {
+func (m *Menu) Restaurants(ctx context.Context) ([]domain.Restaurant, error) {
 	return m.store.Restaurants(ctx)
 }
 
 // Get returns a restaurant with all its items, available or not.
-func (m *Menu) Get(ctx context.Context, restaurantID string) (restaurant.Menu, error) {
+func (m *Menu) Get(ctx context.Context, restaurantID string) (domain.Menu, error) {
 	// An ID that cannot be saved is not looked up.
-	if !restaurant.ValidID(restaurantID) {
-		return restaurant.Menu{}, restaurant.ErrNotFound
+	if !domain.ValidID(restaurantID) {
+		return domain.Menu{}, domain.ErrNotFound
 	}
 	return m.store.Menu(ctx, restaurantID)
 }
 
 // Quote returns a restaurant with only those of the items that exist, available
 // or not.
-func (m *Menu) Quote(ctx context.Context, restaurantID string, itemIDs []string) (restaurant.Menu, error) {
-	if !restaurant.ValidID(restaurantID) {
-		return restaurant.Menu{}, restaurant.ErrNotFound
+func (m *Menu) Quote(ctx context.Context, restaurantID string, itemIDs []string) (domain.Menu, error) {
+	if !domain.ValidID(restaurantID) {
+		return domain.Menu{}, domain.ErrNotFound
 	}
 	// Nor is an item looked up by such an ID: Postgres refuses some of them.
-	known := slices.DeleteFunc(slices.Clone(itemIDs), func(id string) bool { return !restaurant.ValidID(id) })
+	known := slices.DeleteFunc(slices.Clone(itemIDs), func(id string) bool { return !domain.ValidID(id) })
 	return m.store.Quote(ctx, restaurantID, known)
 }
 
 // SaveRestaurant registers the restaurant or changes it. The caller has to be
 // that restaurant.
-func (m *Menu) SaveRestaurant(ctx context.Context, r restaurant.Restaurant) error {
+func (m *Menu) SaveRestaurant(ctx context.Context, r domain.Restaurant) error {
 	if err := r.Validate(); err != nil {
 		return err
 	}
@@ -65,7 +65,7 @@ func (m *Menu) SaveRestaurant(ctx context.Context, r restaurant.Restaurant) erro
 }
 
 // SaveItem adds or changes an item. Orders already created keep their price.
-func (m *Menu) SaveItem(ctx context.Context, restaurantID string, item restaurant.Item) error {
+func (m *Menu) SaveItem(ctx context.Context, restaurantID string, item domain.Item) error {
 	if err := item.Validate(); err != nil {
 		return err
 	}

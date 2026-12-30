@@ -11,9 +11,9 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/samuka7abr/larica/internal/notification"
+	"github.com/samuka7abr/larica/internal/notification/adapters/pg"
 	"github.com/samuka7abr/larica/internal/notification/app"
-	"github.com/samuka7abr/larica/internal/notification/postgres"
+	"github.com/samuka7abr/larica/internal/notification/domain"
 	"github.com/samuka7abr/larica/internal/platform/testenv"
 )
 
@@ -21,18 +21,18 @@ import (
 type outbox struct {
 	mu    sync.Mutex
 	keys  map[string]bool
-	sent  map[uuid.UUID][]notification.Kind
-	fail  func(notification.Message) error
+	sent  map[uuid.UUID][]domain.Kind
+	fail  func(domain.Message) error
 	after func(context.Context)
 	// Calls with a key already sent.
 	repeats int
 }
 
 func newOutbox() *outbox {
-	return &outbox{keys: map[string]bool{}, sent: map[uuid.UUID][]notification.Kind{}}
+	return &outbox{keys: map[string]bool{}, sent: map[uuid.UUID][]domain.Kind{}}
 }
 
-func (o *outbox) Send(ctx context.Context, m notification.Message) error {
+func (o *outbox) Send(ctx context.Context, m domain.Message) error {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if o.fail != nil {
@@ -52,7 +52,7 @@ func (o *outbox) Send(ctx context.Context, m notification.Message) error {
 	return nil
 }
 
-func (o *outbox) of(id uuid.UUID) []notification.Kind {
+func (o *outbox) of(id uuid.UUID) []domain.Kind {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	return slices.Clone(o.sent[id])
@@ -78,36 +78,36 @@ func (c *clock) add(d time.Duration) {
 func database(t *testing.T) *pgxpool.Pool {
 	t.Helper()
 	pool := testenv.Pool(t, testenv.Database(t))
-	if err := postgres.Migrate(t.Context(), pool); err != nil {
+	if err := pg.Migrate(t.Context(), pool); err != nil {
 		t.Fatal(err)
 	}
 	return pool
 }
 
 var (
-	approved  = tells(notification.AwaitingRestaurant)
-	accepted  = tells(notification.Preparing)
-	pickedUp  = tells(notification.PickedUp)
-	completed = tells(notification.Delivered)
+	approved  = tells(domain.AwaitingRestaurant)
+	accepted  = tells(domain.Preparing)
+	pickedUp  = tells(domain.PickedUp)
+	completed = tells(domain.Delivered)
 )
 
-func tells(status notification.Status) notification.Notice {
-	n, _ := notification.ForStatus("", status, "")
+func tells(status domain.Status) domain.Notice {
+	n, _ := domain.ForStatus("", status, "")
 	return n
 }
 
 // record stores notices as the consumer does. An empty customer means that the
 // owner of the order is not known yet.
-func record(t *testing.T, pool *pgxpool.Pool, id uuid.UUID, customer string, notices ...notification.Notice) {
+func record(t *testing.T, pool *pgxpool.Pool, id uuid.UUID, customer string, notices ...domain.Notice) {
 	t.Helper()
 	err := pgx.BeginFunc(t.Context(), pool, func(tx pgx.Tx) error {
-		if err := postgres.SaveOrder(t.Context(), tx, id, customer, now); err != nil {
+		if err := pg.SaveOrder(t.Context(), tx, id, customer, now); err != nil {
 			return err
 		}
 		for _, n := range notices {
-			event := notification.Event{ID: uuid.New(), OrderID: id, OccurredAt: now,
-				Trace: notification.Trace{Parent: "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"}}
-			if _, err := postgres.AddNotice(t.Context(), tx, customer, event, n, now); err != nil {
+			event := domain.Event{ID: uuid.New(), OrderID: id, OccurredAt: now,
+				Trace: domain.Trace{Parent: "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"}}
+			if _, err := pg.AddNotice(t.Context(), tx, customer, event, n, now); err != nil {
 				return err
 			}
 		}
@@ -157,7 +157,7 @@ func TestAFailingProviderIsRetriedWithBackoff(t *testing.T) {
 	t.Parallel()
 	pool, out, c, id := database(t), newOutbox(), &clock{at: now}, uuid.New()
 	failures := 0
-	out.fail = func(notification.Message) error {
+	out.fail = func(domain.Message) error {
 		if failures == 8 {
 			return nil
 		}
@@ -177,14 +177,14 @@ func TestAFailingProviderIsRetriedWithBackoff(t *testing.T) {
 		c.add(time.Millisecond)
 	}
 	drain(t, sender)
-	equal(t, out.of(id), notification.PaymentApproved)
+	equal(t, out.of(id), domain.PaymentApproved)
 	equal(t, states(t, pool, id), "payment_approved:sent")
 }
 
 func TestAFailureDoesNotHoldOtherOrders(t *testing.T) {
 	t.Parallel()
 	pool, out, c, stuck, fine := database(t), newOutbox(), &clock{at: now}, uuid.New(), uuid.New()
-	out.fail = func(m notification.Message) error {
+	out.fail = func(m domain.Message) error {
 		if m.OrderID == stuck {
 			return context.DeadlineExceeded
 		}
@@ -193,7 +193,7 @@ func TestAFailureDoesNotHoldOtherOrders(t *testing.T) {
 	record(t, pool, stuck, "alice", approved)
 	record(t, pool, fine, "bob", approved, accepted)
 	drain(t, app.NewSender(pool, out, c.now))
-	equal(t, out.of(fine), notification.PaymentApproved, notification.Accepted)
+	equal(t, out.of(fine), domain.PaymentApproved, domain.Accepted)
 	equal(t, states(t, pool, stuck), "payment_approved:pending")
 }
 
@@ -218,7 +218,7 @@ func TestACrashBeforeTheMarkSendsOnce(t *testing.T) {
 	c.add(app.Lease)
 	drain(t, sender)
 	equal(t, states(t, pool, id), "payment_approved:sent")
-	equal(t, out.of(id), notification.PaymentApproved)
+	equal(t, out.of(id), domain.PaymentApproved)
 }
 
 func TestOvertakenNoticesAreSkipped(t *testing.T) {
@@ -234,7 +234,7 @@ func TestOvertakenNoticesAreSkipped(t *testing.T) {
 	equal(t, states(t, pool, late), "accepted:skipped", "out_for_delivery:sent")
 
 	over := uuid.New() // nothing sent yet, but the order already ended
-	record(t, pool, over, "alice", pickedUp, notification.DriverNearby(), completed)
+	record(t, pool, over, "alice", pickedUp, domain.DriverNearby(), completed)
 	drain(t, sender)
 	equal(t, states(t, pool, over), "out_for_delivery:sent", "driver_nearby:skipped", "delivered:sent")
 }
@@ -243,12 +243,12 @@ func TestAnUnknownOwnerWaits(t *testing.T) {
 	t.Parallel()
 	pool, out, c, id := database(t), newOutbox(), &clock{at: now}, uuid.New()
 	sender := app.NewSender(pool, out, c.now)
-	record(t, pool, id, "", notification.DriverNearby())
+	record(t, pool, id, "", domain.DriverNearby())
 	drain(t, sender)
 	equal(t, out.of(id))
 	record(t, pool, id, "alice")
 	drain(t, sender)
-	equal(t, out.of(id), notification.Arriving)
+	equal(t, out.of(id), domain.Arriving)
 }
 
 // The claim goes by the age of the notice, so that no order waits behind newer
@@ -267,6 +267,6 @@ func TestTheOldestPendingNoticeGoesFirst(t *testing.T) {
 	if found, err := sender.SendNext(t.Context()); err != nil || !found {
 		t.Fatalf("found %t, %v", found, err)
 	}
-	equal(t, out.of(older), notification.PaymentApproved)
+	equal(t, out.of(older), domain.PaymentApproved)
 	equal(t, out.of(newer))
 }

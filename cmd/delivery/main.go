@@ -10,12 +10,12 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/samuka7abr/larica/internal/delivery"
+	"github.com/samuka7abr/larica/internal/delivery/adapters/events"
+	"github.com/samuka7abr/larica/internal/delivery/adapters/grpcapi"
+	"github.com/samuka7abr/larica/internal/delivery/adapters/pg"
+	"github.com/samuka7abr/larica/internal/delivery/adapters/positions"
 	"github.com/samuka7abr/larica/internal/delivery/app"
-	"github.com/samuka7abr/larica/internal/delivery/events"
-	"github.com/samuka7abr/larica/internal/delivery/grpcapi"
-	"github.com/samuka7abr/larica/internal/delivery/positions"
-	deliverypg "github.com/samuka7abr/larica/internal/delivery/postgres"
+	"github.com/samuka7abr/larica/internal/delivery/domain"
 	"github.com/samuka7abr/larica/internal/platform/auth"
 	"github.com/samuka7abr/larica/internal/platform/postgres"
 	"github.com/samuka7abr/larica/internal/platform/redis"
@@ -38,7 +38,7 @@ func main() { service.Main("delivery", run) }
 type config struct {
 	database, brokers, redis, secret, address string
 	maxSpeed                                  float64 // km/h
-	timeouts                                  delivery.Timeouts
+	timeouts                                  domain.Timeouts
 }
 
 func configure() (config, error) {
@@ -100,7 +100,7 @@ func run(ctx context.Context, ready func()) error {
 		return err
 	}
 	defer pool.Close()
-	if err := deliverypg.Migrate(ctx, pool); err != nil {
+	if err := pg.Migrate(ctx, pool); err != nil {
 		return err
 	}
 

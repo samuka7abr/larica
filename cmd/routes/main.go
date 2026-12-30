@@ -13,15 +13,15 @@ import (
 	"time"
 
 	"github.com/samuka7abr/larica/internal/platform/backoff"
-	"github.com/samuka7abr/larica/internal/simulator/routes"
+	"github.com/samuka7abr/larica/internal/simulator/adapters/osrm"
 )
 
 func main() {
-	out := flag.String("out", "internal/simulator/routes/routes.json", "file to write")
+	out := flag.String("out", "internal/simulator/domain/routes.json", "file to write")
 	flag.Parse()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	if err := record(ctx, cmp.Or(os.Getenv("OSRM_URL"), routes.DefaultOSRM), *out); err != nil {
+	if err := record(ctx, cmp.Or(os.Getenv("OSRM_URL"), osrm.DefaultOSRM), *out); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1) //nolint:gocritic // stop has nothing left to release
 	}
@@ -29,7 +29,7 @@ func main() {
 
 // record writes nothing unless every route was found.
 func record(ctx context.Context, url, out string) error {
-	recorder := routes.Recorder{
+	recorder := osrm.Recorder{
 		URL: url, Client: &http.Client{Timeout: 30 * time.Second},
 		Now: time.Now, Wait: backoff.Wait,
 	}

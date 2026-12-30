@@ -8,8 +8,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	commonv1 "github.com/samuka7abr/larica/gen/larica/common/v1"
-	"github.com/samuka7abr/larica/internal/notification"
-	"github.com/samuka7abr/larica/internal/notification/postgres"
+	"github.com/samuka7abr/larica/internal/notification/adapters/pg"
+	"github.com/samuka7abr/larica/internal/notification/domain"
 	"github.com/samuka7abr/larica/internal/platform/telemetry"
 )
 
@@ -27,12 +27,12 @@ const (
 // the sequence of its life.
 type Sender struct {
 	pool     *pgxpool.Pool
-	provider notification.Provider
+	provider domain.Provider
 	now      func() time.Time
 }
 
 // NewSender receives the provider and the clock.
-func NewSender(pool *pgxpool.Pool, provider notification.Provider, now func() time.Time) *Sender {
+func NewSender(pool *pgxpool.Pool, provider domain.Provider, now func() time.Time) *Sender {
 	return &Sender{pool: pool, provider: provider, now: now}
 }
 
@@ -42,7 +42,7 @@ func NewSender(pool *pgxpool.Pool, provider notification.Provider, now func() ti
 func (s *Sender) SendNext(ctx context.Context) (bool, error) {
 	// Postgres keeps microseconds, and the lease is compared when it is given back.
 	now := s.now().Truncate(time.Microsecond)
-	order, found, err := postgres.ClaimOrder(ctx, s.pool, now, now.Add(Lease))
+	order, found, err := pg.ClaimOrder(ctx, s.pool, now, now.Add(Lease))
 	if err != nil || !found {
 		return false, err
 	}
@@ -51,21 +51,21 @@ func (s *Sender) SendNext(ctx context.Context) (bool, error) {
 	return true, s.send(batch, order)
 }
 
-func (s *Sender) send(ctx context.Context, order postgres.Order) error {
+func (s *Sender) send(ctx context.Context, order pg.Order) error {
 	var sent, recorded int
 	for _, n := range order.Notices {
 		recorded = max(recorded, n.Step)
-		if n.State == postgres.Sent {
+		if n.State == pg.Sent {
 			sent = max(sent, n.Step)
 		}
 	}
 	for _, n := range order.Notices {
-		if n.State != postgres.Pending {
+		if n.State != pg.Pending {
 			continue
 		}
 		log := slog.With("order_id", order.ID, "kind", n.Kind)
-		if notification.Overtaken(n.Notice, sent, recorded) {
-			if err := postgres.Mark(ctx, s.pool, order.ID, n.Kind, postgres.Skipped, s.now()); err != nil {
+		if domain.Overtaken(n.Notice, sent, recorded) {
+			if err := pg.Mark(ctx, s.pool, order.ID, n.Kind, pg.Skipped, s.now()); err != nil {
 				return err
 			}
 			count(n.Kind, resultSkipped)
@@ -77,9 +77,9 @@ func (s *Sender) send(ctx context.Context, order postgres.Order) error {
 			delay := retryDelay(order.Attempts)
 			log.WarnContext(ctx, "notice not sent, trying again later", "error", err, "delay", delay)
 			// The time of the batch may be the one that ran out.
-			return postgres.Release(context.WithoutCancel(ctx), s.pool, order, s.now().Add(delay), order.Attempts+1)
+			return pg.Release(context.WithoutCancel(ctx), s.pool, order, s.now().Add(delay), order.Attempts+1)
 		}
-		if err := postgres.Mark(ctx, s.pool, order.ID, n.Kind, postgres.Sent, s.now()); err != nil {
+		if err := pg.Mark(ctx, s.pool, order.ID, n.Kind, pg.Sent, s.now()); err != nil {
 			return err
 		}
 		sent = max(sent, n.Step)
@@ -87,15 +87,15 @@ func (s *Sender) send(ctx context.Context, order postgres.Order) error {
 		log.InfoContext(ctx, "notice sent")
 	}
 	// Due again at once: a notice may have been recorded while this one was busy.
-	return postgres.Release(ctx, s.pool, order, s.now(), 0)
+	return pg.Release(ctx, s.pool, order, s.now(), 0)
 }
 
 // deliver sends one notice within the trace of the event that caused it.
-func (s *Sender) deliver(ctx context.Context, order postgres.Order, n postgres.Notice) (err error) {
+func (s *Sender) deliver(ctx context.Context, order pg.Order, n pg.Notice) (err error) {
 	ctx = telemetry.Extract(ctx, &commonv1.EventMetadata{Traceparent: n.Trace.Parent, Tracestate: n.Trace.State})
 	ctx, span := telemetry.Start(ctx, "notification send "+string(n.Kind))
 	defer func() { telemetry.End(span, err) }()
-	return s.provider.Send(ctx, notification.Message{
+	return s.provider.Send(ctx, domain.Message{
 		OrderID: order.ID, CustomerID: order.CustomerID, Kind: n.Kind, Text: n.Text,
 	})
 }

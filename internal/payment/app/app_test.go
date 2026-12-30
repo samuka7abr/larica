@@ -15,22 +15,22 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	paymentsv1 "github.com/samuka7abr/larica/gen/larica/events/payments/v1"
-	"github.com/samuka7abr/larica/internal/payment"
+	"github.com/samuka7abr/larica/internal/payment/adapters/pg"
+	"github.com/samuka7abr/larica/internal/payment/adapters/provider"
 	"github.com/samuka7abr/larica/internal/payment/app"
-	"github.com/samuka7abr/larica/internal/payment/postgres"
-	"github.com/samuka7abr/larica/internal/payment/simulator"
+	"github.com/samuka7abr/larica/internal/payment/domain"
 	"github.com/samuka7abr/larica/internal/platform/consumer"
 	"github.com/samuka7abr/larica/internal/platform/testenv"
 )
 
 // recorder remembers the keys sent to the real simulator.
 type recorder struct {
-	payment.Provider
+	domain.Provider
 	mu   sync.Mutex
 	keys []string
 }
 
-func (r *recorder) Charge(ctx context.Context, key string, amountCents int64) (payment.Charge, error) {
+func (r *recorder) Charge(ctx context.Context, key string, amountCents int64) (domain.Charge, error) {
 	r.record(key)
 	return r.Provider.Charge(ctx, key, amountCents)
 }
@@ -66,14 +66,14 @@ type fixture struct {
 	orderID  uuid.UUID
 }
 
-func newFixture(t *testing.T, config simulator.Config) *fixture {
+func newFixture(t *testing.T, config provider.Config) *fixture {
 	t.Helper()
 	url := testenv.Database(t)
 	pool, providerPool := testenv.Pool(t, url), testenv.Pool(t, url)
-	if err := errors.Join(postgres.Migrate(t.Context(), pool), simulator.Migrate(t.Context(), pool)); err != nil {
+	if err := errors.Join(pg.Migrate(t.Context(), pool), provider.Migrate(t.Context(), pool)); err != nil {
 		t.Fatal(err)
 	}
-	real, err := simulator.New(providerPool, config)
+	real, err := provider.New(providerPool, config)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +141,7 @@ func (f *fixture) assertTypes(want ...string) {
 
 func TestDeclinedPayment(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, simulator.Config{DeclineRate: 1})
+	f := newFixture(t, provider.Config{DeclineRate: 1})
 	if err := f.charge(); err != nil {
 		t.Fatal(err)
 	}
@@ -156,7 +156,7 @@ func TestDeclinedPayment(t *testing.T) {
 
 func TestUnavailableProviderDeclinesWithoutCharging(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, simulator.Config{ErrorRate: 1})
+	f := newFixture(t, provider.Config{ErrorRate: 1})
 	if err := f.charge(); err != nil {
 		t.Fatal(err)
 	}
@@ -169,7 +169,7 @@ func TestUnavailableProviderDeclinesWithoutCharging(t *testing.T) {
 
 func TestSlowProviderIsAskedAgainWithTheSameKey(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, simulator.Config{Latency: time.Hour})
+	f := newFixture(t, provider.Config{Latency: time.Hour})
 	if err := f.charge(); !errors.Is(err, context.DeadlineExceeded) || errors.Is(err, consumer.ErrInvalid) {
 		t.Fatalf("got %v, want a temporary error", err)
 	}
@@ -185,7 +185,7 @@ func TestSlowProviderIsAskedAgainWithTheSameKey(t *testing.T) {
 
 func TestInvalidRefunds(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, simulator.Config{})
+	f := newFixture(t, provider.Config{})
 	if err := f.refund(100); !errors.Is(err, consumer.ErrInvalid) {
 		t.Errorf("never charged: %v", err)
 	}

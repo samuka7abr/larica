@@ -10,10 +10,10 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/samuka7abr/larica/internal/platform/testenv"
-	"github.com/samuka7abr/larica/internal/restaurant"
+	"github.com/samuka7abr/larica/internal/restaurant/adapters/events"
+	"github.com/samuka7abr/larica/internal/restaurant/adapters/pg"
 	"github.com/samuka7abr/larica/internal/restaurant/app"
-	"github.com/samuka7abr/larica/internal/restaurant/events"
-	"github.com/samuka7abr/larica/internal/restaurant/postgres"
+	"github.com/samuka7abr/larica/internal/restaurant/domain"
 )
 
 // drain answers until there is nothing left to answer.
@@ -50,7 +50,7 @@ func TestAnswersWithTheTimeAtWhichItPickedTheOrder(t *testing.T) {
 	a := newAnswering(t)
 	orderID := a.ask()
 	calls := 0
-	slow := app.NewApprovals(a.pool, postgres.NewStore(a.pool), events.Encode, uuid.New, func() time.Time {
+	slow := app.NewApprovals(a.pool, pg.NewStore(a.pool), events.Encode, uuid.New, func() time.Time {
 		calls++
 		return now.Add(time.Duration(calls-1) * time.Hour)
 	})
@@ -79,7 +79,7 @@ func TestAnswersOnlyWhatIsOpen(t *testing.T) {
 func TestDoesNotAcceptWhatIsNoLongerSold(t *testing.T) {
 	a := newAnswering(t)
 	orderID := a.ask()
-	gone := restaurant.Item{ID: "classic-burger", Name: "Burger", PriceCents: 100}
+	gone := domain.Item{ID: "classic-burger", Name: "Burger", PriceCents: 100}
 	if err := a.menu.SaveItem(t.Context(), demo, gone); err != nil {
 		t.Fatal(err)
 	}

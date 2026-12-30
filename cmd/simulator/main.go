@@ -8,8 +8,8 @@ import (
 
 	"github.com/samuka7abr/larica/internal/platform/auth"
 	"github.com/samuka7abr/larica/internal/platform/service"
-	"github.com/samuka7abr/larica/internal/simulator"
-	"github.com/samuka7abr/larica/internal/simulator/routes"
+	"github.com/samuka7abr/larica/internal/simulator/app"
+	"github.com/samuka7abr/larica/internal/simulator/domain"
 )
 
 func main() { service.Main("simulator", run) }
@@ -19,11 +19,11 @@ func run(ctx context.Context, ready func()) error {
 	if err != nil {
 		return err
 	}
-	return simulator.Run(ctx, config, ready)
+	return app.Run(ctx, config, ready)
 }
 
-func configure() (simulator.Config, error) {
-	config := simulator.Config{Now: time.Now}
+func configure() (app.Config, error) {
+	config := app.Config{Now: time.Now}
 	var err error
 	if config.Address, err = service.Env("DELIVERY_GRPC_ADDR"); err != nil {
 		return config, err
@@ -35,7 +35,7 @@ func configure() (simulator.Config, error) {
 	if config.Tokens, err = auth.NewTokens(secret, auth.Driver, time.Now); err != nil {
 		return config, err
 	}
-	if config.Routes, err = routes.Load(); err != nil {
+	if config.Routes, err = domain.Load(); err != nil {
 		return config, err
 	}
 	if config.Drivers, err = service.EnvOr("SIM_DRIVERS", 10, strconv.Atoi); err != nil {

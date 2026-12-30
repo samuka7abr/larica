@@ -25,21 +25,21 @@ import (
 	commonv1 "github.com/samuka7abr/larica/gen/larica/common/v1"
 	deliveriesv1 "github.com/samuka7abr/larica/gen/larica/events/deliveries/v1"
 	ordersv1 "github.com/samuka7abr/larica/gen/larica/events/orders/v1"
-	"github.com/samuka7abr/larica/internal/delivery"
+	deliveryevents "github.com/samuka7abr/larica/internal/delivery/adapters/events"
+	deliverygrpcapi "github.com/samuka7abr/larica/internal/delivery/adapters/grpcapi"
+	deliverypg "github.com/samuka7abr/larica/internal/delivery/adapters/pg"
+	"github.com/samuka7abr/larica/internal/delivery/adapters/positions"
 	deliveryapp "github.com/samuka7abr/larica/internal/delivery/app"
-	deliveryevents "github.com/samuka7abr/larica/internal/delivery/events"
-	"github.com/samuka7abr/larica/internal/delivery/grpcapi"
-	"github.com/samuka7abr/larica/internal/delivery/positions"
-	deliverypg "github.com/samuka7abr/larica/internal/delivery/postgres"
+	deliverydomain "github.com/samuka7abr/larica/internal/delivery/domain"
 	"github.com/samuka7abr/larica/internal/order"
 	orderapp "github.com/samuka7abr/larica/internal/order/app"
 	orderevents "github.com/samuka7abr/larica/internal/order/events"
 	orderpg "github.com/samuka7abr/larica/internal/order/postgres"
 	"github.com/samuka7abr/larica/internal/order/restaurantclient"
+	paymentevents "github.com/samuka7abr/larica/internal/payment/adapters/events"
+	paymentpg "github.com/samuka7abr/larica/internal/payment/adapters/pg"
+	"github.com/samuka7abr/larica/internal/payment/adapters/provider"
 	paymentapp "github.com/samuka7abr/larica/internal/payment/app"
-	paymentevents "github.com/samuka7abr/larica/internal/payment/events"
-	paymentpg "github.com/samuka7abr/larica/internal/payment/postgres"
-	"github.com/samuka7abr/larica/internal/payment/simulator"
 	"github.com/samuka7abr/larica/internal/platform/auth"
 	"github.com/samuka7abr/larica/internal/platform/consumer"
 	"github.com/samuka7abr/larica/internal/platform/redis"
@@ -47,13 +47,13 @@ import (
 	"github.com/samuka7abr/larica/internal/platform/telemetry"
 	"github.com/samuka7abr/larica/internal/platform/testenv"
 	"github.com/samuka7abr/larica/internal/platform/worker"
-	"github.com/samuka7abr/larica/internal/restaurant"
+	restaurantevents "github.com/samuka7abr/larica/internal/restaurant/adapters/events"
+	restaurantgrpcapi "github.com/samuka7abr/larica/internal/restaurant/adapters/grpcapi"
+	restaurantpg "github.com/samuka7abr/larica/internal/restaurant/adapters/pg"
 	restaurantapp "github.com/samuka7abr/larica/internal/restaurant/app"
-	restaurantevents "github.com/samuka7abr/larica/internal/restaurant/events"
-	restaurantgrpc "github.com/samuka7abr/larica/internal/restaurant/grpcapi"
-	restaurantpg "github.com/samuka7abr/larica/internal/restaurant/postgres"
-	drivers "github.com/samuka7abr/larica/internal/simulator"
-	"github.com/samuka7abr/larica/internal/simulator/routes"
+	restaurantdomain "github.com/samuka7abr/larica/internal/restaurant/domain"
+	simulatorapp "github.com/samuka7abr/larica/internal/simulator/app"
+	simulatordomain "github.com/samuka7abr/larica/internal/simulator/domain"
 )
 
 const patience = 60 * time.Second
@@ -97,10 +97,10 @@ func start(t *testing.T, c config) *system {
 	s.run("order", s.orderDB, orderevents.Routes(saga.Apply)...)
 
 	s.paymentDB = s.database(paymentpg.Migrate)
-	if err := simulator.Migrate(t.Context(), s.paymentDB); err != nil {
+	if err := provider.Migrate(t.Context(), s.paymentDB); err != nil {
 		t.Fatal(err)
 	}
-	provider, err := simulator.New(testenv.Pool(t, s.paymentDB.Config().ConnString()), simulator.Config{DeclineRate: c.declineRate})
+	provider, err := provider.New(testenv.Pool(t, s.paymentDB.Config().ConnString()), provider.Config{DeclineRate: c.declineRate})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,7 +126,7 @@ func (s *system) restaurant(c config) *restaurantclient.Catalog {
 	s.menu = restaurantapp.NewMenu(restaurantpg.NewStore(pool))
 	address, listening := testenv.FreeAddress(s.t), make(chan struct{})
 	s.background(func(ctx context.Context) error {
-		return rpc.Serve(ctx, address, tokens, restaurantgrpc.Register(s.menu), func() { close(listening) })
+		return rpc.Serve(ctx, address, tokens, restaurantgrpcapi.Register(s.menu), func() { close(listening) })
 	})
 	select {
 	case <-listening:
@@ -158,16 +158,16 @@ func (s *system) delivery(c config) {
 	if err != nil {
 		s.t.Fatal(err)
 	}
-	file, err := routes.Load()
+	file, err := simulatordomain.Load()
 	if err != nil {
 		s.t.Fatal(err)
 	}
 
-	simulated := drivers.Config{
+	simulated := simulatorapp.Config{
 		Address: testenv.FreeAddress(s.t), Tokens: tokens, Routes: file, Drivers: 3,
 		Speedup: 400, Interval: 100 * time.Millisecond, Now: time.Now, Seed: 1,
 	}
-	timeouts := delivery.Timeouts{Search: patience, Pickup: patience}
+	timeouts := deliverydomain.Timeouts{Search: patience, Pickup: patience}
 	if c.noDrivers {
 		simulated.Drivers, timeouts.Search = 0, time.Second
 	}
@@ -180,9 +180,9 @@ func (s *system) delivery(c config) {
 	s.background(func(ctx context.Context) error { return assigner.Run(ctx, 50*time.Millisecond) })
 	s.background(func(ctx context.Context) error { return tracker.Run(ctx, 50*time.Millisecond) })
 	s.background(func(ctx context.Context) error {
-		return rpc.Serve(ctx, simulated.Address, tokens, grpcapi.Register(deliveries, tracker), func() {})
+		return rpc.Serve(ctx, simulated.Address, tokens, deliverygrpcapi.Register(deliveries, tracker), func() {})
 	})
-	s.background(func(ctx context.Context) error { return drivers.Run(ctx, simulated, func() {}) })
+	s.background(func(ctx context.Context) error { return simulatorapp.Run(ctx, simulated, func() {}) })
 }
 
 func (s *system) database(migrate func(context.Context, *pgxpool.Pool) error) *pgxpool.Pool {
@@ -319,7 +319,7 @@ func TestANewPriceIsOnlyForTheNextOrder(t *testing.T) {
 	}
 	before := s.create(t.Context())
 	old := total(before)
-	burger := restaurant.Item{ID: "classic-burger", Name: "Classic burger", PriceCents: old + 100, Available: true}
+	burger := restaurantdomain.Item{ID: "classic-burger", Name: "Classic burger", PriceCents: old + 100, Available: true}
 	if err := s.menu.SaveItem(t.Context(), "burger-house", burger); err != nil {
 		t.Fatal(err)
 	}

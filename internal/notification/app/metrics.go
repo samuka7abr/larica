@@ -4,7 +4,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promauto"
 
-	"github.com/samuka7abr/larica/internal/notification"
+	"github.com/samuka7abr/larica/internal/notification/domain"
 )
 
 const (
@@ -20,9 +20,9 @@ var notices = promauto.NewCounterVec(prometheus.CounterOpts{
 
 // A counter that starts at zero shows its first increase.
 func init() {
-	for _, kind := range []notification.Kind{
-		notification.PaymentApproved, notification.Accepted, notification.DriverOnTheWay, notification.OutForDelivery,
-		notification.Arriving, notification.Completed, notification.RefundStarted, notification.Ended,
+	for _, kind := range []domain.Kind{
+		domain.PaymentApproved, domain.Accepted, domain.DriverOnTheWay, domain.OutForDelivery,
+		domain.Arriving, domain.Completed, domain.RefundStarted, domain.Ended,
 	} {
 		for _, result := range []string{resultSent, resultSkipped, resultFailed} {
 			notices.WithLabelValues(string(kind), result)
@@ -30,6 +30,6 @@ func init() {
 	}
 }
 
-func count(kind notification.Kind, result string) {
+func count(kind domain.Kind, result string) {
 	notices.WithLabelValues(string(kind), result).Inc()
 }

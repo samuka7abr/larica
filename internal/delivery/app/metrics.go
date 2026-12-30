@@ -6,7 +6,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promauto"
 
-	"github.com/samuka7abr/larica/internal/delivery"
+	"github.com/samuka7abr/larica/internal/delivery/domain"
 )
 
 const (
@@ -45,15 +45,15 @@ func init() {
 		outcomes.WithLabelValues(outcome)
 	}
 	for _, result := range []string{
-		resultAccepted, resultNotStored, string(delivery.DiscardInvalid), string(delivery.DiscardFuture),
-		string(delivery.DiscardStale), string(delivery.DiscardOutOfOrder), string(delivery.DiscardTooFast),
+		resultAccepted, resultNotStored, string(domain.DiscardInvalid), string(domain.DiscardFuture),
+		string(domain.DiscardStale), string(domain.DiscardOutOfOrder), string(domain.DiscardTooFast),
 	} {
 		pings.WithLabelValues(result)
 	}
 }
 
 // observeAssigned receives the delivery as it was during the search.
-func observeAssigned(d delivery.Delivery, now time.Time) {
+func observeAssigned(d domain.Delivery, now time.Time) {
 	outcomes.WithLabelValues(outcomeAssigned).Inc()
 	// Only the first search has a deadline. The time of the others would include
 	// the wait for the pickup.

@@ -10,7 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/samuka7abr/larica/internal/platform/backoff"
-	"github.com/samuka7abr/larica/internal/restaurant"
+	"github.com/samuka7abr/larica/internal/restaurant/domain"
 )
 
 // How often an idle loop looks for orders.
@@ -53,14 +53,14 @@ func (a *AutoAnswer) Next(ctx context.Context) (bool, error) {
 	err := pgx.BeginFunc(ctx, a.approvals.pool, func(tx pgx.Tx) error {
 		now := a.approvals.now()
 		approval, err := a.approvals.store.LockNextPending(ctx, tx, now, now.Add(-a.delay))
-		if errors.Is(err, restaurant.ErrOrderNotFound) {
+		if errors.Is(err, domain.ErrOrderNotFound) {
 			return nil
 		}
 		if err != nil {
 			return err
 		}
 		if rand.Float64() < a.rejectRate { //nolint:gosec // a demo does not need to be unpredictable
-			answered, err = approval.Reject(restaurant.TooBusy, now)
+			answered, err = approval.Reject(domain.TooBusy, now)
 		} else {
 			answered, err = a.approvals.acceptOrRefuse(ctx, tx, &approval, now)
 		}

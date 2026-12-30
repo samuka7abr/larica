@@ -20,9 +20,9 @@ import (
 
 	commonv1 "github.com/samuka7abr/larica/gen/larica/common/v1"
 	deliveryv1 "github.com/samuka7abr/larica/gen/larica/delivery/v1"
-	"github.com/samuka7abr/larica/internal/delivery"
+	"github.com/samuka7abr/larica/internal/delivery/adapters/grpcapi"
 	"github.com/samuka7abr/larica/internal/delivery/app"
-	"github.com/samuka7abr/larica/internal/delivery/grpcapi"
+	"github.com/samuka7abr/larica/internal/delivery/domain"
 	"github.com/samuka7abr/larica/internal/platform/service"
 	"github.com/samuka7abr/larica/internal/platform/testenv"
 )
@@ -51,7 +51,7 @@ func (s track) next() *deliveryv1.Assignment {
 	return response.GetAssignment()
 }
 
-func (s track) send(location delivery.Location, recordedAt time.Time) {
+func (s track) send(location domain.Location, recordedAt time.Time) {
 	s.t.Helper()
 	err := s.stream.Send(&deliveryv1.TrackRequest{
 		Location:   &commonv1.GeoPoint{Latitude: location.Latitude, Longitude: location.Longitude},
@@ -74,7 +74,7 @@ func waitPings(t *testing.T, want float64) {
 }
 
 // carrying returns a delivery that is with the driver.
-func (f *assignment) carrying(driver string) delivery.Delivery {
+func (f *assignment) carrying(driver string) domain.Delivery {
 	f.t.Helper()
 	d := f.create()
 	f.assign(d, driver)
@@ -119,7 +119,7 @@ func TestDriverIsToldOfEachChange(t *testing.T) {
 func TestDriverWaitsUntilTheirDeliveryIsKnown(t *testing.T) {
 	f := newAssignment(t, testenv.SharedRedis(t))
 	d := f.carrying("ana")
-	tracker := app.NewTracker(f.service, f.index, delivery.DefaultMaxSpeed)
+	tracker := app.NewTracker(f.service, f.index, domain.DefaultMaxSpeed)
 	stream := serve(t, f.service, tracker).called("ana").track()
 	before := testenv.Metric(t, "larica_pings_total", nil)
 	stream.send(at(1_000), f.clock.Now())
@@ -143,7 +143,7 @@ func TestTwoInstancesTellOfOneArrival(t *testing.T) {
 		stream.next()
 		streams = append(streams, stream)
 	}
-	everywhere := func(location delivery.Location) {
+	everywhere := func(location domain.Location) {
 		t.Helper()
 		before := testenv.Metric(t, "larica_pings_total", nil)
 		f.clock.advance(time.Second)
@@ -250,7 +250,7 @@ func TestOldConnectionsAreReplaced(t *testing.T) {
 		f.refresh(tracker)
 	}
 	assertCode(t, "delivery", ana.deliver(d.ID.String()), codes.OK)
-	f.assertStatus(d.OrderID, delivery.StatusCompleted)
+	f.assertStatus(d.OrderID, domain.StatusCompleted)
 }
 
 func TestDriverWhoDoesNotReadDelaysNobody(t *testing.T) {

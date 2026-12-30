@@ -12,9 +12,9 @@ import (
 
 	commonv1 "github.com/samuka7abr/larica/gen/larica/common/v1"
 	ordersv1 "github.com/samuka7abr/larica/gen/larica/events/orders/v1"
-	"github.com/samuka7abr/larica/internal/payment"
-	"github.com/samuka7abr/larica/internal/payment/events"
-	"github.com/samuka7abr/larica/internal/payment/simulator"
+	"github.com/samuka7abr/larica/internal/payment/adapters/events"
+	"github.com/samuka7abr/larica/internal/payment/adapters/provider"
+	"github.com/samuka7abr/larica/internal/payment/domain"
 	"github.com/samuka7abr/larica/internal/platform/consumer"
 	"github.com/samuka7abr/larica/internal/platform/testenv"
 )
@@ -85,7 +85,7 @@ func (f *fixture) waitProcessed(commands ...*ordersv1.OrderEvent) {
 func TestRepeatedCommandsMoveTheMoneyOnce(t *testing.T) {
 	t.Parallel()
 	broker := testenv.SharedKafka(t)
-	f := newFixture(t, simulator.Config{})
+	f := newFixture(t, provider.Config{})
 	f.consume(broker)
 
 	charge, chargeAgain := f.command("payment.requested"), f.command("payment.requested")
@@ -103,7 +103,7 @@ func TestRepeatedCommandsMoveTheMoneyOnce(t *testing.T) {
 func TestCrashAfterTheProviderAnswered(t *testing.T) {
 	t.Parallel()
 	broker := testenv.SharedKafka(t)
-	f := newFixture(t, simulator.Config{})
+	f := newFixture(t, provider.Config{})
 	// The provider charges, and then the transaction cannot be finished. Only
 	// for this order: one from another test could block the partition.
 	_, err := f.pool.Exec(t.Context(), fmt.Sprintf(`
@@ -128,7 +128,7 @@ func TestCrashAfterTheProviderAnswered(t *testing.T) {
 
 	f.assertTypes("payment.approved")
 	for _, key := range f.provider.calls(f.orderID) {
-		if key != payment.ChargeKey(f.orderID) {
+		if key != domain.ChargeKey(f.orderID) {
 			t.Fatalf("got key %s", key)
 		}
 	}

@@ -13,8 +13,8 @@ import (
 	"github.com/google/uuid"
 	"go.opentelemetry.io/otel/trace"
 
-	"github.com/samuka7abr/larica/internal/notification"
 	"github.com/samuka7abr/larica/internal/notification/app"
+	"github.com/samuka7abr/larica/internal/notification/domain"
 	"github.com/samuka7abr/larica/internal/platform/testenv"
 )
 
@@ -45,8 +45,8 @@ func TestTwoInstancesKeepTheOrderOfEachOrder(t *testing.T) {
 		t.Errorf("%d notices sent twice", out.repeats)
 	}
 	for _, id := range ids {
-		equal(t, out.of(id), notification.PaymentApproved, notification.Accepted,
-			notification.OutForDelivery, notification.Completed)
+		equal(t, out.of(id), domain.PaymentApproved, domain.Accepted,
+			domain.OutForDelivery, domain.Completed)
 	}
 }
 
@@ -71,7 +71,7 @@ func TestLogsNameTheOrderAndNeverTheCustomer(t *testing.T) {
 	defer slog.SetDefault(previous)
 
 	failed := false
-	out.fail = func(notification.Message) error {
+	out.fail = func(domain.Message) error {
 		if failed {
 			return nil
 		}
@@ -80,7 +80,7 @@ func TestLogsNameTheOrderAndNeverTheCustomer(t *testing.T) {
 	}
 	record(t, pool, uuid.New(), "customer-secret", pickedUp)
 	id := uuid.New()
-	record(t, pool, id, "customer-secret", pickedUp, notification.DriverNearby(), completed)
+	record(t, pool, id, "customer-secret", pickedUp, domain.DriverNearby(), completed)
 	sender := app.NewSender(pool, out, c.now)
 	drain(t, sender)
 	c.add(time.Minute)

@@ -16,9 +16,9 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	deliveryv1 "github.com/samuka7abr/larica/gen/larica/delivery/v1"
-	"github.com/samuka7abr/larica/internal/delivery"
+	"github.com/samuka7abr/larica/internal/delivery/adapters/positions"
 	"github.com/samuka7abr/larica/internal/delivery/app"
-	"github.com/samuka7abr/larica/internal/delivery/positions"
+	"github.com/samuka7abr/larica/internal/delivery/domain"
 	"github.com/samuka7abr/larica/internal/platform/testenv"
 )
 
@@ -27,7 +27,7 @@ func (f *assignment) tracker() *app.Tracker {
 	f.t.Helper()
 	pool := testenv.Pool(f.t, f.pool.Config().ConnString())
 	service := app.NewService(pool, timeouts, uuid.New, f.clock.Now)
-	tracker := app.NewTracker(service, positions.NewIndex(f.redis.Client(f.t)), delivery.DefaultMaxSpeed)
+	tracker := app.NewTracker(service, positions.NewIndex(f.redis.Client(f.t)), domain.DefaultMaxSpeed)
 	f.refresh(tracker)
 	return tracker
 }
@@ -42,14 +42,14 @@ func (f *assignment) refresh(trackers ...*app.Tracker) {
 }
 
 // at is a place some meters to the north of the dropoff of every order.
-func at(meters float64) delivery.Location {
-	return delivery.Location{Latitude: 3 + meters/111_195, Longitude: 4}
+func at(meters float64) domain.Location {
+	return domain.Location{Latitude: 3 + meters/111_195, Longitude: 4}
 }
 
 // send makes the time pass, so that the ping is always a new one.
-func (f *assignment) send(connection *app.Connection, location delivery.Location) {
+func (f *assignment) send(connection *app.Connection, location domain.Location) {
 	f.clock.advance(time.Second)
-	connection.Ping(f.t.Context(), delivery.Position{Location: location, RecordedAt: f.clock.Now()})
+	connection.Ping(f.t.Context(), domain.Position{Location: location, RecordedAt: f.clock.Now()})
 }
 
 // lastPosition reads the driver from Redis.
@@ -62,7 +62,7 @@ func (f *assignment) lastPosition(driver string) string {
 	return latitude
 }
 
-func (f *assignment) assertPosition(driver string, want delivery.Location) {
+func (f *assignment) assertPosition(driver string, want domain.Location) {
 	f.t.Helper()
 	if got := f.lastPosition(driver); got != fmt.Sprint(want.Latitude) {
 		f.t.Fatalf("%s is at %q, want %v", driver, got, want.Latitude)
@@ -137,18 +137,18 @@ func TestBadPingsAreCountedAndIgnored(t *testing.T) {
 	f.send(ana, at(0))
 	now := f.clock.Now()
 	for name, test := range map[string]struct {
-		ping delivery.Position
+		ping domain.Position
 		want string
 	}{
-		"out of order": {delivery.Position{Location: at(1), RecordedAt: now.Add(-time.Millisecond)}, "out_of_order"},
-		"repeated":     {delivery.Position{Location: at(1), RecordedAt: now}, "out_of_order"},
-		"future":       {delivery.Position{Location: at(1), RecordedAt: now.Add(time.Minute)}, "future"},
-		"stale":        {delivery.Position{Location: at(1), RecordedAt: now.Add(-time.Minute)}, "stale"},
-		"no time":      {delivery.Position{Location: at(1)}, "invalid"},
-		"not a number": {delivery.Position{Location: delivery.Location{Latitude: math.NaN()}, RecordedAt: now.Add(time.Second)}, "invalid"},
-		"off the map":  {delivery.Position{Location: delivery.Location{Longitude: 181}, RecordedAt: now.Add(time.Second)}, "invalid"},
-		"at the pole":  {delivery.Position{Location: delivery.Location{Latitude: 85.06}, RecordedAt: now.Add(time.Second)}, "invalid"},
-		"impossible":   {delivery.Position{Location: at(5_000), RecordedAt: now.Add(time.Second)}, "too_fast"},
+		"out of order": {domain.Position{Location: at(1), RecordedAt: now.Add(-time.Millisecond)}, "out_of_order"},
+		"repeated":     {domain.Position{Location: at(1), RecordedAt: now}, "out_of_order"},
+		"future":       {domain.Position{Location: at(1), RecordedAt: now.Add(time.Minute)}, "future"},
+		"stale":        {domain.Position{Location: at(1), RecordedAt: now.Add(-time.Minute)}, "stale"},
+		"no time":      {domain.Position{Location: at(1)}, "invalid"},
+		"not a number": {domain.Position{Location: domain.Location{Latitude: math.NaN()}, RecordedAt: now.Add(time.Second)}, "invalid"},
+		"off the map":  {domain.Position{Location: domain.Location{Longitude: 181}, RecordedAt: now.Add(time.Second)}, "invalid"},
+		"at the pole":  {domain.Position{Location: domain.Location{Latitude: 85.06}, RecordedAt: now.Add(time.Second)}, "invalid"},
+		"impossible":   {domain.Position{Location: at(5_000), RecordedAt: now.Add(time.Second)}, "too_fast"},
 	} {
 		before := pings(t, test.want)
 		ana.Ping(t.Context(), test.ping)
@@ -204,7 +204,7 @@ func TestPositionNeverGoesBackInTime(t *testing.T) {
 		connection := instances[i].Connect("ana")
 		for n := range each {
 			recordedAt := start.Add(time.Duration(2*n+i+1) * time.Millisecond)
-			connection.Ping(t.Context(), delivery.Position{Location: at(1_000 + float64(n)), RecordedAt: recordedAt})
+			connection.Ping(t.Context(), domain.Position{Location: at(1_000 + float64(n)), RecordedAt: recordedAt})
 		}
 		return nil
 	})
@@ -275,7 +275,7 @@ func TestOrdersAreLeftAloneWhileTheDatabaseDoesNotAnswer(t *testing.T) {
 	ana, bia := tracker.Connect("ana"), tracker.Connect("bia")
 	for second := range 6 { // without a refresh; bia sends right after ana
 		f.send(ana, at(1_000))
-		bia.Ping(t.Context(), delivery.Position{Location: at(2_000), RecordedAt: f.clock.Now()})
+		bia.Ping(t.Context(), domain.Position{Location: at(2_000), RecordedAt: f.clock.Now()})
 		want := 1
 		if second >= 3 {
 			want = 0
@@ -305,7 +305,7 @@ func TestFreeDriverIsFoundByTheirPings(t *testing.T) {
 	f := newAssignment(t, testenv.SharedRedis(t))
 	tracker := f.tracker()
 	ana := tracker.Connect("ana")
-	pickup := delivery.Location{Latitude: 1, Longitude: 2}
+	pickup := domain.Location{Latitude: 1, Longitude: 2}
 	first := f.create()
 	f.send(ana, pickup)
 	f.round()
@@ -352,7 +352,7 @@ func TestPingsSurviveAnOutageOfRedis(t *testing.T) {
 	together(drivers, func(i int) error {
 		connection := tracker.Connect(fmt.Sprint("driver-", i))
 		for n := range each {
-			connection.Ping(ctx, delivery.Position{Location: at(0), RecordedAt: f.clock.Now().Add(time.Duration(n) * time.Millisecond)})
+			connection.Ping(ctx, domain.Position{Location: at(0), RecordedAt: f.clock.Now().Add(time.Duration(n) * time.Millisecond)})
 		}
 		return nil
 	})

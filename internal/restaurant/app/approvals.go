@@ -12,23 +12,23 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/samuka7abr/larica/internal/platform/outbox"
-	"github.com/samuka7abr/larica/internal/restaurant"
+	"github.com/samuka7abr/larica/internal/restaurant/domain"
 )
 
 // ApprovalStore is what the approvals need from the storage. A method that takes
 // a transaction uses only it, and a locked approval stays locked until it ends.
 type ApprovalStore interface {
-	PendingApprovals(ctx context.Context, restaurantID string, now time.Time) ([]restaurant.Approval, error)
-	ReadQuote(ctx context.Context, tx pgx.Tx, restaurantID string, itemIDs []string) (restaurant.Menu, error)
-	AddApproval(ctx context.Context, tx pgx.Tx, approval restaurant.Approval) (bool, error)
-	LockApproval(ctx context.Context, tx pgx.Tx, orderID uuid.UUID) (restaurant.Approval, error)
-	LockNextPending(ctx context.Context, tx pgx.Tx, now, createdBefore time.Time) (restaurant.Approval, error)
-	SaveAnswer(ctx context.Context, tx pgx.Tx, approval restaurant.Approval) error
+	PendingApprovals(ctx context.Context, restaurantID string, now time.Time) ([]domain.Approval, error)
+	ReadQuote(ctx context.Context, tx pgx.Tx, restaurantID string, itemIDs []string) (domain.Menu, error)
+	AddApproval(ctx context.Context, tx pgx.Tx, approval domain.Approval) (bool, error)
+	LockApproval(ctx context.Context, tx pgx.Tx, orderID uuid.UUID) (domain.Approval, error)
+	LockNextPending(ctx context.Context, tx pgx.Tx, now, createdBefore time.Time) (domain.Approval, error)
+	SaveAnswer(ctx context.Context, tx pgx.Tx, approval domain.Approval) error
 	CancelApproval(ctx context.Context, tx pgx.Tx, orderID uuid.UUID, now time.Time) (bool, error)
 }
 
 // Encoder makes the message that tells the answer of an approval.
-type Encoder func(ctx context.Context, eventID uuid.UUID, approval restaurant.Approval) (outbox.Message, error)
+type Encoder func(ctx context.Context, eventID uuid.UUID, approval domain.Approval) (outbox.Message, error)
 
 // Approvals keeps the orders that the restaurants have to answer.
 type Approvals struct {
@@ -46,38 +46,38 @@ func NewApprovals(pool *pgxpool.Pool, store ApprovalStore, encode Encoder, newID
 }
 
 // Pending returns the orders that the restaurant can still answer.
-func (a *Approvals) Pending(ctx context.Context, restaurantID string) ([]restaurant.Approval, error) {
+func (a *Approvals) Pending(ctx context.Context, restaurantID string) ([]domain.Approval, error) {
 	return a.store.PendingApprovals(ctx, restaurantID, a.now())
 }
 
 // Accept accepts an order of the restaurant. If it can no longer prepare the
 // order, it is rejected and the error is restaurant.ErrCannotPrepare.
-func (a *Approvals) Accept(ctx context.Context, restaurantID string, orderID uuid.UUID) (restaurant.Approval, error) {
-	return a.answer(ctx, restaurantID, orderID, restaurant.Accepted, a.acceptOrRefuse)
+func (a *Approvals) Accept(ctx context.Context, restaurantID string, orderID uuid.UUID) (domain.Approval, error) {
+	return a.answer(ctx, restaurantID, orderID, domain.Accepted, a.acceptOrRefuse)
 }
 
 // Reject rejects an order of the restaurant.
-func (a *Approvals) Reject(ctx context.Context, restaurantID string, orderID uuid.UUID, reason restaurant.Reason) (restaurant.Approval, error) {
-	return a.answer(ctx, restaurantID, orderID, restaurant.Rejected,
-		func(_ context.Context, _ pgx.Tx, approval *restaurant.Approval, now time.Time) (bool, error) {
+func (a *Approvals) Reject(ctx context.Context, restaurantID string, orderID uuid.UUID, reason domain.Reason) (domain.Approval, error) {
+	return a.answer(ctx, restaurantID, orderID, domain.Rejected,
+		func(_ context.Context, _ pgx.Tx, approval *domain.Approval, now time.Time) (bool, error) {
 			return approval.Reject(reason, now)
 		})
 }
 
 // decision answers a locked approval, and tells whether it changed.
-type decision func(ctx context.Context, tx pgx.Tx, approval *restaurant.Approval, now time.Time) (bool, error)
+type decision func(ctx context.Context, tx pgx.Tx, approval *domain.Approval, now time.Time) (bool, error)
 
 // answer decides with the row locked, and writes the event in the same
 // transaction. An order of another restaurant does not exist.
-func (a *Approvals) answer(ctx context.Context, restaurantID string, orderID uuid.UUID, want restaurant.ApprovalState, decide decision) (restaurant.Approval, error) {
-	var approval restaurant.Approval
+func (a *Approvals) answer(ctx context.Context, restaurantID string, orderID uuid.UUID, want domain.ApprovalState, decide decision) (domain.Approval, error) {
+	var approval domain.Approval
 	var changed bool
 	err := pgx.BeginFunc(ctx, a.pool, func(tx pgx.Tx) (err error) {
 		if approval, err = a.store.LockApproval(ctx, tx, orderID); err != nil {
 			return err
 		}
 		if approval.RestaurantID != restaurantID {
-			return restaurant.ErrOrderNotFound
+			return domain.ErrOrderNotFound
 		}
 		if changed, err = decide(ctx, tx, &approval, a.now()); err != nil || !changed {
 			return err
@@ -85,17 +85,17 @@ func (a *Approvals) answer(ctx context.Context, restaurantID string, orderID uui
 		return a.save(ctx, tx, approval)
 	})
 	if err != nil {
-		return restaurant.Approval{}, err
+		return domain.Approval{}, err
 	}
 	// The rejection is saved, and the caller still has to know.
 	if changed && approval.State != want {
-		return approval, restaurant.ErrCannotPrepare
+		return approval, domain.ErrCannotPrepare
 	}
 	return approval, nil
 }
 
 // acceptOrRefuse accepts, unless the restaurant can no longer prepare the order.
-func (a *Approvals) acceptOrRefuse(ctx context.Context, tx pgx.Tx, approval *restaurant.Approval, now time.Time) (bool, error) {
+func (a *Approvals) acceptOrRefuse(ctx context.Context, tx pgx.Tx, approval *domain.Approval, now time.Time) (bool, error) {
 	if refused, err := a.refuse(ctx, tx, approval, now); refused || err != nil {
 		return refused, err
 	}
@@ -104,7 +104,7 @@ func (a *Approvals) acceptOrRefuse(ctx context.Context, tx pgx.Tx, approval *res
 
 // refuse rejects an open order that the restaurant cannot prepare, and tells
 // whether it did.
-func (a *Approvals) refuse(ctx context.Context, tx pgx.Tx, approval *restaurant.Approval, now time.Time) (bool, error) {
+func (a *Approvals) refuse(ctx context.Context, tx pgx.Tx, approval *domain.Approval, now time.Time) (bool, error) {
 	if !approval.Open(now) {
 		return false, nil
 	}
@@ -114,19 +114,19 @@ func (a *Approvals) refuse(ctx context.Context, tx pgx.Tx, approval *restaurant.
 	}
 	menu, err := a.store.ReadQuote(ctx, tx, approval.RestaurantID, ids)
 	switch {
-	case errors.Is(err, restaurant.ErrNotFound):
-		return approval.Reject(restaurant.Closed, now)
+	case errors.Is(err, domain.ErrNotFound):
+		return approval.Reject(domain.Closed, now)
 	case err != nil:
 		return false, err
 	case !menu.Sells(approval.Items):
-		return approval.Reject(restaurant.ItemUnavailable, now)
+		return approval.Reject(domain.ItemUnavailable, now)
 	}
 	return false, nil
 }
 
 // Requested records an order to answer. It is rejected right away if the
 // restaurant cannot prepare it.
-func (a *Approvals) Requested(ctx context.Context, tx pgx.Tx, approval restaurant.Approval) error {
+func (a *Approvals) Requested(ctx context.Context, tx pgx.Tx, approval domain.Approval) error {
 	now := a.now()
 	approval.CreatedAt, approval.UpdatedAt = now, now
 	if _, err := a.refuse(ctx, tx, &approval, now); err != nil {
@@ -136,7 +136,7 @@ func (a *Approvals) Requested(ctx context.Context, tx pgx.Tx, approval restauran
 	if err != nil {
 		return err
 	}
-	if !added || approval.State == restaurant.Pending {
+	if !added || approval.State == domain.Pending {
 		return nil
 	}
 	return a.publish(ctx, tx, approval)
@@ -152,7 +152,7 @@ func (a *Approvals) Cancelled(ctx context.Context, tx pgx.Tx, orderID uuid.UUID)
 }
 
 // save writes the answer and its event.
-func (a *Approvals) save(ctx context.Context, tx pgx.Tx, approval restaurant.Approval) error {
+func (a *Approvals) save(ctx context.Context, tx pgx.Tx, approval domain.Approval) error {
 	if err := a.store.SaveAnswer(ctx, tx, approval); err != nil {
 		return err
 	}
@@ -160,7 +160,7 @@ func (a *Approvals) save(ctx context.Context, tx pgx.Tx, approval restaurant.App
 }
 
 // publish puts the answer in the outbox, in the transaction that decided it.
-func (a *Approvals) publish(ctx context.Context, tx pgx.Tx, approval restaurant.Approval) error {
+func (a *Approvals) publish(ctx context.Context, tx pgx.Tx, approval domain.Approval) error {
 	id := a.newID()
 	message, err := a.encode(ctx, id, approval)
 	if err != nil {

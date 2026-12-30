@@ -20,9 +20,9 @@ import (
 	restaurantsv1 "github.com/samuka7abr/larica/gen/larica/events/restaurants/v1"
 	"github.com/samuka7abr/larica/internal/platform/consumer"
 	"github.com/samuka7abr/larica/internal/platform/testenv"
+	"github.com/samuka7abr/larica/internal/restaurant/adapters/events"
+	"github.com/samuka7abr/larica/internal/restaurant/adapters/pg"
 	"github.com/samuka7abr/larica/internal/restaurant/app"
-	"github.com/samuka7abr/larica/internal/restaurant/events"
-	"github.com/samuka7abr/larica/internal/restaurant/postgres"
 )
 
 const (
@@ -46,13 +46,13 @@ type fixture struct {
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	pool := testenv.Pool(t, testenv.Database(t))
-	if err := postgres.Migrate(t.Context(), pool); err != nil {
+	if err := pg.Migrate(t.Context(), pool); err != nil {
 		t.Fatal(err)
 	}
 	broker := testenv.SharedKafka(t)
 	f := &fixture{
 		t: t, pool: pool, producer: broker.Client(t),
-		approvals: app.NewApprovals(pool, postgres.NewStore(pool), events.Encode, uuid.New, func() time.Time { return now }),
+		approvals: app.NewApprovals(pool, pg.NewStore(pool), events.Encode, uuid.New, func() time.Time { return now }),
 	}
 	group := "restaurant-" + uuid.NewString()
 	f.group = group

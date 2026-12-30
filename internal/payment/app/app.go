@@ -11,9 +11,9 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/samuka7abr/larica/internal/payment"
-	"github.com/samuka7abr/larica/internal/payment/events"
-	"github.com/samuka7abr/larica/internal/payment/postgres"
+	"github.com/samuka7abr/larica/internal/payment/adapters/events"
+	"github.com/samuka7abr/larica/internal/payment/adapters/pg"
+	"github.com/samuka7abr/larica/internal/payment/domain"
 	"github.com/samuka7abr/larica/internal/platform/backoff"
 	"github.com/samuka7abr/larica/internal/platform/consumer"
 	"github.com/samuka7abr/larica/internal/platform/outbox"
@@ -29,26 +29,26 @@ const (
 // consumer: if anything fails after the provider answered, everything is
 // rolled back and the next attempt repeats the call with the same key.
 type Service struct {
-	provider payment.Provider
+	provider domain.Provider
 	newID    func() uuid.UUID
 	now      func() time.Time
 }
 
 // NewService receives the clock and the generator of payment and event IDs.
-func NewService(provider payment.Provider, newID func() uuid.UUID, now func() time.Time) *Service {
+func NewService(provider domain.Provider, newID func() uuid.UUID, now func() time.Time) *Service {
 	return &Service{provider: provider, newID: newID, now: now}
 }
 
 // Charge charges an order at most once, whatever the number of requests.
 func (s *Service) Charge(ctx context.Context, tx pgx.Tx, orderID uuid.UUID, customerID string, amountCents int64) error {
-	p := payment.Payment{
+	p := domain.Payment{
 		ID:          s.newID(),
 		OrderID:     orderID,
 		CustomerID:  customerID,
 		AmountCents: amountCents,
-		Status:      payment.StatusPending,
+		Status:      domain.StatusPending,
 	}
-	inserted, err := postgres.Insert(ctx, tx, p, s.now())
+	inserted, err := pg.Insert(ctx, tx, p, s.now())
 	if err != nil {
 		return err
 	}
@@ -62,13 +62,13 @@ func (s *Service) Charge(ctx context.Context, tx pgx.Tx, orderID uuid.UUID, cust
 		return err
 	}
 	p.ProviderReference, p.DeclineReason = charge.Reference, charge.DeclineReason
-	var event payment.Event
+	var event domain.Event
 	if charge.Approved {
-		p.Status = payment.StatusApproved
-		event = payment.Approved{PaymentID: p.ID, AmountCents: amountCents}
+		p.Status = domain.StatusApproved
+		event = domain.Approved{PaymentID: p.ID, AmountCents: amountCents}
 	} else {
-		p.Status = payment.StatusDeclined
-		event = payment.Declined{PaymentID: p.ID, Reason: charge.DeclineReason}
+		p.Status = domain.StatusDeclined
+		event = domain.Declined{PaymentID: p.ID, Reason: charge.DeclineReason}
 	}
 	return s.save(ctx, tx, p, event)
 }
@@ -76,33 +76,33 @@ func (s *Service) Charge(ctx context.Context, tx pgx.Tx, orderID uuid.UUID, cust
 // charge declines the payment when the provider insists in not answering, but
 // only if it is certain that nothing was charged. After an ambiguous error the
 // consumer has to ask again until the provider tells what happened.
-func (s *Service) charge(ctx context.Context, orderID uuid.UUID, amountCents int64) (payment.Charge, error) {
+func (s *Service) charge(ctx context.Context, orderID uuid.UUID, amountCents int64) (domain.Charge, error) {
 	for attempt := 1; ; attempt++ {
 		charge, err := s.askCharge(ctx, orderID, amountCents)
-		if !errors.Is(err, payment.ErrUnavailable) {
+		if !errors.Is(err, domain.ErrUnavailable) {
 			return charge, err
 		}
 		slog.WarnContext(ctx, "payment provider unavailable", "order_id", orderID, "attempt", attempt)
 		if attempt == chargeAttempts {
-			return payment.Charge{DeclineReason: payment.DeclineProviderError}, nil
+			return domain.Charge{DeclineReason: domain.DeclineProviderError}, nil
 		}
 		if err := backoff.Wait(ctx, retryDelay); err != nil {
-			return payment.Charge{}, err
+			return domain.Charge{}, err
 		}
 	}
 }
 
-func (s *Service) askCharge(ctx context.Context, orderID uuid.UUID, amountCents int64) (payment.Charge, error) {
+func (s *Service) askCharge(ctx context.Context, orderID uuid.UUID, amountCents int64) (domain.Charge, error) {
 	ctx, cancel := context.WithTimeout(ctx, providerTimeout)
 	defer cancel()
-	return s.provider.Charge(ctx, payment.ChargeKey(orderID), amountCents)
+	return s.provider.Charge(ctx, domain.ChargeKey(orderID), amountCents)
 }
 
 // Refund returns the money of an approved payment at most once. It never gives
 // up: any failure makes the consumer try again.
 func (s *Service) Refund(ctx context.Context, tx pgx.Tx, orderID uuid.UUID, amountCents int64) error {
-	p, err := postgres.Lock(ctx, tx, orderID)
-	if errors.Is(err, postgres.ErrNotFound) {
+	p, err := pg.Lock(ctx, tx, orderID)
+	if errors.Is(err, pg.ErrNotFound) {
 		// Order asks for the charge first, and in the same partition.
 		return fmt.Errorf("%w: refund of an order that was never charged", consumer.ErrInvalid)
 	}
@@ -110,10 +110,10 @@ func (s *Service) Refund(ctx context.Context, tx pgx.Tx, orderID uuid.UUID, amou
 		return err
 	}
 	switch {
-	case p.Status == payment.StatusRefunded:
+	case p.Status == domain.StatusRefunded:
 		slog.InfoContext(ctx, "order already refunded, request ignored", "order_id", orderID)
 		return nil
-	case p.Status != payment.StatusApproved:
+	case p.Status != domain.StatusApproved:
 		return fmt.Errorf("%w: refund of a %s payment", consumer.ErrInvalid, p.Status)
 	case p.AmountCents != amountCents:
 		return fmt.Errorf("%w: refund of %d cents for a payment of %d", consumer.ErrInvalid, amountCents, p.AmountCents)
@@ -121,16 +121,16 @@ func (s *Service) Refund(ctx context.Context, tx pgx.Tx, orderID uuid.UUID, amou
 
 	asking, cancel := context.WithTimeout(ctx, providerTimeout)
 	defer cancel()
-	if err := s.provider.Refund(asking, payment.RefundKey(orderID), p.ProviderReference, amountCents); err != nil {
+	if err := s.provider.Refund(asking, domain.RefundKey(orderID), p.ProviderReference, amountCents); err != nil {
 		return err
 	}
-	p.Status = payment.StatusRefunded
-	return s.save(ctx, tx, p, payment.Refunded{PaymentID: p.ID, AmountCents: amountCents})
+	p.Status = domain.StatusRefunded
+	return s.save(ctx, tx, p, domain.Refunded{PaymentID: p.ID, AmountCents: amountCents})
 }
 
-func (s *Service) save(ctx context.Context, tx pgx.Tx, p payment.Payment, event payment.Event) error {
+func (s *Service) save(ctx context.Context, tx pgx.Tx, p domain.Payment, event domain.Event) error {
 	now := s.now()
-	if err := postgres.Update(ctx, tx, p, now); err != nil {
+	if err := pg.Update(ctx, tx, p, now); err != nil {
 		return err
 	}
 	message, err := events.Encode(ctx, s.newID(), p.OrderID, now, event)

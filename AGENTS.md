@@ -31,11 +31,14 @@ Decisão tomada no caminho entra em [`docs/DECISOES.md`](docs/DECISOES.md). Se e
 
 ```
 cmd/<servico>/                 ponto de entrada: lê o ambiente e monta as peças
-internal/<servico>/            domínio, sem Kafka, Postgres nem HTTP
+internal/<servico>/domain/     regras, sem Kafka, Postgres nem HTTP
 internal/<servico>/app/        casos de uso
-internal/<servico>/events/     borda com o Kafka: decodifica e codifica Protobuf
-internal/<servico>/postgres/   migrações, consultas, sqlcgen e repositório
-internal/<servico>/httpapi/    HTTP (ou grpcapi/ para gRPC)
+internal/<servico>/adapters/   o que fala com o mundo:
+    events/                    borda com o Kafka: decodifica e codifica Protobuf
+    pg/                        migrações, consultas, sqlcgen e repositório
+    httpapi/  grpcapi/         HTTP e gRPC
+    positions/  provider/      Redis e provedores simulados
+internal/order/                ainda no layout antigo: domínio na raiz, adaptadores ao lado de app/
 internal/platform/             o que todo serviço usa
 proto/  gen/                   contratos e código gerado
 compose/                       configuração local e observabilidade
@@ -71,10 +74,10 @@ test/                          e2e, saga, carga, caos e página
 `payment` é o menor exemplo completo de serviço que consome e publica. Na ordem:
 
 1. **Contrato.** Eventos em `proto/larica/events/<nome>/v1/`, com um envelope que leva `EventMetadata` e um `oneof payload`. O `type` do metadado é o nome do campo (`payment_refund_requested` vira `payment.refund_requested`). `make proto`.
-2. **Domínio** em `internal/<nome>/`, com os testes antes.
-3. **Banco.** Migrações em `internal/<nome>/postgres/migrations/` (goose), consultas em `queries.sql`, uma entrada em `sqlc.yaml` e `make sqlc`. O `Migrate` chama `worker.Migrate` e as migrações do serviço.
+2. **Domínio** em `internal/<nome>/domain/`, com os testes antes.
+3. **Banco.** Migrações em `internal/<nome>/adapters/pg/migrations/` (goose), consultas em `queries.sql`, uma entrada em `sqlc.yaml` e `make sqlc`. O `Migrate` chama `worker.Migrate` e as migrações do serviço.
 4. **Casos de uso** em `app/`, recebendo relógio e gerador de ID. Grave estado e evento na mesma transação.
-5. **Borda** em `events/`: `consumer.NewFilteredRoute` para o que o serviço lê, `Encode` para o que publica.
+5. **Borda** em `adapters/events/`: `consumer.NewFilteredRoute` para o que o serviço lê, `Encode` para o que publica.
 6. **Binário** em `cmd/<nome>/main.go`: `service.Main`, `postgres.Open`, migrações, `ready()` e `worker.Run` (consumidor, relay e limpeza). Com API, rode as duas com `service.RunAll`.
 7. **Lint.** Em `.golangci.yml`, uma regra `depguard` para o serviço e uma linha de proibição dele nas regras dos outros.
 8. **Ambiente local:**

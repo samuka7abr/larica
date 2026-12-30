@@ -21,32 +21,32 @@ sql:
     gen:
       go: { package: sqlcgen, out: internal/order/postgres/sqlcgen, sql_package: pgx/v5 }
   - engine: postgresql
-    schema: internal/payment/simulator/migrations
-    queries: internal/payment/simulator/queries.sql
+    schema: internal/payment/adapters/provider/migrations
+    queries: internal/payment/adapters/provider/queries.sql
     gen:
-      go: { package: sqlcgen, out: internal/payment/simulator/sqlcgen, sql_package: pgx/v5 }
+      go: { package: sqlcgen, out: internal/payment/adapters/provider/sqlcgen, sql_package: pgx/v5 }
   - engine: postgresql
-    schema: internal/payment/postgres/migrations
-    queries: internal/payment/postgres/queries.sql
+    schema: internal/payment/adapters/pg/migrations
+    queries: internal/payment/adapters/pg/queries.sql
     gen:
-      go: { package: sqlcgen, out: internal/payment/postgres/sqlcgen, sql_package: pgx/v5 }
+      go: { package: sqlcgen, out: internal/payment/adapters/pg/sqlcgen, sql_package: pgx/v5 }
   - engine: postgresql
-    schema: internal/delivery/postgres/migrations
-    queries: internal/delivery/postgres/queries.sql
+    schema: internal/delivery/adapters/pg/migrations
+    queries: internal/delivery/adapters/pg/queries.sql
     gen:
-      go: { package: sqlcgen, out: internal/delivery/postgres/sqlcgen, sql_package: pgx/v5 }
+      go: { package: sqlcgen, out: internal/delivery/adapters/pg/sqlcgen, sql_package: pgx/v5 }
   - engine: postgresql
-    schema: internal/restaurant/postgres/migrations
-    queries: internal/restaurant/postgres/queries
+    schema: internal/restaurant/adapters/pg/migrations
+    queries: internal/restaurant/adapters/pg/queries
     gen:
-      go: { package: sqlcgen, out: internal/restaurant/postgres/sqlcgen, sql_package: pgx/v5 }
+      go: { package: sqlcgen, out: internal/restaurant/adapters/pg/sqlcgen, sql_package: pgx/v5 }
   - engine: postgresql
-    schema: internal/notification/postgres/migrations
-    queries: internal/notification/postgres/queries.sql
+    schema: internal/notification/adapters/pg/migrations
+    queries: internal/notification/adapters/pg/queries.sql
     gen:
-      go: { package: sqlcgen, out: internal/notification/postgres/sqlcgen, sql_package: pgx/v5 }
+      go: { package: sqlcgen, out: internal/notification/adapters/pg/sqlcgen, sql_package: pgx/v5 }
   - engine: postgresql
-    schema: internal/notification/provider/migrations
-    queries: internal/notification/provider/queries.sql
+    schema: internal/notification/adapters/provider/migrations
+    queries: internal/notification/adapters/provider/queries.sql
     gen:
-      go: { package: sqlcgen, out: internal/notification/provider/sqlcgen, sql_package: pgx/v5 }
+      go: { package: sqlcgen, out: internal/notification/adapters/provider/sqlcgen, sql_package: pgx/v5 }

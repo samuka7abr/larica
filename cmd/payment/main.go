@@ -7,10 +7,10 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/samuka7abr/larica/internal/payment/adapters/events"
+	"github.com/samuka7abr/larica/internal/payment/adapters/pg"
+	"github.com/samuka7abr/larica/internal/payment/adapters/provider"
 	"github.com/samuka7abr/larica/internal/payment/app"
-	"github.com/samuka7abr/larica/internal/payment/events"
-	paymentpg "github.com/samuka7abr/larica/internal/payment/postgres"
-	"github.com/samuka7abr/larica/internal/payment/simulator"
 	"github.com/samuka7abr/larica/internal/platform/postgres"
 	"github.com/samuka7abr/larica/internal/platform/service"
 	"github.com/samuka7abr/larica/internal/platform/worker"
@@ -37,7 +37,7 @@ func run(ctx context.Context, ready func()) error {
 		return err
 	}
 	defer pool.Close()
-	if err := paymentpg.Migrate(ctx, pool); err != nil {
+	if err := pg.Migrate(ctx, pool); err != nil {
 		return err
 	}
 	providerPool, err := postgres.Open(ctx, databaseURL)
@@ -45,10 +45,10 @@ func run(ctx context.Context, ready func()) error {
 		return err
 	}
 	defer providerPool.Close()
-	if err := simulator.Migrate(ctx, providerPool); err != nil {
+	if err := provider.Migrate(ctx, providerPool); err != nil {
 		return err
 	}
-	provider, err := simulator.New(providerPool, config)
+	provider, err := provider.New(providerPool, config)
 	if err != nil {
 		return err
 	}
@@ -58,7 +58,7 @@ func run(ctx context.Context, ready func()) error {
 	return worker.Run(ctx, brokers, "payment", pool, events.Route(app.NewService(provider, newID, time.Now)))
 }
 
-func simulatorConfig() (config simulator.Config, err error) {
+func simulatorConfig() (config provider.Config, err error) {
 	if config.DeclineRate, err = service.EnvOr("PAYMENT_DECLINE_RATE", 0, service.Rate); err != nil {
 		return config, err
 	}
