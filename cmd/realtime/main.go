@@ -12,10 +12,10 @@ import (
 	"github.com/samuka7abr/larica/internal/platform/consumer"
 	"github.com/samuka7abr/larica/internal/platform/redis"
 	"github.com/samuka7abr/larica/internal/platform/service"
-	"github.com/samuka7abr/larica/internal/realtime"
-	"github.com/samuka7abr/larica/internal/realtime/events"
-	"github.com/samuka7abr/larica/internal/realtime/httpapi"
-	"github.com/samuka7abr/larica/internal/realtime/positions"
+	"github.com/samuka7abr/larica/internal/realtime/adapters/events"
+	"github.com/samuka7abr/larica/internal/realtime/adapters/httpapi"
+	"github.com/samuka7abr/larica/internal/realtime/adapters/positions"
+	"github.com/samuka7abr/larica/internal/realtime/app"
 )
 
 const name = "realtime"
@@ -69,8 +69,8 @@ func serve(ctx context.Context, c config, ready func()) error {
 	if err != nil {
 		return err
 	}
-	orders := realtime.NewOrders(time.Now)
-	reader, err := consumer.NewReader(c.brokers, name, time.Now().Add(-realtime.Window), events.Views(orders)...)
+	orders := app.NewOrders(time.Now)
+	reader, err := consumer.NewReader(c.brokers, name, time.Now().Add(-app.Window), events.Views(orders)...)
 	if err != nil {
 		return err
 	}

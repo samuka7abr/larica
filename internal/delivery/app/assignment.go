@@ -10,9 +10,9 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/samuka7abr/larica/internal/delivery"
-	"github.com/samuka7abr/larica/internal/delivery/positions"
-	"github.com/samuka7abr/larica/internal/delivery/postgres"
+	"github.com/samuka7abr/larica/internal/delivery/adapters/pg"
+	"github.com/samuka7abr/larica/internal/delivery/adapters/positions"
+	"github.com/samuka7abr/larica/internal/delivery/domain"
 	"github.com/samuka7abr/larica/internal/platform/backoff"
 )
 
@@ -73,7 +73,7 @@ func (a *Assigner) Round(ctx context.Context) error {
 	round := &round{started: a.service.timestamp()}
 	// Most rounds have nothing to do, and one query tells.
 	first, err := a.reserve(ctx, round)
-	if errors.Is(err, delivery.ErrNotFound) {
+	if errors.Is(err, domain.ErrNotFound) {
 		return nil
 	}
 	if err != nil {
@@ -103,13 +103,13 @@ type round struct {
 }
 
 // reserve takes a due delivery, so that no other search takes it for a while.
-func (a *Assigner) reserve(ctx context.Context, round *round) (delivery.Delivery, error) {
-	return postgres.ReserveSearch(ctx, a.service.pool, round.started, a.service.timestamp().Add(attemptInterval))
+func (a *Assigner) reserve(ctx context.Context, round *round) (domain.Delivery, error) {
+	return pg.ReserveSearch(ctx, a.service.pool, round.started, a.service.timestamp().Add(attemptInterval))
 }
 
 // search handles what reserve returned, and then one due delivery after another
 // until there is none.
-func (a *Assigner) search(ctx context.Context, round *round, d delivery.Delivery, err error) error {
+func (a *Assigner) search(ctx context.Context, round *round, d domain.Delivery, err error) error {
 	for ; err == nil; d, err = a.reserve(ctx, round) {
 		// Without Redis, each search may take the whole timeout. Only those that
 		// are about to give up still insist in this round.
@@ -120,7 +120,7 @@ func (a *Assigner) search(ctx context.Context, round *round, d delivery.Delivery
 			return err
 		}
 	}
-	if errors.Is(err, delivery.ErrNotFound) {
+	if errors.Is(err, domain.ErrNotFound) {
 		return nil
 	}
 	return err
@@ -128,7 +128,7 @@ func (a *Assigner) search(ctx context.Context, round *round, d delivery.Delivery
 
 // find offers the delivery to the drivers around the restaurant. If there is
 // none for it, it gives up when the time is over.
-func (a *Assigner) find(ctx context.Context, round *round, d delivery.Delivery) error {
+func (a *Assigner) find(ctx context.Context, round *round, d domain.Delivery) error {
 	for range maxSearches {
 		drivers, answered := a.nearest(ctx, d)
 		round.silent.Store(!answered)
@@ -147,8 +147,8 @@ func (a *Assigner) find(ctx context.Context, round *round, d delivery.Delivery) 
 		// their pings until the tracker reads it, and those are the ones nearby.
 	}
 
-	err := a.service.change(ctx, d.ID, (*delivery.Delivery).GiveUp)
-	if errors.Is(err, delivery.ErrNotExpired) || errors.Is(err, delivery.ErrWrongStatus) {
+	err := a.service.change(ctx, d.ID, (*domain.Delivery).GiveUp)
+	if errors.Is(err, domain.ErrNotExpired) || errors.Is(err, domain.ErrWrongStatus) {
 		return nil
 	}
 	if err == nil {
@@ -168,7 +168,7 @@ const (
 )
 
 // offer gives the delivery to the first driver who is really free.
-func (a *Assigner) offer(ctx context.Context, round *round, d delivery.Delivery, drivers []string) (offerResult, error) {
+func (a *Assigner) offer(ctx context.Context, round *round, d domain.Delivery, drivers []string) (offerResult, error) {
 	var busy []string
 	result := nobody
 	for _, driver := range drivers {
@@ -178,11 +178,11 @@ func (a *Assigner) offer(ctx context.Context, round *round, d delivery.Delivery,
 		}
 		err := a.service.Assign(ctx, d.ID, driver)
 		round.trying.Delete(driver)
-		if errors.Is(err, delivery.ErrDriverUnavailable) {
+		if errors.Is(err, domain.ErrDriverUnavailable) {
 			busy = append(busy, driver)
 			continue
 		}
-		if errors.Is(err, delivery.ErrWrongStatus) {
+		if errors.Is(err, domain.ErrWrongStatus) {
 			return settled, nil // cancelled, or assigned by another instance
 		}
 		if err != nil {
@@ -201,15 +201,15 @@ func (a *Assigner) offer(ctx context.Context, round *round, d delivery.Delivery,
 
 func (a *Assigner) takeBackLate(ctx context.Context) error {
 	for {
-		var late delivery.Delivery
+		var late domain.Delivery
 		err := pgx.BeginFunc(ctx, a.service.pool, func(tx pgx.Tx) (err error) {
-			late, err = postgres.LockLatePickup(ctx, tx, a.service.timestamp())
+			late, err = pg.LockLatePickup(ctx, tx, a.service.timestamp())
 			if err != nil {
 				return err
 			}
-			return a.service.apply(ctx, tx, late, (*delivery.Delivery).TakeBack)
+			return a.service.apply(ctx, tx, late, (*domain.Delivery).TakeBack)
 		})
-		if errors.Is(err, delivery.ErrNotFound) {
+		if errors.Is(err, domain.ErrNotFound) {
 			return nil
 		}
 		if err != nil {
@@ -223,7 +223,7 @@ func (a *Assigner) takeBackLate(ctx context.Context) error {
 
 // nearest returns the candidates in the order they should be tried. It returns
 // false if Redis did not answer.
-func (a *Assigner) nearest(ctx context.Context, d delivery.Delivery) ([]string, bool) {
+func (a *Assigner) nearest(ctx context.Context, d domain.Delivery) ([]string, bool) {
 	limited, cancel := context.WithTimeout(ctx, indexTimeout)
 	defer cancel()
 	drivers, err := a.index.Nearest(limited, d.Pickup, a.service.timestamp())
@@ -242,6 +242,6 @@ func (a *Assigner) remove(ctx context.Context, drivers []string) {
 	a.redis.report(ctx, a.index.Remove(limited, drivers...))
 }
 
-func expired(d delivery.Delivery, now time.Time) bool {
+func expired(d domain.Delivery, now time.Time) bool {
 	return !d.Deadline.IsZero() && !now.Before(d.Deadline)
 }

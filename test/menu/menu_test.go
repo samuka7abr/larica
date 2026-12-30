@@ -8,15 +8,15 @@ import (
 
 	"github.com/samuka7abr/larica/internal/order/catalog"
 	"github.com/samuka7abr/larica/internal/platform/testenv"
-	"github.com/samuka7abr/larica/internal/restaurant/postgres"
+	"github.com/samuka7abr/larica/internal/restaurant/adapters/pg"
 )
 
 func TestDemoMenuIsTheCatalogOfOrder(t *testing.T) {
 	pool := testenv.Pool(t, testenv.Database(t))
-	if err := postgres.Migrate(t.Context(), pool); err != nil {
+	if err := pg.Migrate(t.Context(), pool); err != nil {
 		t.Fatal(err)
 	}
-	store := postgres.NewStore(pool)
+	store := pg.NewStore(pool)
 	restaurants, err := store.Restaurants(t.Context())
 	if err != nil {
 		t.Fatal(err)

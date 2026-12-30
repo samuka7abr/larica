@@ -8,7 +8,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/samuka7abr/larica/internal/realtime/httpapi"
+	"github.com/samuka7abr/larica/internal/realtime/adapters/httpapi"
 )
 
 func main() {

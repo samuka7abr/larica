@@ -136,14 +136,14 @@ linters:
               desc: the simulator is only a client of the services
         # Its domain has no I/O. The adapters are in the packages below it.
         realtime-domain:
-          files: ["**/internal/realtime/*.go"]
+          files: ["**/internal/realtime/domain/*.go"]
           deny:
             - pkg: net/http
-              desc: belongs in internal/realtime/httpapi
+              desc: belongs in internal/realtime/adapters/httpapi
             - pkg: github.com/twmb/franz-go
               desc: belongs in internal/platform
             - pkg: github.com/samuka7abr/larica/gen
-              desc: belongs in internal/realtime/events
+              desc: belongs in internal/realtime/adapters/events
             - pkg: github.com/samuka7abr/larica/internal/platform
               desc: belongs in an adapter
         # Only its command imports the verifier, and it imports no service: it

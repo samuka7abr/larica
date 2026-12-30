@@ -5,10 +5,10 @@ import (
 	"context"
 	"time"
 
+	"github.com/samuka7abr/larica/internal/notification/adapters/events"
+	"github.com/samuka7abr/larica/internal/notification/adapters/pg"
+	"github.com/samuka7abr/larica/internal/notification/adapters/provider"
 	"github.com/samuka7abr/larica/internal/notification/app"
-	"github.com/samuka7abr/larica/internal/notification/events"
-	notificationpg "github.com/samuka7abr/larica/internal/notification/postgres"
-	"github.com/samuka7abr/larica/internal/notification/provider"
 	"github.com/samuka7abr/larica/internal/platform/postgres"
 	"github.com/samuka7abr/larica/internal/platform/service"
 	"github.com/samuka7abr/larica/internal/platform/worker"
@@ -42,7 +42,7 @@ func run(ctx context.Context, ready func()) error {
 		return err
 	}
 	defer pool.Close()
-	if err := notificationpg.Migrate(ctx, pool); err != nil {
+	if err := pg.Migrate(ctx, pool); err != nil {
 		return err
 	}
 	if err := provider.Migrate(ctx, pool); err != nil {
@@ -55,7 +55,7 @@ func run(ctx context.Context, ready func()) error {
 
 	// The sender has its own connections, so that it and the consumer never wait
 	// for each other.
-	sending, err := postgres.Open(ctx, databaseURL, notificationpg.LazyCommit)
+	sending, err := postgres.Open(ctx, databaseURL, pg.LazyCommit)
 	if err != nil {
 		return err
 	}

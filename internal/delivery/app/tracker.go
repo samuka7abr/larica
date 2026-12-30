@@ -9,9 +9,9 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/samuka7abr/larica/internal/delivery"
-	"github.com/samuka7abr/larica/internal/delivery/positions"
-	"github.com/samuka7abr/larica/internal/delivery/postgres"
+	"github.com/samuka7abr/larica/internal/delivery/adapters/pg"
+	"github.com/samuka7abr/larica/internal/delivery/adapters/positions"
+	"github.com/samuka7abr/larica/internal/delivery/domain"
 	"github.com/samuka7abr/larica/internal/platform/backoff"
 )
 
@@ -30,7 +30,7 @@ const (
 type Tracker struct {
 	service *Service
 	index   *positions.Index
-	filter  delivery.PingFilter
+	filter  domain.PingFilter
 	active  atomic.Pointer[snapshot]
 
 	// The pings only leave here what happened. Run logs it, once.
@@ -41,14 +41,14 @@ type Tracker struct {
 // snapshot is what Postgres knew at some point.
 type snapshot struct {
 	readAt   time.Time
-	byDriver map[string]delivery.Delivery
+	byDriver map[string]domain.Delivery
 	// replaced is closed when there is a newer one.
 	replaced chan struct{}
 }
 
 // NewTracker uses the clock of the service. The speed is in km/h.
 func NewTracker(service *Service, index *positions.Index, maxSpeed float64) *Tracker {
-	t := &Tracker{service: service, index: index, filter: delivery.PingFilter{MaxSpeed: maxSpeed}}
+	t := &Tracker{service: service, index: index, filter: domain.PingFilter{MaxSpeed: maxSpeed}}
 	t.active.Store(&snapshot{replaced: make(chan struct{})})
 	return t
 }
@@ -76,8 +76,8 @@ func (t *Tracker) Run(ctx context.Context, interval time.Duration) error {
 func (t *Tracker) Refresh(ctx context.Context) error {
 	limited, cancel := context.WithTimeout(ctx, databaseTimeout)
 	defer cancel()
-	next := &snapshot{readAt: t.service.now(), byDriver: map[string]delivery.Delivery{}, replaced: make(chan struct{})}
-	active, err := postgres.Active(limited, t.service.pool)
+	next := &snapshot{readAt: t.service.now(), byDriver: map[string]domain.Delivery{}, replaced: make(chan struct{})}
+	active, err := pg.Active(limited, t.service.pool)
 	if err != nil {
 		return err
 	}
@@ -90,7 +90,7 @@ func (t *Tracker) Refresh(ctx context.Context) error {
 
 // current returns the delivery of a driver, or the zero value if they have none.
 // It returns false if that is not known, because Postgres stopped answering.
-func (t *Tracker) current(driverID string) (delivery.Delivery, bool) {
+func (t *Tracker) current(driverID string) (domain.Delivery, bool) {
 	last := t.active.Load()
 	return last.byDriver[driverID], t.service.now().Sub(last.readAt) <= maxSnapshotAge
 }
@@ -98,7 +98,7 @@ func (t *Tracker) current(driverID string) (delivery.Delivery, bool) {
 // Assignment returns the delivery of a driver, or the zero value if they have
 // none. It returns false if that is not known now. The channel is closed when it
 // is time to ask again.
-func (t *Tracker) Assignment(driverID string) (d delivery.Delivery, known bool, refreshed <-chan struct{}) {
+func (t *Tracker) Assignment(driverID string) (d domain.Delivery, known bool, refreshed <-chan struct{}) {
 	// Loaded first: a refresh after this line closes the channel.
 	refreshed = t.active.Load().replaced
 	d, known = t.current(driverID)
@@ -111,7 +111,7 @@ type Connection struct {
 	tracker  *Tracker
 	driverID string
 	// last is the last good position that this connection knows about.
-	last delivery.Position
+	last domain.Position
 	// arrived is the last delivery whose arrival needs nothing else. It avoids a
 	// query for each ping until the next refresh.
 	arrived uuid.UUID
@@ -128,7 +128,7 @@ func (c *Connection) Close() { connectedDrivers.Dec() }
 
 // Ping handles one position. Whatever happens to it, the next ones can be good,
 // so it only counts the result.
-func (c *Connection) Ping(ctx context.Context, position delivery.Position) {
+func (c *Connection) Ping(ctx context.Context, position domain.Position) {
 	result := c.receive(ctx, position)
 	pings.WithLabelValues(result).Inc()
 	// The customer is told of the arrival even without Redis.
@@ -139,16 +139,16 @@ func (c *Connection) Ping(ctx context.Context, position delivery.Position) {
 
 // arrive tells once that the driver is close to the customer. Postgres decides,
 // so it does not matter if other connections try the same.
-func (c *Connection) arrive(ctx context.Context, location delivery.Location) {
+func (c *Connection) arrive(ctx context.Context, location domain.Location) {
 	d, known := c.tracker.current(c.driverID)
-	if !known || d.Status != delivery.StatusPickedUp || !d.NearbyAt.IsZero() || d.ID == c.arrived ||
-		location.DistanceTo(d.Dropoff.Location) > delivery.NearbyRadius {
+	if !known || d.Status != domain.StatusPickedUp || !d.NearbyAt.IsZero() || d.ID == c.arrived ||
+		location.DistanceTo(d.Dropoff.Location) > domain.NearbyRadius {
 		return
 	}
 	limited, cancel := context.WithTimeout(ctx, databaseTimeout)
 	defer cancel()
-	err := c.tracker.service.change(limited, d.ID, (*delivery.Delivery).Arrive)
-	if err != nil && !errors.Is(err, delivery.ErrWrongStatus) { // it has just ended
+	err := c.tracker.service.change(limited, d.ID, (*domain.Delivery).Arrive)
+	if err != nil && !errors.Is(err, domain.ErrWrongStatus) { // it has just ended
 		if ctx.Err() == nil {
 			slog.WarnContext(ctx, "arrival was not recorded, trying again in the next ping",
 				"order_id", d.OrderID, "delivery_id", d.ID, "error", err)
@@ -160,16 +160,16 @@ func (c *Connection) arrive(ctx context.Context, location delivery.Location) {
 
 // receive stores a good position. The one it is compared with is the last of any
 // connection of the driver.
-func (c *Connection) receive(ctx context.Context, position delivery.Position) string {
+func (c *Connection) receive(ctx context.Context, position domain.Position) string {
 	if !positions.Supports(position.Location) {
-		return string(delivery.DiscardInvalid)
+		return string(domain.DiscardInvalid)
 	}
 	position.RecordedAt = position.RecordedAt.Truncate(time.Millisecond) // as in Redis
 	limited, cancel := context.WithTimeout(ctx, indexTimeout)
 	defer cancel()
 	d, known := c.tracker.current(c.driverID)
 	update := positions.Update{DriverID: c.driverID, Position: position, Available: known && !d.Active()}
-	if known && d.Status == delivery.StatusPickedUp {
+	if known && d.Status == domain.StatusPickedUp {
 		update.OrderID = d.OrderID
 	}
 	for {

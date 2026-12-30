@@ -13,8 +13,8 @@ import (
 
 	commonv1 "github.com/samuka7abr/larica/gen/larica/common/v1"
 	ordersv1 "github.com/samuka7abr/larica/gen/larica/events/orders/v1"
-	"github.com/samuka7abr/larica/internal/delivery"
-	"github.com/samuka7abr/larica/internal/delivery/events"
+	"github.com/samuka7abr/larica/internal/delivery/adapters/events"
+	"github.com/samuka7abr/larica/internal/delivery/domain"
 	"github.com/samuka7abr/larica/internal/platform/consumer"
 	"github.com/samuka7abr/larica/internal/platform/testenv"
 )
@@ -100,7 +100,7 @@ func TestRepeatedRequestCreatesOneDelivery(t *testing.T) {
 
 	// Delivered again, then requested again as another event.
 	f.send(broker, request, requested(orderID))
-	if d := f.byOrder(orderID); d.ID != first.ID || d.Status != delivery.StatusAssigned {
+	if d := f.byOrder(orderID); d.ID != first.ID || d.Status != domain.StatusAssigned {
 		t.Fatalf("got %+v, want the first delivery, %s", d, first.ID)
 	}
 	f.assertTypes(orderID, "delivery.assigned")
@@ -118,8 +118,8 @@ func TestOrderBeingRefundedOrCancelledNeedsNoDelivery(t *testing.T) {
 
 		// The last order was cancelled before asking for a delivery.
 		f.send(broker, changed(waiting, status), changed(assigned, status), changed(uuid.New(), status))
-		f.assertStatus(waiting, delivery.StatusCancelled)
-		f.assertStatus(assigned, delivery.StatusCancelled)
+		f.assertStatus(waiting, domain.StatusCancelled)
+		f.assertStatus(assigned, domain.StatusCancelled)
 	}
 }
 
@@ -132,5 +132,5 @@ func TestRequestRepeatedAfterTheCancellation(t *testing.T) {
 	request := requested(orderID)
 	f.send(broker, request, changed(orderID, ordersv1.OrderStatus_ORDER_STATUS_REFUNDING))
 	f.send(broker, request, requested(orderID))
-	f.assertStatus(orderID, delivery.StatusCancelled)
+	f.assertStatus(orderID, domain.StatusCancelled)
 }

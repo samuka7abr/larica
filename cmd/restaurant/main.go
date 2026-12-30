@@ -18,11 +18,11 @@ import (
 	"github.com/samuka7abr/larica/internal/platform/rpc"
 	"github.com/samuka7abr/larica/internal/platform/service"
 	"github.com/samuka7abr/larica/internal/platform/worker"
+	"github.com/samuka7abr/larica/internal/restaurant/adapters/events"
+	"github.com/samuka7abr/larica/internal/restaurant/adapters/grpcapi"
+	"github.com/samuka7abr/larica/internal/restaurant/adapters/httpapi"
+	"github.com/samuka7abr/larica/internal/restaurant/adapters/pg"
 	"github.com/samuka7abr/larica/internal/restaurant/app"
-	"github.com/samuka7abr/larica/internal/restaurant/events"
-	"github.com/samuka7abr/larica/internal/restaurant/grpcapi"
-	"github.com/samuka7abr/larica/internal/restaurant/httpapi"
-	restaurantpg "github.com/samuka7abr/larica/internal/restaurant/postgres"
 )
 
 func main() { service.Main("restaurant", run) }
@@ -92,12 +92,12 @@ func run(ctx context.Context, ready func()) error {
 		return err
 	}
 	defer pool.Close()
-	if err := restaurantpg.Migrate(ctx, pool); err != nil {
+	if err := pg.Migrate(ctx, pool); err != nil {
 		return err
 	}
 
 	newID := func() uuid.UUID { return uuid.Must(uuid.NewV7()) }
-	store := restaurantpg.NewStore(pool)
+	store := pg.NewStore(pool)
 	menu := app.NewMenu(store)
 	approvals := app.NewApprovals(pool, store, events.Encode, newID, time.Now)
 	// Ready once both APIs accept connections.

@@ -14,9 +14,9 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	deliveriesv1 "github.com/samuka7abr/larica/gen/larica/events/deliveries/v1"
-	"github.com/samuka7abr/larica/internal/delivery"
+	"github.com/samuka7abr/larica/internal/delivery/adapters/pg"
 	"github.com/samuka7abr/larica/internal/delivery/app"
-	"github.com/samuka7abr/larica/internal/delivery/postgres"
+	"github.com/samuka7abr/larica/internal/delivery/domain"
 	"github.com/samuka7abr/larica/internal/platform/outbox"
 	"github.com/samuka7abr/larica/internal/platform/testenv"
 	"github.com/samuka7abr/larica/internal/platform/worker"
@@ -27,7 +27,7 @@ const (
 	parent  = "00-" + traceID + "-00f067aa0ba902b7-01"
 )
 
-var timeouts = delivery.Timeouts{Search: 2 * time.Minute, Pickup: 15 * time.Minute}
+var timeouts = domain.Timeouts{Search: 2 * time.Minute, Pickup: 15 * time.Minute}
 
 type fixture struct {
 	t       *testing.T
@@ -38,7 +38,7 @@ type fixture struct {
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	pool := testenv.Pool(t, testenv.Database(t))
-	if err := postgres.Migrate(t.Context(), pool); err != nil {
+	if err := pg.Migrate(t.Context(), pool); err != nil {
 		t.Fatal(err)
 	}
 	return &fixture{t: t, pool: pool, service: app.NewService(pool, timeouts, uuid.New, time.Now)}
@@ -46,12 +46,12 @@ func newFixture(t *testing.T) *fixture {
 
 func (f *fixture) request(orderID uuid.UUID) error {
 	return pgx.BeginFunc(f.t.Context(), f.pool, func(tx pgx.Tx) error {
-		return f.service.Request(f.t.Context(), tx, delivery.Request{
+		return f.service.Request(f.t.Context(), tx, domain.Request{
 			OrderID:     orderID,
-			Pickup:      delivery.Location{Latitude: 1, Longitude: 2},
-			Dropoff:     delivery.Address{Text: "Rua Augusta, 100", Location: delivery.Location{Latitude: 3, Longitude: 4}},
+			Pickup:      domain.Location{Latitude: 1, Longitude: 2},
+			Dropoff:     domain.Address{Text: "Rua Augusta, 100", Location: domain.Location{Latitude: 3, Longitude: 4}},
 			RequestedAt: time.Now(),
-			Trace:       delivery.Trace{Parent: parent},
+			Trace:       domain.Trace{Parent: parent},
 		})
 	})
 }
@@ -61,7 +61,7 @@ func (f *fixture) cancel(orderID uuid.UUID) error {
 }
 
 // create returns the delivery of a new order.
-func (f *fixture) create() delivery.Delivery {
+func (f *fixture) create() domain.Delivery {
 	f.t.Helper()
 	orderID := uuid.New()
 	if err := f.request(orderID); err != nil {
@@ -70,10 +70,10 @@ func (f *fixture) create() delivery.Delivery {
 	return f.byOrder(orderID)
 }
 
-func (f *fixture) byOrder(orderID uuid.UUID) (d delivery.Delivery) {
+func (f *fixture) byOrder(orderID uuid.UUID) (d domain.Delivery) {
 	f.t.Helper()
 	err := pgx.BeginFunc(f.t.Context(), f.pool, func(tx pgx.Tx) (err error) {
-		d, err = postgres.LockByOrder(f.t.Context(), tx, orderID)
+		d, err = pg.LockByOrder(f.t.Context(), tx, orderID)
 		return err
 	})
 	if err != nil {
@@ -82,14 +82,14 @@ func (f *fixture) byOrder(orderID uuid.UUID) (d delivery.Delivery) {
 	return d
 }
 
-func (f *fixture) assign(d delivery.Delivery, driver string) {
+func (f *fixture) assign(d domain.Delivery, driver string) {
 	f.t.Helper()
 	if err := f.service.Assign(f.t.Context(), d.ID, driver); err != nil {
 		f.t.Fatal(err)
 	}
 }
 
-func (f *fixture) assertStatus(orderID uuid.UUID, want delivery.Status) {
+func (f *fixture) assertStatus(orderID uuid.UUID, want domain.Status) {
 	f.t.Helper()
 	if got := f.byOrder(orderID).Status; got != want {
 		f.t.Fatalf("delivery is %s, want %s", got, want)
@@ -160,7 +160,7 @@ func TestDeliveryIsStoredAsRequested(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	d := f.create()
-	if d.Status != delivery.StatusSearching || d.Deadline.Sub(d.RequestedAt) != timeouts.Search || d.NextAttempt.IsZero() ||
+	if d.Status != domain.StatusSearching || d.Deadline.Sub(d.RequestedAt) != timeouts.Search || d.NextAttempt.IsZero() ||
 		d.Pickup.Longitude != 2 || d.Dropoff.Location.Latitude != 3 || d.Dropoff.Text == "" || d.Trace.Parent != parent {
 		t.Fatalf("got %+v", d)
 	}
@@ -169,15 +169,15 @@ func TestDeliveryIsStoredAsRequested(t *testing.T) {
 func TestDriverGetsOneOfTheDeliveries(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	deliveries := []delivery.Delivery{f.create(), f.create(), f.create(), f.create()}
+	deliveries := []domain.Delivery{f.create(), f.create(), f.create(), f.create()}
 	results := together(len(deliveries), func(i int) error { return f.service.Assign(t.Context(), deliveries[i].ID, "ana") })
-	assertOneWins(t, results, delivery.ErrDriverUnavailable)
+	assertOneWins(t, results, domain.ErrDriverUnavailable)
 	for i, err := range results {
 		if err == nil {
-			f.assertStatus(deliveries[i].OrderID, delivery.StatusAssigned)
+			f.assertStatus(deliveries[i].OrderID, domain.StatusAssigned)
 			f.assertTypes(deliveries[i].OrderID, "delivery.assigned")
 		} else {
-			f.assertStatus(deliveries[i].OrderID, delivery.StatusSearching)
+			f.assertStatus(deliveries[i].OrderID, domain.StatusSearching)
 			f.assertTypes(deliveries[i].OrderID)
 		}
 	}
@@ -188,7 +188,7 @@ func TestDeliveryGetsOneOfTheDrivers(t *testing.T) {
 	f := newFixture(t)
 	d := f.create()
 	results := together(4, func(i int) error { return f.service.Assign(t.Context(), d.ID, fmt.Sprint("driver-", i)) })
-	assertOneWins(t, results, delivery.ErrWrongStatus)
+	assertOneWins(t, results, domain.ErrWrongStatus)
 	f.assertTypes(d.OrderID, "delivery.assigned")
 
 	// Those who lost are still free.
@@ -209,11 +209,11 @@ func TestCancellationFreesTheDriver(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	f.assertStatus(d.OrderID, delivery.StatusCancelled)
+	f.assertStatus(d.OrderID, domain.StatusCancelled)
 	f.assertTypes(d.OrderID, "delivery.assigned")
 	f.assign(f.create(), "ana")
 
-	if err := f.service.Assign(t.Context(), d.ID, "bia"); !errors.Is(err, delivery.ErrWrongStatus) {
+	if err := f.service.Assign(t.Context(), d.ID, "bia"); !errors.Is(err, domain.ErrWrongStatus) {
 		t.Errorf("assigned a cancelled delivery: %v", err)
 	}
 }
@@ -247,7 +247,7 @@ func TestDatabaseOfTheStubIsMigrated(t *testing.T) {
 	}
 
 	for range 2 { // every instance does it
-		if err := postgres.Migrate(t.Context(), pool); err != nil {
+		if err := pg.Migrate(t.Context(), pool); err != nil {
 			t.Fatal(err)
 		}
 	}

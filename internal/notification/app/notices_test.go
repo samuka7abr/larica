@@ -17,9 +17,9 @@ import (
 	commonv1 "github.com/samuka7abr/larica/gen/larica/common/v1"
 	deliveriesv1 "github.com/samuka7abr/larica/gen/larica/events/deliveries/v1"
 	ordersv1 "github.com/samuka7abr/larica/gen/larica/events/orders/v1"
+	"github.com/samuka7abr/larica/internal/notification/adapters/events"
+	"github.com/samuka7abr/larica/internal/notification/adapters/pg"
 	"github.com/samuka7abr/larica/internal/notification/app"
-	"github.com/samuka7abr/larica/internal/notification/events"
-	"github.com/samuka7abr/larica/internal/notification/postgres"
 	"github.com/samuka7abr/larica/internal/platform/consumer"
 	"github.com/samuka7abr/larica/internal/platform/testenv"
 )
@@ -42,7 +42,7 @@ type fixture struct {
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	pool := testenv.Pool(t, testenv.Database(t))
-	if err := postgres.Migrate(t.Context(), pool); err != nil {
+	if err := pg.Migrate(t.Context(), pool); err != nil {
 		t.Fatal(err)
 	}
 	broker := testenv.SharedKafka(t)

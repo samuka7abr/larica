@@ -12,10 +12,10 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/samuka7abr/larica/internal/platform/testenv"
-	"github.com/samuka7abr/larica/internal/restaurant"
+	"github.com/samuka7abr/larica/internal/restaurant/adapters/events"
+	"github.com/samuka7abr/larica/internal/restaurant/adapters/pg"
 	"github.com/samuka7abr/larica/internal/restaurant/app"
-	"github.com/samuka7abr/larica/internal/restaurant/events"
-	"github.com/samuka7abr/larica/internal/restaurant/postgres"
+	"github.com/samuka7abr/larica/internal/restaurant/domain"
 )
 
 // answering has a database and no Kafka: what the consumer would do is called
@@ -29,20 +29,20 @@ type answering struct {
 func newAnswering(t *testing.T) *answering {
 	t.Helper()
 	pool := testenv.Pool(t, testenv.Database(t))
-	if err := postgres.Migrate(t.Context(), pool); err != nil {
+	if err := pg.Migrate(t.Context(), pool); err != nil {
 		t.Fatal(err)
 	}
-	a := &answering{menu: app.NewMenu(postgres.NewStore(pool)), clock: now}
-	a.fixture = &fixture{t: t, pool: pool, approvals: app.NewApprovals(pool, postgres.NewStore(pool), events.Encode, uuid.New, func() time.Time { return a.clock })}
+	a := &answering{menu: app.NewMenu(pg.NewStore(pool)), clock: now}
+	a.fixture = &fixture{t: t, pool: pool, approvals: app.NewApprovals(pool, pg.NewStore(pool), events.Encode, uuid.New, func() time.Time { return a.clock })}
 	return a
 }
 
 // ask records an order of the demo restaurant, with a minute to answer.
 func (a *answering) ask() uuid.UUID {
 	a.t.Helper()
-	approval := restaurant.Approval{
-		OrderID: uuid.New(), RestaurantID: demo, ExpiresAt: now.Add(time.Minute), State: restaurant.Pending,
-		Items: []restaurant.ApprovalItem{{MenuItemID: "classic-burger", Name: "Burger", Quantity: 2, UnitPriceCents: 100}},
+	approval := domain.Approval{
+		OrderID: uuid.New(), RestaurantID: demo, ExpiresAt: now.Add(time.Minute), State: domain.Pending,
+		Items: []domain.ApprovalItem{{MenuItemID: "classic-burger", Name: "Burger", Quantity: 2, UnitPriceCents: 100}},
 	}
 	a.inTx(func(ctx context.Context, tx pgx.Tx) error { return a.approvals.Requested(ctx, tx, approval) })
 	return approval.OrderID
@@ -67,7 +67,7 @@ func (a *answering) accept(orderID uuid.UUID) error {
 }
 
 func (a *answering) reject(orderID uuid.UUID) error {
-	_, err := a.approvals.Reject(a.t.Context(), demo, orderID, restaurant.TooBusy)
+	_, err := a.approvals.Reject(a.t.Context(), demo, orderID, domain.TooBusy)
 	return err
 }
 
@@ -98,7 +98,7 @@ func TestAnsweringTwiceIsOneEvent(t *testing.T) {
 		}
 	}
 	for _, err := range []error{a.reject(accepted), a.accept(rejected)} {
-		if !errors.Is(err, restaurant.ErrAnswered) {
+		if !errors.Is(err, domain.ErrAnswered) {
 			t.Errorf("got %v", err)
 		}
 	}
@@ -123,10 +123,10 @@ func TestNoAnswerAfterTheDeadlineOrTheCancellation(t *testing.T) {
 		t.Errorf("got pending %v", got)
 	}
 	for _, answer := range []func(uuid.UUID) error{a.accept, a.reject} {
-		if err := answer(cancelled); !errors.Is(err, restaurant.ErrCancelled) {
+		if err := answer(cancelled); !errors.Is(err, domain.ErrCancelled) {
 			t.Errorf("cancelled: got %v", err)
 		}
-		if err := answer(late); !errors.Is(err, restaurant.ErrExpired) {
+		if err := answer(late); !errors.Is(err, domain.ErrExpired) {
 			t.Errorf("late: got %v", err)
 		}
 	}
@@ -143,7 +143,7 @@ func TestOnlyItsOwnOrdersExist(t *testing.T) {
 	}
 	_, other := a.approvals.Accept(t.Context(), "pizza-place", orderID)
 	for _, err := range []error{other, a.accept(uuid.New())} {
-		if !errors.Is(err, restaurant.ErrOrderNotFound) {
+		if !errors.Is(err, domain.ErrOrderNotFound) {
 			t.Errorf("got %v", err)
 		}
 	}
@@ -153,15 +153,15 @@ func TestOnlyItsOwnOrdersExist(t *testing.T) {
 func TestAcceptingWhatIsNoLongerSoldRejectsIt(t *testing.T) {
 	a := newAnswering(t)
 	orderID := a.ask()
-	gone := restaurant.Item{ID: "classic-burger", Name: "Burger", PriceCents: 100}
+	gone := domain.Item{ID: "classic-burger", Name: "Burger", PriceCents: 100}
 	if err := a.menu.SaveItem(t.Context(), demo, gone); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := a.accept(orderID); !errors.Is(err, restaurant.ErrCannotPrepare) {
+	if err := a.accept(orderID); !errors.Is(err, domain.ErrCannotPrepare) {
 		t.Fatalf("got %v", err)
 	}
-	if err := a.accept(orderID); !errors.Is(err, restaurant.ErrAnswered) {
+	if err := a.accept(orderID); !errors.Is(err, domain.ErrAnswered) {
 		t.Fatalf("got %v", err)
 	}
 	a.assert(orderID, "rejected item_unavailable", 1)
@@ -179,7 +179,7 @@ func TestAnsweringWhileOrderCancels(t *testing.T) {
 
 		// Whoever came first, the order ends up cancelled.
 		events := 1
-		if errors.Is(answered, restaurant.ErrCancelled) {
+		if errors.Is(answered, domain.ErrCancelled) {
 			events = 0
 		} else if answered != nil {
 			t.Fatal(answered)

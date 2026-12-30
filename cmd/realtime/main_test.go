@@ -22,7 +22,7 @@ import (
 	ordersv1 "github.com/samuka7abr/larica/gen/larica/events/orders/v1"
 	"github.com/samuka7abr/larica/internal/platform/auth"
 	"github.com/samuka7abr/larica/internal/platform/testenv"
-	"github.com/samuka7abr/larica/internal/realtime/events"
+	"github.com/samuka7abr/larica/internal/realtime/adapters/events"
 )
 
 const patience = 60 * time.Second

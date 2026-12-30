@@ -14,9 +14,9 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/samuka7abr/larica/internal/delivery"
+	"github.com/samuka7abr/larica/internal/delivery/adapters/positions"
 	"github.com/samuka7abr/larica/internal/delivery/app"
-	"github.com/samuka7abr/larica/internal/delivery/positions"
+	"github.com/samuka7abr/larica/internal/delivery/domain"
 	"github.com/samuka7abr/larica/internal/platform/testenv"
 )
 
@@ -67,18 +67,18 @@ func (f *assignment) instance() *app.Assigner {
 // ping puts a driver at that distance from every pickup.
 func (f *assignment) ping(driver string, kilometers float64) {
 	f.t.Helper()
-	if err := f.put(driver, delivery.Location{Latitude: 1 + kilometers/111.2, Longitude: 2}); err != nil {
+	if err := f.put(driver, domain.Location{Latitude: 1 + kilometers/111.2, Longitude: 2}); err != nil {
 		f.t.Fatal(err)
 	}
 }
 
 // put forgets where the driver was, so that no rule about pings applies.
-func (f *assignment) put(driver string, location delivery.Location) error {
+func (f *assignment) put(driver string, location domain.Location) error {
 	if err := f.redis.Client(f.t).Del(f.t.Context(), "driver:"+driver).Err(); err != nil {
 		return err
 	}
 	_, err := f.index.Store(f.t.Context(), positions.Update{
-		DriverID: driver, Position: delivery.Position{Location: location, RecordedAt: f.clock.Now()}, Available: true,
+		DriverID: driver, Position: domain.Position{Location: location, RecordedAt: f.clock.Now()}, Available: true,
 	})
 	return err
 }
@@ -90,10 +90,10 @@ func (f *assignment) round() {
 	}
 }
 
-func (f *assignment) assertDriver(d delivery.Delivery, want string) {
+func (f *assignment) assertDriver(d domain.Delivery, want string) {
 	f.t.Helper()
 	got := f.byOrder(d.OrderID)
-	if got.Status != delivery.StatusAssigned || got.DriverID != want {
+	if got.Status != domain.StatusAssigned || got.DriverID != want {
 		f.t.Fatalf("delivery is %s with driver %q, want %q", got.Status, got.DriverID, want)
 	}
 }
@@ -104,7 +104,7 @@ func outcome(t *testing.T, name string) float64 {
 
 func TestTwoInstancesNeverShareADriver(t *testing.T) {
 	f := newAssignment(t, testenv.SharedRedis(t))
-	var deliveries []delivery.Delivery
+	var deliveries []domain.Delivery
 	for range 20 {
 		deliveries = append(deliveries, f.create())
 	}
@@ -124,7 +124,7 @@ func TestTwoInstancesNeverShareADriver(t *testing.T) {
 		assigned := 0
 		for _, d := range deliveries {
 			d = f.byOrder(d.OrderID)
-			if d.Status == delivery.StatusSearching {
+			if d.Status == domain.StatusSearching {
 				f.assertTypes(d.OrderID)
 				continue
 			}
@@ -179,7 +179,7 @@ func TestDeliveryWaitsBetweenAttempts(t *testing.T) {
 	f.ping("ana", 1)
 	f.clock.advance(5*time.Second - time.Microsecond)
 	f.round()
-	f.assertStatus(d.OrderID, delivery.StatusSearching)
+	f.assertStatus(d.OrderID, domain.StatusSearching)
 	f.clock.advance(time.Microsecond)
 	f.round()
 	f.assertDriver(d, "ana")
@@ -192,7 +192,7 @@ func TestSearchWithoutDriversFailsOnce(t *testing.T) {
 	instances := []*app.Assigner{f.instance(), f.instance()}
 	for elapsed := time.Duration(0); elapsed < timeouts.Search; elapsed += 5 * time.Second {
 		f.round()
-		f.assertStatus(d.OrderID, delivery.StatusSearching)
+		f.assertStatus(d.OrderID, domain.StatusSearching)
 		f.clock.advance(5 * time.Second)
 	}
 	f.clock.advance(time.Second) // the request is a little newer than the clock
@@ -204,7 +204,7 @@ func TestSearchWithoutDriversFailsOnce(t *testing.T) {
 		}
 		f.clock.advance(5 * time.Second)
 	}
-	f.assertStatus(d.OrderID, delivery.StatusFailed)
+	f.assertStatus(d.OrderID, domain.StatusFailed)
 	f.assertTypes(d.OrderID, "delivery.failed")
 	if got := outcome(t, "no_driver") - failed; got != 1 {
 		t.Errorf("%v failures counted, want 1", got)
@@ -222,7 +222,7 @@ func TestLateRequestStillGetsAnAttempt(t *testing.T) {
 
 	unlucky := f.create()
 	f.round()
-	f.assertStatus(unlucky.OrderID, delivery.StatusFailed)
+	f.assertStatus(unlucky.OrderID, domain.StatusFailed)
 }
 
 func TestErasedRedisDoesNotFreeADriver(t *testing.T) {
@@ -241,11 +241,11 @@ func TestErasedRedisDoesNotFreeADriver(t *testing.T) {
 	f.clock.advance(5 * time.Second)
 	f.round() // finds who is busy
 	f.assertDriver(first, "ana")
-	f.assertStatus(second.OrderID, delivery.StatusSearching)
+	f.assertStatus(second.OrderID, domain.StatusSearching)
 
 	f.clock.advance(timeouts.Search)
 	f.round()
-	f.assertStatus(second.OrderID, delivery.StatusFailed)
+	f.assertStatus(second.OrderID, domain.StatusFailed)
 	f.assertDriver(first, "ana")
 	f.assertTypes(first.OrderID, "delivery.assigned")
 }
@@ -270,13 +270,13 @@ func TestSearchExpiresWithoutRedis(t *testing.T) {
 	slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
 	defer slog.SetDefault(previous)
 
-	waiting := []delivery.Delivery{f.create(), f.create(), f.create()}
+	waiting := []domain.Delivery{f.create(), f.create(), f.create()}
 	for range 5 {
 		f.round()
 		f.clock.advance(5 * time.Second)
 	}
 	for _, d := range waiting {
-		f.assertStatus(d.OrderID, delivery.StatusSearching)
+		f.assertStatus(d.OrderID, domain.StatusSearching)
 	}
 	if n := strings.Count(log.String(), "without Redis"); n != 1 {
 		t.Errorf("the outage was logged %d times, want 1", n)
@@ -285,7 +285,7 @@ func TestSearchExpiresWithoutRedis(t *testing.T) {
 	f.clock.advance(timeouts.Search)
 	f.round()
 	for _, d := range waiting {
-		f.assertStatus(d.OrderID, delivery.StatusFailed)
+		f.assertStatus(d.OrderID, domain.StatusFailed)
 		f.assertTypes(d.OrderID, "delivery.failed")
 	}
 	f.assertDriver(first, "ana")
@@ -342,7 +342,7 @@ func TestLatePickupGoesToAnotherDriver(t *testing.T) {
 	f.round()
 	f.assertDriver(d, "bia")
 	f.assertTypes(d.OrderID, "delivery.assigned", "delivery.assigned")
-	f.assertStatus(collected.OrderID, delivery.StatusPickedUp)
+	f.assertStatus(collected.OrderID, domain.StatusPickedUp)
 	f.assign(f.create(), "ana") // free for the others
 
 	if got := outcome(t, "late_pickup") - late; got != 1 {
@@ -362,10 +362,10 @@ func TestOnlyDriverGetsTheDeliveryBack(t *testing.T) {
 
 	f.clock.advance(timeouts.Pickup)
 	f.round()
-	f.assertStatus(d.OrderID, delivery.StatusSearching)
+	f.assertStatus(d.OrderID, domain.StatusSearching)
 	f.clock.advance(time.Hour) // this search has no limit
 	f.round()
-	f.assertStatus(d.OrderID, delivery.StatusSearching)
+	f.assertStatus(d.OrderID, domain.StatusSearching)
 
 	f.clock.advance(5 * time.Second)
 	f.ping("ana", 1)
@@ -392,7 +392,7 @@ func TestRunAssignsUntilStopped(t *testing.T) {
 	d := f.create()
 	f.clock.advance(time.Second)
 	testenv.Eventually(t, patience, func() error {
-		if got := f.byOrder(d.OrderID).Status; got != delivery.StatusAssigned {
+		if got := f.byOrder(d.OrderID).Status; got != domain.StatusAssigned {
 			return fmt.Errorf("delivery is %s", got)
 		}
 		return nil
@@ -410,7 +410,7 @@ func TestRunAssignsUntilStopped(t *testing.T) {
 func TestOneRoundGivesEveryDeliveryItsOwnDriver(t *testing.T) {
 	f := newAssignment(t, testenv.SharedRedis(t))
 	const n = 20
-	deliveries := make([]delivery.Delivery, n)
+	deliveries := make([]domain.Delivery, n)
 	for i := range n {
 		deliveries[i] = f.create()
 		f.ping(fmt.Sprintf("driver-%02d", i), 1+float64(i)/100)
@@ -420,7 +420,7 @@ func TestOneRoundGivesEveryDeliveryItsOwnDriver(t *testing.T) {
 	drivers := map[string]bool{}
 	for _, d := range deliveries {
 		got := f.byOrder(d.OrderID)
-		if got.Status != delivery.StatusAssigned || drivers[got.DriverID] {
+		if got.Status != domain.StatusAssigned || drivers[got.DriverID] {
 			t.Fatalf("delivery is %s with driver %q, taken %t", got.Status, got.DriverID, drivers[got.DriverID])
 		}
 		drivers[got.DriverID] = true

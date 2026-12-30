@@ -20,10 +20,10 @@ import (
 	"google.golang.org/grpc/status"
 
 	deliveryv1 "github.com/samuka7abr/larica/gen/larica/delivery/v1"
-	"github.com/samuka7abr/larica/internal/delivery"
+	"github.com/samuka7abr/larica/internal/delivery/adapters/grpcapi"
+	"github.com/samuka7abr/larica/internal/delivery/adapters/pg"
 	"github.com/samuka7abr/larica/internal/delivery/app"
-	"github.com/samuka7abr/larica/internal/delivery/grpcapi"
-	"github.com/samuka7abr/larica/internal/delivery/postgres"
+	"github.com/samuka7abr/larica/internal/delivery/domain"
 	"github.com/samuka7abr/larica/internal/platform/auth"
 	"github.com/samuka7abr/larica/internal/platform/rpc"
 	"github.com/samuka7abr/larica/internal/platform/testenv"
@@ -113,7 +113,7 @@ func TestRepeatedConfirmationsPublishOneEvent(t *testing.T) {
 		assertCode(t, "delivery", err, codes.OK)
 	}
 	assertCode(t, "pickup repeated after the end", ana.pickUp(d.ID.String()), codes.OK)
-	f.assertStatus(d.OrderID, delivery.StatusCompleted)
+	f.assertStatus(d.OrderID, domain.StatusCompleted)
 	f.assertTypes(d.OrderID, "delivery.assigned", "delivery.picked_up", "delivery.completed")
 	f.assign(f.create(), "ana") // free again
 }
@@ -138,7 +138,7 @@ func TestDriverLearnsNothingAboutOtherDeliveries(t *testing.T) {
 			}
 		}
 	}
-	f.assertStatus(theirs.OrderID, delivery.StatusAssigned)
+	f.assertStatus(theirs.OrderID, domain.StatusAssigned)
 	f.assertTypes(theirs.OrderID, "delivery.assigned")
 }
 
@@ -160,14 +160,14 @@ func TestDriverWhoLostTheDeliveryIsTold(t *testing.T) {
 	d = f.create()
 	f.assign(d, "ana")
 	err := pgx.BeginFunc(t.Context(), f.pool, func(tx pgx.Tx) error {
-		late, err := postgres.Lock(t.Context(), tx, d.ID)
+		late, err := pg.Lock(t.Context(), tx, d.ID)
 		if err != nil {
 			return err
 		}
 		if _, err := late.TakeBack(late.Deadline); err != nil {
 			return err
 		}
-		return postgres.Update(t.Context(), tx, late)
+		return pg.Update(t.Context(), tx, late)
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -200,7 +200,7 @@ func TestPickupAndCancellationAtTheSameTime(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := postgres.Lock(t.Context(), holder, d.ID); err != nil {
+		if _, err := pg.Lock(t.Context(), holder, d.ID); err != nil {
 			t.Fatal(err)
 		}
 		pickup, cancellation := make(chan error, 1), make(chan error, 1)
@@ -223,7 +223,7 @@ func TestPickupAndCancellationAtTheSameTime(t *testing.T) {
 		if err := <-cancellation; err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
-		f.assertStatus(d.OrderID, delivery.StatusCancelled)
+		f.assertStatus(d.OrderID, domain.StatusCancelled)
 		f.assertTypes(d.OrderID, test.events...)
 	}
 }
