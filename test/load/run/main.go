@@ -1,5 +1,5 @@
 // Command run is "make load": it climbs the ladders of test/load/report on
-// Docker Compose and writes docs/CARGA.md.
+// Docker Compose and writes docs/LOAD.md.
 //
 // Each step gets a new environment, in a Compose project of its own, so that
 // the data of "make up" is never touched. The two cannot run at once, since
@@ -40,7 +40,7 @@ func climb(ctx context.Context) error {
 	date := time.Now().Format(time.DateOnly)
 	duration := flag.Duration("duration", 3*time.Minute, "how long each step creates orders")
 	out := flag.String("out", "test/load/results/"+date+"-compose", "where the results go")
-	doc := flag.String("doc", "docs/CARGA.md", "the report")
+	doc := flag.String("doc", "docs/LOAD.md", "the report")
 	flag.Parse()
 
 	r := &runner{
@@ -96,7 +96,7 @@ func machine() string {
 	for line := range strings.Lines(string(content)) {
 		if fields := strings.Fields(line); len(fields) > 1 && fields[0] == "MemTotal:" {
 			if kib, err := strconv.Atoi(fields[1]); err == nil {
-				description += fmt.Sprintf(", %.0f GiB de RAM", float64(kib)/(1<<20))
+				description += fmt.Sprintf(", %.0f GiB of RAM", float64(kib)/(1<<20))
 			}
 		}
 	}

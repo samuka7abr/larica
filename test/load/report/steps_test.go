@@ -46,14 +46,14 @@ func TestViolations(t *testing.T) {
 		t.Fatalf("healthy step: %v", got)
 	}
 	for name, break_ := range map[string]func(*report.Result){
-		"p95":        func(r *report.Result) { r.CreateP95 = 300 },
-		"erro":       func(r *report.Result) { r.ErrorRate = 0.01 },
-		"sem estado": func(r *report.Result) { r.Unfinished = 1 },
-		"não criou":  func(r *report.Result) { r.Dropped = 19 },
-		"ping":       func(r *report.Result) { r.PingP99 = 1 },
-		"medido":     func(r *report.Result) { r.PingP99 = -1 },
-		"conectados": func(r *report.Result) { r.Connected = 499 },
-		"order-1":    func(r *report.Result) { r.Invariants = []string{"order-1: charged twice"} },
+		"p95":            func(r *report.Result) { r.CreateP95 = 300 },
+		"failed":         func(r *report.Result) { r.ErrorRate = 0.01 },
+		"final state":    func(r *report.Result) { r.Unfinished = 1 },
+		"did not create": func(r *report.Result) { r.Dropped = 19 },
+		"ping":           func(r *report.Result) { r.PingP99 = 1 },
+		"measured":       func(r *report.Result) { r.PingP99 = -1 },
+		"connected":      func(r *report.Result) { r.Connected = 499 },
+		"order-1":        func(r *report.Result) { r.Invariants = []string{"order-1: charged twice"} },
 	} {
 		result := healthy(step)
 		break_(&result)
