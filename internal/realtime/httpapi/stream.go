@@ -62,12 +62,7 @@ type locationData struct {
 
 // locationEvent has no ID: a position is not a state that a client resumes from.
 func locationEvent(position realtime.Position) string {
-	var events strings.Builder
-	writeEvent(&events, "location", "", locationData{
-		pointData:  pointData(position.Point),
-		RecordedAt: position.RecordedAt,
-	})
-	return events.String()
+	return event("location", "", locationData{pointData: pointData(position.Point), RecordedAt: position.RecordedAt})
 }
 
 // parseEventID returns the state of a client that sends Last-Event-ID. An
@@ -84,26 +79,26 @@ func parseEventID(id string) realtime.State {
 // difference returns the events that take a client from one state to another.
 // Their ID is the state that the client reaches with them.
 func difference(from, to realtime.State) string {
-	var events strings.Builder
+	var events string
 	if from.Status != to.Status {
 		data := statusData{Status: string(to.Status), CancelReason: to.CancelReason, UpdatedAt: to.UpdatedAt}
 		if to.Route != nil {
 			pickup, dropoff := pointData(to.Route.Pickup), pointData(to.Route.Dropoff)
 			data.Pickup, data.Dropoff = &pickup, &dropoff
 		}
-		writeEvent(&events, "status", string(to.Status), data)
+		events = event("status", string(to.Status), data)
 	}
 	if to.Nearby && !from.Nearby {
-		writeEvent(&events, "nearby", string(to.Status)+"+nearby", struct{}{})
+		events += event("nearby", string(to.Status)+"+nearby", struct{}{})
 	}
-	return events.String()
+	return events
 }
 
-func writeEvent(events *strings.Builder, name, id string, data any) {
+// event formats one server-sent event. An empty ID is left out.
+func event(name, id string, data any) string {
 	encoded, _ := json.Marshal(data) // only structs of this file
-	fmt.Fprintf(events, "event: %s\n", name)
 	if id != "" {
-		fmt.Fprintf(events, "id: %s\n", id)
+		id = "id: " + id + "\n"
 	}
-	fmt.Fprintf(events, "data: %s\n\n", encoded)
+	return "event: " + name + "\n" + id + "data: " + string(encoded) + "\n\n"
 }
