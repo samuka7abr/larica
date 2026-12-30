@@ -1,5 +1,6 @@
 // One order from the list of restaurants to the arrival, with made up
 // restaurants and positions.
+import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 import { expect, test } from '@playwright/test';
@@ -20,11 +21,11 @@ const ITEMS = [
   { id: 'soda', name: 'Soda', price_cents: 700, available: true },
   { id: 'milkshake', name: 'Milkshake', price_cents: 1890, available: false },
 ];
-// A way from the restaurant towards the address, one corner at a time.
-const WAY = [
-  [-23.5614, -46.6559], [-23.5592, -46.6535], [-23.5578, -46.6498], [-23.5561, -46.6462],
-  [-23.5553, -46.6421], [-23.5534, -46.6388], [-23.5522, -46.6343], [-23.551, -46.631],
-];
+// The recorded way from the restaurant to the address, with the driver most of
+// the way there.
+const { routes } = JSON.parse(readFileSync('../../internal/simulator/domain/routes.json', 'utf8'));
+const route = routes.find((r) => r.from === 'burger-house' && r.to === 'c09').points;
+const WAY = route.slice(0, Math.ceil(route.length * 0.7));
 
 async function start(page) {
   const gateway = new Gateway();
@@ -41,7 +42,9 @@ async function start(page) {
 }
 
 async function order(page, scheme, suffix, { wide = false } = {}) {
-  await page.emulateMedia({ colorScheme: scheme });
+  // Without motion, the driver jumps from point to point and the trail keeps to
+  // the streets.
+  await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });
   const gateway = await start(page);
   // On a phone, the map is not on every screen.
   const shoot = async (name, map = true) => {
@@ -71,7 +74,6 @@ async function order(page, scheme, suffix, { wide = false } = {}) {
   stream.onTheWay();
   for (const [i, [latitude, longitude]] of WAY.entries()) {
     stream.location({ latitude, longitude }, i);
-    await page.waitForTimeout(1100);
   }
   await shoot('tracking');
   stream.nearby();
