@@ -27,6 +27,19 @@ jobs:
       - name: go.mod is tidy
         run: go mod tidy -diff
 
+  # Fails when the code reaches a function with a known vulnerability, in a
+  # dependency or in the standard library.
+  vuln:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          check-latest: true
+      - run: make vuln
+
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -157,7 +170,7 @@ jobs:
 
   # Only on main, and only when every other job passed for the commit.
   publish:
-    needs: [lint, test, web, contracts, e2e, images]
+    needs: [lint, vuln, test, web, contracts, e2e, images]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10

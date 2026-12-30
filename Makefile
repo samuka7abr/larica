@@ -2,6 +2,7 @@
 BUF ?= go run github.com/bufbuild/buf/cmd/buf@v1.76.0
 SQLC ?= go run github.com/sqlc-dev/sqlc/cmd/sqlc@v1.32.0
 GOLANGCI_LINT ?= go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
+GOVULNCHECK ?= go run golang.org/x/vuln/cmd/govulncheck@v1.11.0
 
 # Contracts are compared with this branch.
 BREAKING_AGAINST ?= .git\#branch=origin/main
@@ -38,6 +39,10 @@ sqlc: ## Gera o código Go das consultas SQL
 lint: ## Roda os linters
 	go vet ./...
 	$(GOLANGCI_LINT) run --build-tags e2e,chaos
+
+.PHONY: vuln
+vuln: ## Procura vulnerabilidades conhecidas que o código alcança
+	$(GOVULNCHECK) ./...
 
 .PHONY: test
 test: ## Roda todos os testes (precisa do Docker)

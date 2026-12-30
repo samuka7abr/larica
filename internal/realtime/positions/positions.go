@@ -17,6 +17,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	deliveryv1 "github.com/samuka7abr/larica/gen/larica/delivery/v1"
+	"github.com/samuka7abr/larica/internal/realtime"
 )
 
 const (
@@ -32,13 +33,6 @@ var invalidTotal = promauto.NewCounter(prometheus.CounterOpts{
 	Name: "larica_tracking_invalid_positions_total",
 	Help: "Positions read from Redis and rejected.",
 })
-
-// Position is where the driver of an order was.
-type Position struct {
-	Latitude, Longitude float64
-	RecordedAt          time.Time
-	Live                bool // published just now, not read from the last one stored
-}
 
 // Hub keeps one subscription for each order that has followers. It is safe for
 // concurrent use, and only Run talks to Redis: following never waits for it.
@@ -65,12 +59,12 @@ func NewHub(client *redis.Client) *Hub {
 type Follower struct {
 	hub     *Hub
 	channel string
-	slot    chan Position
+	slot    chan realtime.Position
 }
 
 // Follow starts to receive the positions of an order. The follower must be closed.
 func (h *Hub) Follow(order uuid.UUID) *Follower {
-	follower := &Follower{hub: h, channel: prefix + order.String(), slot: make(chan Position, 1)}
+	follower := &Follower{hub: h, channel: prefix + order.String(), slot: make(chan realtime.Position, 1)}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.followers[follower.channel] == nil {
@@ -82,7 +76,7 @@ func (h *Hub) Follow(order uuid.UUID) *Follower {
 }
 
 // Positions gets the newest position. It may repeat one.
-func (f *Follower) Positions() <-chan Position { return f.slot }
+func (f *Follower) Positions() <-chan realtime.Position { return f.slot }
 
 // Refresh asks for the last stored position, which arrives at Positions.
 func (f *Follower) Refresh() {
@@ -234,17 +228,20 @@ func (h *Hub) deliver(channel, payload string, live bool) {
 	}
 }
 
-func decode(payload string) (Position, bool) {
+func decode(payload string) (realtime.Position, bool) {
 	var message deliveryv1.OrderLocation
 	if err := proto.Unmarshal([]byte(payload), &message); err != nil {
-		return Position{}, false
+		return realtime.Position{}, false
 	}
 	point := message.GetLocation()
 	latitude, longitude := point.GetLatitude(), point.GetLongitude()
 	// Written this way to reject NaN.
 	valid := latitude >= -90 && latitude <= 90 && longitude >= -180 && longitude <= 180
 	if point == nil || !valid || message.GetRecordedAt().CheckValid() != nil {
-		return Position{}, false
+		return realtime.Position{}, false
 	}
-	return Position{Latitude: latitude, Longitude: longitude, RecordedAt: message.GetRecordedAt().AsTime()}, true
+	return realtime.Position{
+		Point:      realtime.Point{Latitude: latitude, Longitude: longitude},
+		RecordedAt: message.GetRecordedAt().AsTime(),
+	}, true
 }
