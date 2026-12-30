@@ -51,6 +51,23 @@ linters:
             - github.com/samuka7abr/larica/internal/payment/domain
             - github.com/samuka7abr/larica/internal/realtime/domain
             - github.com/samuka7abr/larica/internal/restaurant/domain
+        # pg is the only adapter that imports another one: it writes the events.
+        adapters:
+          files: ["**/internal/*/adapters/**", "!**/adapters/pg/**", "!$test"]
+          deny:
+            - pkg: github.com/samuka7abr/larica/internal/delivery/adapters/pg
+              desc: storage is wired by the command
+            - pkg: github.com/samuka7abr/larica/internal/notification/adapters/pg
+              desc: storage is wired by the command
+            - pkg: github.com/samuka7abr/larica/internal/payment/adapters/pg
+              desc: storage is wired by the command
+            - pkg: github.com/samuka7abr/larica/internal/restaurant/adapters/pg
+              desc: storage is wired by the command
+        simulator-app:
+          files: ["**/internal/simulator/app/**", "!$test"]
+          deny:
+            - pkg: github.com/samuka7abr/larica/internal/simulator/adapters
+              desc: dependencies point inwards
         # One rule for each service: only its own folders and command import it.
         only-delivery:
           files: ["**/internal/**", "**/cmd/**", "!**/internal/delivery/**", "!**/cmd/delivery/**"]

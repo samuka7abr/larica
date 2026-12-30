@@ -51,7 +51,7 @@ func (s *Store) Restaurants(ctx context.Context) ([]domain.Restaurant, error) {
 	return all, nil
 }
 
-// Menu returns restaurant.ErrNotFound if the restaurant is not registered.
+// Menu returns domain.ErrNotFound if the restaurant is not registered.
 func (s *Store) Menu(ctx context.Context, restaurantID string) (domain.Menu, error) {
 	return readMenu(ctx, s.queries, sqlcgen.ReadMenuParams{RestaurantID: restaurantID, Every: true})
 }
@@ -97,7 +97,7 @@ func (s *Store) SaveRestaurant(ctx context.Context, r domain.Restaurant) error {
 	return nil
 }
 
-// SaveItem adds or replaces an item. It returns restaurant.ErrNotFound if the
+// SaveItem adds or replaces an item. It returns domain.ErrNotFound if the
 // restaurant is not registered.
 func (s *Store) SaveItem(ctx context.Context, restaurantID string, item domain.Item) error {
 	err := s.queries.UpsertItem(ctx, sqlcgen.UpsertItemParams{

@@ -84,7 +84,7 @@ func (t tx) Insert(ctx context.Context, d domain.Delivery) (bool, error) {
 }
 
 // Lock reads a delivery and holds it until tx ends. It returns
-// delivery.ErrNotFound when there is none.
+// domain.ErrNotFound when there is none.
 func (t tx) Lock(ctx context.Context, id uuid.UUID) (domain.Delivery, error) {
 	return load(sqlcgen.New(t.Tx).GetDeliveryForUpdate(ctx, id))
 }
@@ -96,13 +96,13 @@ func (t tx) LockByOrder(ctx context.Context, orderID uuid.UUID) (domain.Delivery
 
 // ReserveSearch picks a delivery whose next attempt is due, and sets the one
 // after it. Until then no other instance picks the same delivery, although no
-// lock is held. It returns delivery.ErrNotFound when none is due.
+// lock is held. It returns domain.ErrNotFound when none is due.
 func (s *Store) ReserveSearch(ctx context.Context, now, nextAttempt time.Time) (domain.Delivery, error) {
 	return load(sqlcgen.New(s.pool).ReserveSearch(ctx, sqlcgen.ReserveSearchParams{Now: now, NextAttempt: nextAttempt}))
 }
 
 // LockLatePickup is Lock for a delivery whose driver did not pick up in time.
-// It skips those locked by others, and returns delivery.ErrNotFound when there
+// It skips those locked by others, and returns domain.ErrNotFound when there
 // is none left.
 func (t tx) LockLatePickup(ctx context.Context, now time.Time) (domain.Delivery, error) {
 	return load(sqlcgen.New(t.Tx).NextLatePickup(ctx, now))
@@ -150,7 +150,7 @@ func (t tx) Update(ctx context.Context, d domain.Delivery) error {
 }
 
 // Occupy reserves the driver for the delivery. It returns
-// delivery.ErrDriverUnavailable when they have another one. A concurrent
+// domain.ErrDriverUnavailable when they have another one. A concurrent
 // attempt for the same driver waits for the first one to finish.
 func (t tx) Occupy(ctx context.Context, driverID string, deliveryID uuid.UUID) error {
 	occupied, err := sqlcgen.New(t.Tx).OccupyDriver(ctx, sqlcgen.OccupyDriverParams{DriverID: driverID, DeliveryID: deliveryID})

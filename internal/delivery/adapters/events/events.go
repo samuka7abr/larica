@@ -33,7 +33,7 @@ type Service interface {
 
 // Route delivers to the service the commands of the orders topic, and the
 // orders that no longer need a delivery.
-// in binds the storage to the transaction of each event.
+// The in argument binds the storage to the transaction of each event.
 func Route(service Service, in func(pgx.Tx) app.Tx) consumer.Route {
 	return consumer.NewFilteredRoute(ordersTopic, wanted, handler(service, in))
 }

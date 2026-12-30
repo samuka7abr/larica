@@ -85,14 +85,14 @@ func (t tx) CancelApproval(ctx context.Context, orderID uuid.UUID, now time.Time
 	return cancelled == 1, nil
 }
 
-// LockApproval returns restaurant.ErrOrderNotFound for an unknown order. The row
+// LockApproval returns domain.ErrOrderNotFound for an unknown order. The row
 // stays locked until tx ends.
 func (t tx) LockApproval(ctx context.Context, orderID uuid.UUID) (domain.Approval, error) {
 	return locked(t.queries.LockApproval(ctx, orderID))
 }
 
 // LockNextPending locks the oldest open order created until createdBefore,
-// skipping the locked ones. It returns restaurant.ErrOrderNotFound if there is none.
+// skipping the locked ones. It returns domain.ErrOrderNotFound if there is none.
 func (t tx) LockNextPending(ctx context.Context, now, createdBefore time.Time) (domain.Approval, error) {
 	return locked(t.queries.LockNextPendingApproval(ctx, sqlcgen.LockNextPendingApprovalParams{
 		Now: now, CreatedBefore: createdBefore,

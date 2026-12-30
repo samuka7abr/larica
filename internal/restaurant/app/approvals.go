@@ -30,7 +30,7 @@ func (a *Approvals) Pending(ctx context.Context, restaurantID string) ([]domain.
 }
 
 // Accept accepts an order of the restaurant. If it can no longer prepare the
-// order, it is rejected and the error is restaurant.ErrCannotPrepare.
+// order, it is rejected and the error is domain.ErrCannotPrepare.
 func (a *Approvals) Accept(ctx context.Context, restaurantID string, orderID uuid.UUID) (domain.Approval, error) {
 	return a.answer(ctx, restaurantID, orderID, domain.Accepted, a.acceptOrRefuse)
 }

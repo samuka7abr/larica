@@ -29,7 +29,7 @@ type Service interface {
 }
 
 // Routes delivers to the service the events that concern the customer.
-// in binds the storage to the transaction of each event.
+// The in argument binds the storage to the transaction of each event.
 func Routes(service Service, in func(pgx.Tx) app.Tx) []consumer.Route {
 	return []consumer.Route{
 		consumer.NewFilteredRoute(OrdersTopic, wantedOrder, orderHandler(service, in)),

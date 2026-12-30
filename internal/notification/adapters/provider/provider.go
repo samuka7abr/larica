@@ -40,7 +40,7 @@ type Config struct {
 	Latency time.Duration
 }
 
-// Simulator implements notification.Provider. It remembers what it delivered in
+// Simulator implements app.Provider. It remembers what it delivered in
 // the database, because the promise of idempotency must survive a restart.
 type Simulator struct {
 	pool   *pgxpool.Pool
@@ -57,7 +57,7 @@ func New(pool *pgxpool.Pool, config Config) (*Simulator, error) {
 	return &Simulator{pool: pool, config: config}, nil
 }
 
-// Send implements notification.Provider. The key of a delivery is the order and
+// Send implements app.Provider. The key of a delivery is the order and
 // the kind of the notice.
 func (s *Simulator) Send(ctx context.Context, message domain.Message) error {
 	if rand.Float64() < s.config.ErrorRate { //nolint:gosec // a simulation does not need to be unpredictable

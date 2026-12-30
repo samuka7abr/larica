@@ -6,7 +6,12 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	commonv1 "github.com/samuka7abr/larica/gen/larica/common/v1"
 	ordersv1 "github.com/samuka7abr/larica/gen/larica/events/orders/v1"
+	"github.com/samuka7abr/larica/internal/payment/app"
 	"github.com/samuka7abr/larica/internal/payment/domain"
 	"github.com/samuka7abr/larica/internal/platform/consumer"
 )
@@ -27,7 +32,18 @@ func TestOnlyTheCommandsToPaymentAreWanted(t *testing.T) {
 	}
 }
 
+// refunder is a service whose refunds end as told.
+type refunder struct {
+	Service
+	err error
+}
+
+func (r refunder) Refund(context.Context, app.Tx, uuid.UUID, int64) error { return r.err }
+
 func TestOnlyAnImpossibleRefundIsSetAside(t *testing.T) {
+	refund := &ordersv1.OrderEvent{Payload: &ordersv1.OrderEvent_PaymentRefundRequested{
+		PaymentRefundRequested: &ordersv1.PaymentRefundRequested{Amount: &commonv1.Money{AmountCents: 1, CurrencyCode: currency}},
+	}}
 	for name, test := range map[string]struct {
 		err  error
 		want bool
@@ -37,7 +53,8 @@ func TestOnlyAnImpossibleRefundIsSetAside(t *testing.T) {
 		"no answer in time": {context.DeadlineExceeded, false},
 		"done":              {nil, false},
 	} {
-		got := permanent(test.err)
+		handle := handler(refunder{err: test.err}, func(pgx.Tx) app.Tx { return nil })
+		got := handle(t.Context(), nil, consumer.Metadata{OrderID: uuid.New()}, refund)
 		if errors.Is(got, consumer.ErrInvalid) != test.want || !errors.Is(got, test.err) {
 			t.Errorf("%s: got %v", name, got)
 		}

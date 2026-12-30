@@ -60,8 +60,8 @@ func (s *Service) Cancel(ctx context.Context, tx Tx, orderID uuid.UUID) error {
 	return err
 }
 
-// Assign gives a delivery to a driver. After delivery.ErrDriverUnavailable the
-// next driver can be tried; after delivery.ErrWrongStatus there is nothing left
+// Assign gives a delivery to a driver. After domain.ErrDriverUnavailable the
+// next driver can be tried; after domain.ErrWrongStatus there is nothing left
 // to do.
 func (s *Service) Assign(ctx context.Context, deliveryID uuid.UUID, driverID string) error {
 	return s.store.InTx(ctx, func(tx Tx) error {
@@ -80,8 +80,8 @@ func (s *Service) Assign(ctx context.Context, deliveryID uuid.UUID, driverID str
 }
 
 // ConfirmPickup records that the driver has the order. It returns
-// delivery.ErrNotFound if the delivery was never theirs, and
-// delivery.ErrWrongStatus if they have lost it.
+// domain.ErrNotFound if the delivery was never theirs, and
+// domain.ErrWrongStatus if they have lost it.
 func (s *Service) ConfirmPickup(ctx context.Context, driverID string, deliveryID uuid.UUID) error {
 	return s.change(ctx, deliveryID, func(d *domain.Delivery, now time.Time) (domain.Event, error) {
 		return d.ConfirmPickup(driverID, now)
