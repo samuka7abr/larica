@@ -38,5 +38,8 @@ func Open(url string) (*redis.Client, error) {
 		return nil, errors.New("invalid Redis URL, want redis://:password@host:port")
 	}
 	options.ContextTimeoutEnabled = true // off by default
+	// Nothing here uses what RESP3 adds, and its push notifications cost CPU on
+	// every command.
+	options.Protocol = 2
 	return redis.NewClient(options), nil
 }

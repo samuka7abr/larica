@@ -111,7 +111,8 @@ func run(ctx context.Context, ready func()) error {
 	tracker := app.NewTracker(deliveries, index, c.maxSpeed)
 	return service.RunAll(ctx,
 		func(ctx context.Context) error {
-			return worker.Run(ctx, c.brokers, "delivery", pool, events.Route(deliveries, pg.In))
+			route := events.Route(deliveries, pg.In).AfterCommit(assigner.Wake)
+			return worker.Run(ctx, c.brokers, "delivery", pool, route)
 		},
 		func(ctx context.Context) error { return assigner.Run(ctx, assignInterval) },
 		func(ctx context.Context) error { return tracker.Run(ctx, refreshInterval) },

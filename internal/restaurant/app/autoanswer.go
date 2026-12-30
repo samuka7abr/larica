@@ -20,13 +20,17 @@ type AutoAnswer struct {
 	approvals  *Approvals
 	delay      time.Duration
 	rejectRate float64
+	wake       backoff.Signal
 }
 
 // NewAutoAnswer answers each order after delay, rejecting a share of them, from
 // 0 to 1.
 func NewAutoAnswer(approvals *Approvals, delay time.Duration, rejectRate float64) *AutoAnswer {
-	return &AutoAnswer{approvals: approvals, delay: delay, rejectRate: rejectRate}
+	return &AutoAnswer{approvals: approvals, delay: delay, rejectRate: rejectRate, wake: backoff.NewSignal()}
 }
+
+// Wake makes an idle loop look for orders now.
+func (a *AutoAnswer) Wake() { a.wake.Set() }
 
 // Run answers until ctx is done. A failure is tried again.
 func (a *AutoAnswer) Run(ctx context.Context) error {
@@ -38,7 +42,7 @@ func (a *AutoAnswer) Run(ctx context.Context) error {
 		if answered {
 			continue
 		}
-		if err := backoff.Wait(ctx, autoAnswerInterval); err != nil {
+		if err := a.wake.Wait(ctx, autoAnswerInterval); err != nil {
 			return err
 		}
 	}

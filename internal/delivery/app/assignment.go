@@ -32,23 +32,27 @@ type Assigner struct {
 	service *Service
 	index   Index
 	redis   outage
+	wake    backoff.Signal
 }
 
 // NewAssigner uses the clock of the service.
 func NewAssigner(service *Service, index Index) *Assigner {
-	return &Assigner{service: service, index: index, redis: outage{
+	return &Assigner{service: service, index: index, wake: backoff.NewSignal(), redis: outage{
 		lost: "no driver can be found without Redis", back: "Redis is answering again",
 	}}
 }
 
-// Run starts a round after each interval, until ctx is done. All the state is in
+// Wake starts the next round now, for a delivery that was just requested.
+func (a *Assigner) Wake() { a.wake.Set() }
+
+// Run starts a round after each interval or wake, until ctx is done. All the state is in
 // the database, so a restart only delays it.
 func (a *Assigner) Run(ctx context.Context, interval time.Duration) error {
 	for {
 		if err := a.Round(ctx); err != nil && ctx.Err() == nil {
 			slog.WarnContext(ctx, "assignment failed, trying again", "error", err)
 		}
-		if err := backoff.Wait(ctx, interval); err != nil {
+		if err := a.wake.Wait(ctx, interval); err != nil {
 			return err
 		}
 	}
@@ -63,10 +67,22 @@ func (a *Assigner) Round(ctx context.Context) error {
 	}
 	// What becomes due from here on is left for the next round.
 	round := &round{started: a.service.timestamp()}
+	// Most rounds have nothing to do, and one query tells.
+	first, err := a.reserve(ctx, round)
+	if errors.Is(err, domain.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
 	var searching sync.WaitGroup
 	failures := make([]error, searchers)
-	for i := range searchers {
-		searching.Go(func() { failures[i] = a.search(ctx, round) })
+	searching.Go(func() { failures[0] = a.search(ctx, round, first, nil) })
+	for i := 1; i < searchers; i++ {
+		searching.Go(func() {
+			d, err := a.reserve(ctx, round)
+			failures[i] = a.search(ctx, round, d, err)
+		})
 	}
 	searching.Wait()
 	return errors.Join(failures...)
@@ -82,16 +98,15 @@ type round struct {
 	trying sync.Map
 }
 
-// search takes one due delivery after another until there is none.
-func (a *Assigner) search(ctx context.Context, round *round) error {
-	for {
-		d, err := a.service.store.ReserveSearch(ctx, round.started, a.service.timestamp().Add(attemptInterval))
-		if errors.Is(err, domain.ErrNotFound) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
+// reserve takes a due delivery, so that no other search takes it for a while.
+func (a *Assigner) reserve(ctx context.Context, round *round) (domain.Delivery, error) {
+	return a.service.store.ReserveSearch(ctx, round.started, a.service.timestamp().Add(attemptInterval))
+}
+
+// search handles what reserve returned, and then one due delivery after another
+// until there is none.
+func (a *Assigner) search(ctx context.Context, round *round, d domain.Delivery, err error) error {
+	for ; err == nil; d, err = a.reserve(ctx, round) {
 		// Without Redis, each search may take the whole timeout. Only those that
 		// are about to give up still insist in this round.
 		if round.silent.Load() && !expired(d, round.started) {
@@ -101,6 +116,10 @@ func (a *Assigner) search(ctx context.Context, round *round) error {
 			return err
 		}
 	}
+	if errors.Is(err, domain.ErrNotFound) {
+		return nil
+	}
+	return err
 }
 
 // find offers the delivery to the drivers around the restaurant. If there is

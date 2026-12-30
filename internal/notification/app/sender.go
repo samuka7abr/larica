@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/samuka7abr/larica/internal/notification/domain"
+	"github.com/samuka7abr/larica/internal/platform/backoff"
 	"github.com/samuka7abr/larica/internal/platform/telemetry"
 )
 
@@ -25,11 +26,12 @@ type Sender struct {
 	queue    Queue
 	provider Provider
 	now      func() time.Time
+	wake     backoff.Signal
 }
 
 // NewSender receives the provider and the clock.
 func NewSender(queue Queue, provider Provider, now func() time.Time) *Sender {
-	return &Sender{queue: queue, provider: provider, now: now}
+	return &Sender{queue: queue, provider: provider, now: now, wake: backoff.NewSignal()}
 }
 
 // SendNext sends the pending notices of one order that is due. It returns false

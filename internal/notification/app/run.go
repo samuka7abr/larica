@@ -5,8 +5,6 @@ import (
 	"log/slog"
 	"sync"
 	"time"
-
-	"github.com/samuka7abr/larica/internal/platform/backoff"
 )
 
 const (
@@ -15,6 +13,9 @@ const (
 	// Orders sent at the same time, so that a slow one does not hold the rest.
 	concurrency = 4
 )
+
+// Wake makes one idle loop look for notices now.
+func (s *Sender) Wake() { s.wake.Set() }
 
 // Run sends until ctx is done.
 func (s *Sender) Run(ctx context.Context) error {
@@ -41,7 +42,7 @@ func (s *Sender) loop(ctx context.Context) {
 		if found && !failing {
 			continue
 		}
-		if backoff.Wait(ctx, idleWait) != nil {
+		if s.wake.Wait(ctx, idleWait) != nil {
 			return
 		}
 	}
