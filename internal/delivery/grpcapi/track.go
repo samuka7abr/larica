@@ -6,10 +6,10 @@ import (
 	"io"
 	"time"
 
+	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/keepalive"
 	"google.golang.org/grpc/status"
-	"google.golang.org/protobuf/proto"
 
 	commonv1 "github.com/samuka7abr/larica/gen/larica/common/v1"
 	deliveryv1 "github.com/samuka7abr/larica/gen/larica/delivery/v1"
@@ -42,14 +42,14 @@ func (a *api) Track(stream trackStream) error {
 	connection := a.tracker.Connect(driverID)
 	defer connection.Close()
 	pings, ended := receive(ctx, stream)
-	var sent *deliveryv1.TrackResponse
+	var sent *told // nil until the first answer
 	for {
 		current, known, refreshed := a.tracker.Assignment(driverID)
-		if response := trackResponse(current); known && !proto.Equal(sent, response) {
-			if err := stream.Send(response); err != nil {
+		if news := tell(current); known && (sent == nil || *sent != news) {
+			if err := stream.Send(trackResponse(current)); err != nil {
 				return err
 			}
-			sent = response
+			sent = &news
 		}
 		select {
 		case <-ctx.Done():
@@ -97,6 +97,20 @@ func position(ping *deliveryv1.TrackRequest) delivery.Position {
 		Location:   delivery.Location{Latitude: ping.GetLocation().GetLatitude(), Longitude: ping.GetLocation().GetLongitude()},
 		RecordedAt: ping.GetRecordedAt().AsTime(),
 	}
+}
+
+// told is what can change in what a driver is told: everything else in an
+// assignment is fixed by its delivery. It is the zero value without one.
+type told struct {
+	delivery uuid.UUID
+	pickedUp bool
+}
+
+func tell(d delivery.Delivery) told {
+	if !d.Active() {
+		return told{}
+	}
+	return told{delivery: d.ID, pickedUp: d.Status == delivery.StatusPickedUp}
 }
 
 func trackResponse(d delivery.Delivery) *deliveryv1.TrackResponse {
