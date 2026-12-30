@@ -1,62 +1,103 @@
-# Regras para o agente
+# Guia para quem desenvolve no larica
 
-O projeto é o `larica`, uma plataforma de food delivery em Go, orientada a eventos. Leia `docs/PRD.md` para entender o produto e `docs/M2.md` para saber o que fazer agora. Se os dois discordarem deste arquivo, pare e pergunte.
+O `larica` é uma plataforma de food delivery em Go, orientada a eventos. Este guia vale para pessoas e agentes. Antes de mexer, leia [`docs/ARQUITETURA.md`](docs/ARQUITETURA.md). O porquê das escolhas está em [`docs/adr/`](docs/adr/), e o produto em [`docs/PRD.md`](docs/PRD.md). Se o código e um documento discordarem, pare e pergunte.
 
-## Como trabalhar
+## Fluxo de trabalho
 
-1. Pegue a primeira tarefa aberta de `docs/M2.md`. Uma tarefa por branch e por PR.
-2. Escreva primeiro os testes dos casos listados na tarefa. Só depois a implementação.
-3. Rode `make lint test`. Se mexeu em `proto/`, rode também `make proto` e inclua `gen/` no commit.
-4. Abra o PR, marque a tarefa em `docs/M2.md` no mesmo PR e pare. Não comece a próxima antes do merge.
+1. Uma mudança por branch e por PR. Mire em até 400 linhas, sem contar `gen/` e `sqlcgen/`.
+2. Escreva primeiro os testes dos casos. Só depois a implementação.
+3. Rode `make lint test`. Mexeu em `proto/`: `make proto`. Mexeu em consulta ou migração: `make sqlc`. O código gerado vai no commit.
+4. Mexeu em compose, fluxo entre serviços ou página: rode `make e2e`.
+5. A descrição do PR traz: o que mudou, a decisão mais discutível com a alternativa descartada, como testar e o que ficou de fora.
+6. Merge só com o CI verde e com a permissão do autor. Nunca push direto na `main`.
 
-Mire em até 400 linhas por PR, sem contar `gen/`. Se passar disso, divida a tarefa.
+Decisão tomada no caminho entra em [`docs/DECISOES.md`](docs/DECISOES.md). Se ela muda a arquitetura, ganha um ADR no formato de [`docs/adr/0000-modelo.md`](docs/adr/0000-modelo.md), sem inventar motivo que não existiu.
 
-A descrição do PR traz: o que mudou, a decisão mais discutível e a alternativa descartada, como testar e o que ficou de fora.
+## Comandos
 
-## Pare e pergunte antes de
+| Comando | O que faz |
+| --- | --- |
+| `make up` / `make down` / `make clean` | Sobe, derruba, ou derruba e apaga os dados |
+| `make lint test` | Linters e testes, com containers reais |
+| `make proto` / `make proto-breaking` | Gera os contratos e confere a compatibilidade com a `main` |
+| `make sqlc` | Gera o código das consultas |
+| `make e2e` | Cenários de ponta a ponta (precisa de Node e do Chromium do Playwright) |
+| `make web-test` | Só a página, sem subir o sistema |
+| `make demo` | Cria um pedido e imprime o link que o acompanha |
+| `make chaos` / `make load` | Falhas injetadas e medição de carga |
+| `make token` | JWT de teste (`CUSTOMER=`, `DRIVER=` ou `RESTAURANT=`) |
 
-- Mudar um `.proto`, um estado do pedido ou uma decisão do PRD
-- Adicionar dependência, serviço ou ferramenta que o PRD não cita
-- Alterar ou apagar um teste para ele passar
-- Trabalhar em algo de um marco futuro
+## Estrutura
 
-## Nunca
-
-- Rodar `terraform apply` ou `destroy`, ou qualquer comando contra a AWS
-- Fazer push na `main` ou merge do próprio PR
-- Commitar segredo, nem de teste
-- Escrever ADR: o autor escreve à mão. Sugira o tema na descrição do PR
+```
+cmd/<servico>/                 ponto de entrada: lê o ambiente e monta as peças
+internal/<servico>/            domínio, sem Kafka, Postgres nem HTTP
+internal/<servico>/app/        casos de uso
+internal/<servico>/events/     borda com o Kafka: decodifica e codifica Protobuf
+internal/<servico>/postgres/   migrações, consultas, sqlcgen e repositório
+internal/<servico>/httpapi/    HTTP (ou grpcapi/ para gRPC)
+internal/platform/             o que todo serviço usa
+proto/  gen/                   contratos e código gerado
+compose/                       configuração local e observabilidade
+test/                          e2e, saga, carga, caos e página
+```
 
 ## Regras de arquitetura
 
 - **Banco:** cada serviço só acessa o próprio database.
-- **Outbox:** a mudança de estado e o evento são gravados na mesma transação. Nenhum handler publica direto no Kafka.
-- **Relay:** uma instância ativa por serviço, garantida por advisory lock no Postgres. Ele só marca a linha como publicada depois do ack do Kafka.
-- **Consumidor idempotente:** o `event_id` é gravado na mesma transação do efeito. O offset só é confirmado depois do commit.
-- **Falhas de consumo:** erro temporário (banco fora) repete com backoff e nunca vai para a DLQ. Mensagem inválida vai para a DLQ, e o consumo segue.
+- **Outbox:** a mudança de estado e o evento são gravados na mesma transação (`outbox.Write`). Nenhum handler publica direto no Kafka.
+- **Relay:** uma instância ativa por serviço, por advisory lock. A linha só é marcada depois do ack do Kafka.
+- **Consumidor idempotente:** o efeito usa só a transação recebida pelo handler, onde o `event_id` também é gravado.
+- **Falhas de consumo:** erro temporário repete com backoff e nunca vai para a DLQ. Mensagem inválida (`consumer.ErrInvalid`) vai para a DLQ.
 - **Kafka:** a chave é sempre o `order_id`. Cada tópico tem um só produtor.
-- **Estado do pedido:** só o Order muda, só pela máquina de estados, com a linha do pedido travada na transação.
+- **Estado do pedido:** só o Order muda, só pela máquina de estados, com a linha travada na transação.
+- **Serviços:** um nunca importa `internal/` de outro. A única chamada síncrona é a cotação de preço, do Order para o Restaurant.
 - **Dinheiro:** `int64` em centavos. Nunca float. O preço nunca vem do cliente.
-- **Contratos:** número de campo removido vira `reserved`. Tipos gerados não entram no domínio; converta na borda.
-- **Localização:** nunca passa pelo Kafka (M3).
+- **Contratos:** só mudança compatível. Número de campo removido vira `reserved`. Tipos gerados não entram no domínio.
+- **Localização:** nunca passa pelo Kafka nem por log.
+- **Escopo:** o repositório guarda só o software. Kubernetes, Terraform e cloud não entram.
 
 ## Código
 
 - Código, comentários, commits e README em inglês. Documentos de `docs/` em português.
 - Commits no padrão Conventional Commits.
-- Domínio sem import de Kafka, Postgres ou HTTP.
-- Relógio e gerador de ID são injetados, para o teste não depender de `time.Now`.
-- Teste de integração usa Postgres e Kafka reais com testcontainers, sem mock de banco. Nada de `sleep` fixo: espere a condição, com prazo.
-- Todo I/O recebe `context.Context`. Log com `slog`, sempre com `order_id` e `event_id` quando existirem.
+- Relógio e gerador de ID são injetados. IDs de evento são UUIDv7.
+- Teste de integração usa Postgres, Kafka e Redis reais (`internal/platform/testenv`), sem mock de banco. `time.Sleep` é proibido: espere a condição com `testenv.Eventually`.
+- Todo I/O recebe `context.Context`. Log com `slog`, com `order_id` e `event_id` quando existirem. Nada de dado pessoal em log.
+- Configuração vem de variável de ambiente, lida em `cmd/` com `service.Env` e `service.EnvOr`.
 
-## Estrutura
+## Serviço novo
 
-```
-cmd/<servico>/        ponto de entrada
-internal/<servico>/   domínio, casos de uso e adaptadores do serviço
-internal/platform/    outbox, consumidor, postgres, telemetria
-proto/  gen/          contratos e código gerado
-compose/              configuração do ambiente local e da observabilidade
-```
+`payment` é o menor exemplo completo de serviço que consome e publica. Na ordem:
 
-Um serviço nunca importa `internal/` de outro.
+1. **Contrato.** Eventos em `proto/larica/events/<nome>/v1/`, com um envelope que leva `EventMetadata` e um `oneof payload`. O `type` do metadado é o nome do campo (`payment_refund_requested` vira `payment.refund_requested`). `make proto`.
+2. **Domínio** em `internal/<nome>/`, com os testes antes.
+3. **Banco.** Migrações em `internal/<nome>/postgres/migrations/` (goose), consultas em `queries.sql`, uma entrada em `sqlc.yaml` e `make sqlc`. O `Migrate` chama `worker.Migrate` e as migrações do serviço.
+4. **Casos de uso** em `app/`, recebendo relógio e gerador de ID. Grave estado e evento na mesma transação.
+5. **Borda** em `events/`: `consumer.NewFilteredRoute` para o que o serviço lê, `Encode` para o que publica.
+6. **Binário** em `cmd/<nome>/main.go`: `service.Main`, `postgres.Open`, migrações, `ready()` e `worker.Run` (consumidor, relay e limpeza). Com API, rode as duas com `service.RunAll`.
+7. **Lint.** Em `.golangci.yml`, uma regra `depguard` para o serviço e uma linha de proibição dele nas regras dos outros.
+8. **Ambiente local:**
+   - `compose.yaml`: o serviço, e em `postgres` o nome em `SERVICES` e a senha `<NOME>_DB_PASSWORD`
+   - `scripts/env.sh`: a mesma senha
+   - `compose/kafka/topics.txt`: o tópico novo e as DLQs `<tópico>.<nome>.dlq`
+   - `compose/prometheus/prometheus.yml`: o alvo `<nome>:9100`
+9. **CI.** O nome nas matrizes `images` e `publish` de `.github/workflows/ci.yml`.
+10. **Testes do sistema.** O grupo em `test/e2e/e2e_test.go` e `test/chaos/degraded_test.go`, a lista de `test/chaos/outage_test.go` e, se entrar no trace do pedido, `test/e2e/tracing_test.go`. Se mexer na saga, `test/saga`.
+11. **Documentos.** `docs/ARQUITETURA.md`, o README e, se couber, um ADR.
+
+O banco só é criado em volume vazio: depois de somar um serviço, rode `make clean` antes do `make up`.
+
+Um módulo que cabe em um serviço existente (uma rota, um evento, um caso de uso) segue os passos 1 a 5 dentro da pasta dele. Serviço novo só quando há dados e ciclo de vida próprios.
+
+## Pare e pergunte antes de
+
+- Mudar um estado do pedido, um requisito do PRD ou uma decisão de um ADR
+- Fazer mudança incompatível em um `.proto`
+- Adicionar dependência, serviço ou ferramenta nova
+- Alterar ou apagar um teste para ele passar
+
+## Nunca
+
+- Commitar segredo, nem de teste
+- Rodar qualquer comando contra um ambiente fora da sua máquina
