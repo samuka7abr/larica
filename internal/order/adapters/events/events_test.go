@@ -11,8 +11,8 @@ import (
 
 	commonv1 "github.com/samuka7abr/larica/gen/larica/common/v1"
 	ordersv1 "github.com/samuka7abr/larica/gen/larica/events/orders/v1"
-	"github.com/samuka7abr/larica/internal/order"
-	"github.com/samuka7abr/larica/internal/order/events"
+	"github.com/samuka7abr/larica/internal/order/adapters/events"
+	"github.com/samuka7abr/larica/internal/order/domain"
 )
 
 func TestEncode(t *testing.T) {
@@ -20,11 +20,11 @@ func TestEncode(t *testing.T) {
 	at := time.Date(2026, 12, 27, 20, 0, 0, 0, time.UTC)
 
 	tests := map[string]struct {
-		event order.Event
+		event domain.Event
 		want  *ordersv1.OrderEvent
 	}{
 		"order.status_changed": {
-			order.StatusChanged{CustomerID: "c", Previous: order.StatusPreparing, Current: order.StatusRefunding, Reason: order.ReasonNoDriverAvailable},
+			domain.StatusChanged{CustomerID: "c", Previous: domain.StatusPreparing, Current: domain.StatusRefunding, Reason: domain.ReasonNoDriverAvailable},
 			&ordersv1.OrderEvent{Payload: &ordersv1.OrderEvent_OrderStatusChanged{OrderStatusChanged: &ordersv1.OrderStatusChanged{
 				CustomerId:         "c",
 				PreviousStatus:     ordersv1.OrderStatus_ORDER_STATUS_PREPARING,
@@ -33,15 +33,15 @@ func TestEncode(t *testing.T) {
 			}}},
 		},
 		"payment.requested": {
-			order.PaymentRequested{CustomerID: "c", AmountCents: 100},
+			domain.PaymentRequested{CustomerID: "c", AmountCents: 100},
 			&ordersv1.OrderEvent{Payload: &ordersv1.OrderEvent_PaymentRequested{PaymentRequested: &ordersv1.PaymentRequested{
 				CustomerId: "c", Amount: &commonv1.Money{AmountCents: 100, CurrencyCode: "BRL"},
 			}}},
 		},
 		"restaurant.approval_requested": {
-			order.ApprovalRequested{
+			domain.ApprovalRequested{
 				RestaurantID: "r", ExpiresAt: at,
-				Items: []order.Item{{MenuItemID: "m", Name: "Burger", Quantity: 2, UnitPriceCents: 50}},
+				Items: []domain.Item{{MenuItemID: "m", Name: "Burger", Quantity: 2, UnitPriceCents: 50}},
 			},
 			&ordersv1.OrderEvent{Payload: &ordersv1.OrderEvent_RestaurantApprovalRequested{RestaurantApprovalRequested: &ordersv1.RestaurantApprovalRequested{
 				RestaurantId: "r", ExpiresAt: timestamppb.New(at),
@@ -52,10 +52,10 @@ func TestEncode(t *testing.T) {
 			}}},
 		},
 		"delivery.requested": {
-			order.DeliveryRequested{
+			domain.DeliveryRequested{
 				RestaurantID: "r",
-				Pickup:       order.Location{Latitude: 1, Longitude: 2},
-				Dropoff:      order.Address{Text: "Rua Augusta, 100", Location: order.Location{Latitude: 3, Longitude: 4}},
+				Pickup:       domain.Location{Latitude: 1, Longitude: 2},
+				Dropoff:      domain.Address{Text: "Rua Augusta, 100", Location: domain.Location{Latitude: 3, Longitude: 4}},
 			},
 			&ordersv1.OrderEvent{Payload: &ordersv1.OrderEvent_DeliveryRequested{DeliveryRequested: &ordersv1.DeliveryRequested{
 				RestaurantId: "r", DropoffAddress: "Rua Augusta, 100",
@@ -64,7 +64,7 @@ func TestEncode(t *testing.T) {
 			}}},
 		},
 		"payment.refund_requested": {
-			order.RefundRequested{PaymentID: "p", AmountCents: 100, Reason: order.ReasonCustomerRequest},
+			domain.RefundRequested{PaymentID: "p", AmountCents: 100, Reason: domain.ReasonCustomerRequest},
 			&ordersv1.OrderEvent{Payload: &ordersv1.OrderEvent_PaymentRefundRequested{PaymentRefundRequested: &ordersv1.PaymentRefundRequested{
 				PaymentId: "p", Amount: &commonv1.Money{AmountCents: 100, CurrencyCode: "BRL"},
 				Reason: ordersv1.CancellationReason_CANCELLATION_REASON_CUSTOMER_REQUEST,
@@ -98,8 +98,8 @@ func TestEncode(t *testing.T) {
 }
 
 func TestEveryStatusIsInTheContract(t *testing.T) {
-	for _, status := range order.Statuses() {
-		message, err := events.Encode(t.Context(), uuid.New(), uuid.New(), time.Now(), order.StatusChanged{Current: status})
+	for _, status := range domain.Statuses() {
+		message, err := events.Encode(t.Context(), uuid.New(), uuid.New(), time.Now(), domain.StatusChanged{Current: status})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -115,11 +115,11 @@ func TestEveryStatusIsInTheContract(t *testing.T) {
 }
 
 func TestEveryReasonIsInTheContract(t *testing.T) {
-	for _, reason := range []order.CancelReason{
-		order.ReasonPaymentDeclined, order.ReasonPaymentTimeout, order.ReasonCustomerRequest,
-		order.ReasonRestaurantRejected, order.ReasonRestaurantTimeout, order.ReasonNoDriverAvailable,
+	for _, reason := range []domain.CancelReason{
+		domain.ReasonPaymentDeclined, domain.ReasonPaymentTimeout, domain.ReasonCustomerRequest,
+		domain.ReasonRestaurantRejected, domain.ReasonRestaurantTimeout, domain.ReasonNoDriverAvailable,
 	} {
-		message, err := events.Encode(t.Context(), uuid.New(), uuid.New(), time.Now(), order.RefundRequested{Reason: reason})
+		message, err := events.Encode(t.Context(), uuid.New(), uuid.New(), time.Now(), domain.RefundRequested{Reason: reason})
 		if err != nil {
 			t.Fatal(err)
 		}

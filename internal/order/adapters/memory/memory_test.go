@@ -1,14 +1,15 @@
-package catalog_test
+package memory_test
 
 import (
 	"errors"
 	"testing"
 
-	"github.com/samuka7abr/larica/internal/order/catalog"
+	"github.com/samuka7abr/larica/internal/order/adapters/memory"
+	"github.com/samuka7abr/larica/internal/order/domain"
 )
 
 func TestLookup(t *testing.T) {
-	menu := catalog.Default()
+	menu := memory.Default()
 
 	restaurant, err := menu.Lookup(t.Context(), "burger-house", []string{"soda", "classic-burger", "soda"})
 	if err != nil {
@@ -22,10 +23,10 @@ func TestLookup(t *testing.T) {
 		restaurant, item string
 		want             error
 	}{
-		"unknown restaurant":         {"nowhere", "soda", catalog.ErrUnknownRestaurant},
-		"unknown item":               {"burger-house", "sushi", catalog.ErrUnknownItem},
-		"item of another restaurant": {"burger-house", "margherita", catalog.ErrUnknownItem},
-		"unavailable item":           {"burger-house", "milkshake", catalog.ErrItemUnavailable},
+		"unknown restaurant":         {"nowhere", "soda", domain.ErrUnknownRestaurant},
+		"unknown item":               {"burger-house", "sushi", domain.ErrUnknownItem},
+		"item of another restaurant": {"burger-house", "margherita", domain.ErrUnknownItem},
+		"unavailable item":           {"burger-house", "milkshake", domain.ErrItemUnavailable},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {

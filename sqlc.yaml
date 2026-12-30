@@ -16,10 +16,10 @@ sql:
     gen:
       go: { package: sqlcgen, out: internal/platform/outbox/sqlcgen, sql_package: pgx/v5 }
   - engine: postgresql
-    schema: internal/order/postgres/migrations
-    queries: internal/order/postgres/queries.sql
+    schema: internal/order/adapters/pg/migrations
+    queries: internal/order/adapters/pg/queries.sql
     gen:
-      go: { package: sqlcgen, out: internal/order/postgres/sqlcgen, sql_package: pgx/v5 }
+      go: { package: sqlcgen, out: internal/order/adapters/pg/sqlcgen, sql_package: pgx/v5 }
   - engine: postgresql
     schema: internal/payment/adapters/provider/migrations
     queries: internal/payment/adapters/provider/queries.sql

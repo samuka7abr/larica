@@ -1,4 +1,4 @@
-package postgres_test
+package pg_test
 
 import (
 	"errors"
@@ -10,42 +10,42 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/samuka7abr/larica/internal/order"
-	"github.com/samuka7abr/larica/internal/order/postgres"
+	"github.com/samuka7abr/larica/internal/order/adapters/pg"
+	"github.com/samuka7abr/larica/internal/order/domain"
 	"github.com/samuka7abr/larica/internal/platform/testenv"
 )
 
 var now = time.Date(2026, 12, 27, 20, 0, 0, 0, time.UTC)
 
-func setup(t *testing.T) (*postgres.Store, *pgxpool.Pool) {
+func setup(t *testing.T) (*pg.Store, *pgxpool.Pool) {
 	t.Helper()
 	pool := testenv.Pool(t, testenv.Database(t))
-	if err := postgres.Migrate(t.Context(), pool); err != nil {
+	if err := pg.Migrate(t.Context(), pool); err != nil {
 		t.Fatal(err)
 	}
-	return postgres.NewStore(pool, uuid.New), pool
+	return pg.NewStore(pool, uuid.New), pool
 }
 
-func newOrder(t *testing.T) (*order.Order, []order.Event) {
+func newOrder(t *testing.T) (*domain.Order, []domain.Event) {
 	t.Helper()
-	o, events, err := order.New(order.Draft{
+	o, events, err := domain.New(domain.Draft{
 		ID:           uuid.New(),
 		CustomerID:   "customer-1",
 		RestaurantID: "restaurant-1",
-		Pickup:       order.Location{Latitude: 1, Longitude: 2},
-		Dropoff:      order.Address{Text: "Rua Augusta, 100", Location: order.Location{Latitude: 3, Longitude: 4}},
-		Items: []order.Item{
+		Pickup:       domain.Location{Latitude: 1, Longitude: 2},
+		Dropoff:      domain.Address{Text: "Rua Augusta, 100", Location: domain.Location{Latitude: 3, Longitude: 4}},
+		Items: []domain.Item{
 			{MenuItemID: "b", Name: "Burger", Quantity: 2, UnitPriceCents: 2590},
 			{MenuItemID: "a", Name: "Soda", Quantity: 1, UnitPriceCents: 700},
 		},
-	}, order.Timeouts{Payment: time.Minute}, now)
+	}, domain.Timeouts{Payment: time.Minute}, now)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return o, events
 }
 
-var request = order.Request{IdempotencyKey: "k", Hash: []byte("hash")}
+var request = domain.Request{IdempotencyKey: "k", Hash: []byte("hash")}
 
 func count(t *testing.T, pool *pgxpool.Pool, table string) (n int) {
 	t.Helper()
@@ -124,7 +124,7 @@ func TestConcurrentCreateWithTheSameKey(t *testing.T) {
 	for err := range results {
 		if err == nil {
 			created++
-		} else if !errors.Is(err, order.ErrDuplicateKey) {
+		} else if !errors.Is(err, domain.ErrDuplicateKey) {
 			t.Error(err)
 		}
 	}
@@ -139,18 +139,18 @@ func TestUpdate(t *testing.T) {
 	if err := store.Create(t.Context(), o, request, events); err != nil {
 		t.Fatal(err)
 	}
-	cancel := func(o *order.Order) ([]order.Event, error) { return o.CancelByCustomer(now.Add(time.Minute)) }
+	cancel := func(o *domain.Order) ([]domain.Event, error) { return o.CancelByCustomer(now.Add(time.Minute)) }
 
 	updated, err := store.Update(t.Context(), o.ID, cancel)
 	if err != nil {
 		t.Fatal(err)
 	}
 	stored, err := store.Get(t.Context(), o.ID)
-	if err != nil || stored.Status != order.StatusCancelled || !reflect.DeepEqual(stored, updated) {
+	if err != nil || stored.Status != domain.StatusCancelled || !reflect.DeepEqual(stored, updated) {
 		t.Fatalf("got %+v, %v, want %+v", stored, err, updated)
 	}
 
-	if _, err := store.Update(t.Context(), o.ID, cancel); !errors.Is(err, order.ErrNotCancellable) {
+	if _, err := store.Update(t.Context(), o.ID, cancel); !errors.Is(err, domain.ErrNotCancellable) {
 		t.Fatalf("got %v, want ErrNotCancellable", err)
 	}
 	if n := count(t, pool, "outbox"); n != 3 {
@@ -160,13 +160,13 @@ func TestUpdate(t *testing.T) {
 
 func TestUnknownOrder(t *testing.T) {
 	store, _ := setup(t)
-	if _, err := store.Get(t.Context(), uuid.New()); !errors.Is(err, order.ErrNotFound) {
+	if _, err := store.Get(t.Context(), uuid.New()); !errors.Is(err, domain.ErrNotFound) {
 		t.Errorf("Get: %v", err)
 	}
-	if _, _, err := store.FindByKey(t.Context(), "customer-1", "k"); !errors.Is(err, order.ErrNotFound) {
+	if _, _, err := store.FindByKey(t.Context(), "customer-1", "k"); !errors.Is(err, domain.ErrNotFound) {
 		t.Errorf("FindByKey: %v", err)
 	}
-	if _, err := store.Update(t.Context(), uuid.New(), nil); !errors.Is(err, order.ErrNotFound) {
+	if _, err := store.Update(t.Context(), uuid.New(), nil); !errors.Is(err, domain.ErrNotFound) {
 		t.Errorf("Update: %v", err)
 	}
 }

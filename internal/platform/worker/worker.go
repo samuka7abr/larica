@@ -8,6 +8,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/samuka7abr/larica/internal/platform/backoff"
 	"github.com/samuka7abr/larica/internal/platform/consumer"
 	"github.com/samuka7abr/larica/internal/platform/kafka"
 	"github.com/samuka7abr/larica/internal/platform/outbox"
@@ -25,6 +26,12 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
 // Run consumes and publishes until ctx is done, and deletes the rows that have
 // expired. The group is the service name.
 func Run(ctx context.Context, brokers, group string, pool *pgxpool.Pool, routes ...consumer.Route) error {
+	return RunWoken(ctx, brokers, group, pool, backoff.NewSignal(), routes...)
+}
+
+// RunWoken is Run for a service that also writes to the outbox outside its
+// routes, and sets written when it does.
+func RunWoken(ctx context.Context, brokers, group string, pool *pgxpool.Pool, written backoff.Signal, routes ...consumer.Route) error {
 	kept, err := retentionFromEnv()
 	if err != nil {
 		return err
@@ -35,6 +42,7 @@ func Run(ctx context.Context, brokers, group string, pool *pgxpool.Pool, routes 
 	}
 	defer producer.Close()
 	relay := outbox.NewRelay(pool, producer)
+	relay.WakeOn(written)
 	// What a handler writes to the outbox leaves as soon as it is committed.
 	woken := make([]consumer.Route, len(routes))
 	for i, route := range routes {

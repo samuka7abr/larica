@@ -10,24 +10,24 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/samuka7abr/larica/internal/order"
+	"github.com/samuka7abr/larica/internal/order/domain"
 )
 
-var timeouts = order.Timeouts{Payment: 2 * time.Minute, Restaurant: 5 * time.Minute, Delivery: 10 * time.Minute}
+var timeouts = domain.Timeouts{Payment: 2 * time.Minute, Restaurant: 5 * time.Minute, Delivery: 10 * time.Minute}
 
 // The actions on an order: every reply of the other services, the cancellation
 // by the customer and the expiration of a deadline. The nil reply stands for
 // the last two, told apart by their index.
-var replies = []order.Reply{
-	order.PaymentApproved{PaymentID: "payment-1"},
-	order.PaymentDeclined{},
-	order.RestaurantAccepted{},
-	order.RestaurantRejected{},
-	order.DriverAssigned{},
-	order.NoDriverAvailable{},
-	order.OrderPickedUp{},
-	order.OrderDelivered{},
-	order.PaymentRefunded{},
+var replies = []domain.Reply{
+	domain.PaymentApproved{PaymentID: "payment-1"},
+	domain.PaymentDeclined{},
+	domain.RestaurantAccepted{},
+	domain.RestaurantRejected{},
+	domain.DriverAssigned{},
+	domain.NoDriverAvailable{},
+	domain.OrderPickedUp{},
+	domain.OrderDelivered{},
+	domain.PaymentRefunded{},
 }
 
 const (
@@ -67,16 +67,16 @@ func FuzzSaga(f *testing.F) {
 
 	f.Fuzz(func(t *testing.T, script []byte) {
 		now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
-		o, events, err := order.New(order.Draft{
+		o, events, err := domain.New(domain.Draft{
 			ID: uuid.UUID{1}, CustomerID: "customer-1", RestaurantID: "restaurant-1",
-			Dropoff: order.Address{Text: "Rua Augusta, 100", Location: order.Location{Latitude: -23.55, Longitude: -46.66}},
-			Items:   []order.Item{{MenuItemID: "burger", Name: "Burger", Quantity: 2, UnitPriceCents: 2500}},
+			Dropoff: domain.Address{Text: "Rua Augusta, 100", Location: domain.Location{Latitude: -23.55, Longitude: -46.66}},
+			Items:   []domain.Item{{MenuItemID: "burger", Name: "Burger", Quantity: 2, UnitPriceCents: 2500}},
 		}, timeouts, now)
 		if err != nil {
 			t.Fatal(err)
 		}
 		c := &checker{t: t, total: o.TotalCents}
-		c.check(order.Order{}, o, events)
+		c.check(domain.Order{}, o, events)
 
 		for _, b := range script {
 			now = now.Add(waits[int(b/actions)%len(waits)])
@@ -91,11 +91,11 @@ func FuzzSaga(f *testing.F) {
 			}
 			now = now.Add(time.Hour)
 			switch o.Status {
-			case order.StatusDriverAssigned:
+			case domain.StatusDriverAssigned:
 				c.act(o, pickedUp, now)
-			case order.StatusPickedUp:
+			case domain.StatusPickedUp:
 				c.act(o, delivered, now)
-			case order.StatusRefunding:
+			case domain.StatusRefunding:
 				c.act(o, refunded, now)
 			default:
 				c.act(o, expire, now)
@@ -114,21 +114,21 @@ type checker struct {
 }
 
 // act applies one action and checks its result.
-func (c *checker) act(o *order.Order, action byte, now time.Time) {
+func (c *checker) act(o *domain.Order, action byte, now time.Time) {
 	c.t.Helper()
 	before := *o
 	var (
-		events  []order.Event
+		events  []domain.Event
 		err     error
 		refusal error // the only error that the action may return
 	)
 	switch action {
 	case cancel:
-		events, err, refusal = call(o.CancelByCustomer(now)).with(order.ErrNotCancellable)
+		events, err, refusal = call(o.CancelByCustomer(now)).with(domain.ErrNotCancellable)
 	case expire:
-		events, err, refusal = call(o.Expire(now)).with(order.ErrNotExpired)
+		events, err, refusal = call(o.Expire(now)).with(domain.ErrNotExpired)
 	default:
-		events, err, refusal = call(o.Handle(replies[action], timeouts, now)).with(order.ErrUnexpectedReply)
+		events, err, refusal = call(o.Handle(replies[action], timeouts, now)).with(domain.ErrUnexpectedReply)
 	}
 	if err != nil {
 		// Any other error would make the consumer retry the event forever.
@@ -140,10 +140,10 @@ func (c *checker) act(o *order.Order, action byte, now time.Time) {
 		}
 		return
 	}
-	if before.Status == order.StatusDelivered {
+	if before.Status == domain.StatusDelivered {
 		c.t.Fatalf("action %d was accepted by a delivered order", action)
 	}
-	if before.Status == order.StatusCancelled && o.Status != order.StatusCancelled {
+	if before.Status == domain.StatusCancelled && o.Status != domain.StatusCancelled {
 		c.t.Fatalf("a cancelled order went to %s", o.Status)
 	}
 	if before.PaymentID != "" && o.PaymentID != before.PaymentID {
@@ -154,28 +154,28 @@ func (c *checker) act(o *order.Order, action byte, now time.Time) {
 	// The same message delivered again changes nothing.
 	if int(action) < len(replies) {
 		repeated := *o
-		if _, err := repeated.Handle(replies[action], timeouts, now); !errors.Is(err, order.ErrUnexpectedReply) {
+		if _, err := repeated.Handle(replies[action], timeouts, now); !errors.Is(err, domain.ErrUnexpectedReply) {
 			c.t.Fatalf("%T counted twice in %s: %v", replies[action], o.Status, err)
 		}
 	}
 }
 
 type result struct {
-	events []order.Event
+	events []domain.Event
 	err    error
 }
 
-func call(events []order.Event, err error) result { return result{events, err} }
+func call(events []domain.Event, err error) result { return result{events, err} }
 
-func (r result) with(refusal error) ([]order.Event, error, error) { return r.events, r.err, refusal }
+func (r result) with(refusal error) ([]domain.Event, error, error) { return r.events, r.err, refusal }
 
 // check verifies an order after a change, and the events of that change.
-func (c *checker) check(before order.Order, o *order.Order, events []order.Event) {
+func (c *checker) check(before domain.Order, o *domain.Order, events []domain.Event) {
 	c.t.Helper()
 	changes := 0
 	for _, event := range events {
 		switch e := event.(type) {
-		case order.StatusChanged:
+		case domain.StatusChanged:
 			changes++
 			if e.Previous != before.Status || e.Current != o.Status || e.Reason != o.CancelReason {
 				c.t.Fatalf("announced %+v, but the order went from %s to %s", e, before.Status, o.Status)
@@ -185,15 +185,15 @@ func (c *checker) check(before order.Order, o *order.Order, events []order.Event
 					c.t.Fatal(err)
 				}
 			}
-		case order.PaymentRequested:
+		case domain.PaymentRequested:
 			if before.Status != "" || e.AmountCents != c.total {
 				c.t.Fatalf("charged %d in %s", e.AmountCents, before.Status)
 			}
-		case order.ApprovalRequested:
-			c.entered(before, o, order.StatusAwaitingRestaurant, e)
-		case order.DeliveryRequested:
-			c.entered(before, o, order.StatusPreparing, e)
-		case order.RefundRequested:
+		case domain.ApprovalRequested:
+			c.entered(before, o, domain.StatusAwaitingRestaurant, e)
+		case domain.DeliveryRequested:
+			c.entered(before, o, domain.StatusPreparing, e)
+		case domain.RefundRequested:
 			c.refunds++
 			if e.PaymentID != o.PaymentID || e.AmountCents != c.total || e.Reason != o.CancelReason {
 				c.t.Fatalf("got refund %+v of the order %+v", e, *o)
@@ -209,11 +209,11 @@ func (c *checker) check(before order.Order, o *order.Order, events []order.Event
 	if o.TotalCents != c.total {
 		c.t.Fatalf("the total changed to %d", o.TotalCents)
 	}
-	stopped := o.Status == order.StatusRefunding || o.Status == order.StatusCancelled
+	stopped := o.Status == domain.StatusRefunding || o.Status == domain.StatusCancelled
 	if stopped != (o.CancelReason != "") {
 		c.t.Fatalf("%s has the reason %q", o.Status, o.CancelReason)
 	}
-	waiting := o.Status == order.StatusPendingPayment || o.Status == order.StatusAwaitingRestaurant || o.Status == order.StatusPreparing
+	waiting := o.Status == domain.StatusPendingPayment || o.Status == domain.StatusAwaitingRestaurant || o.Status == domain.StatusPreparing
 	if waiting == o.Deadline.IsZero() {
 		c.t.Fatalf("%s has the deadline %v", o.Status, o.Deadline)
 	}
@@ -229,7 +229,7 @@ func (c *checker) check(before order.Order, o *order.Order, events []order.Event
 }
 
 // entered checks that a command comes with the step that it belongs to.
-func (c *checker) entered(before order.Order, o *order.Order, status order.Status, command order.Event) {
+func (c *checker) entered(before domain.Order, o *domain.Order, status domain.Status, command domain.Event) {
 	c.t.Helper()
 	if before.Status == status || o.Status != status {
 		c.t.Fatalf("got %T from %s to %s", command, before.Status, o.Status)

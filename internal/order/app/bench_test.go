@@ -5,8 +5,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/samuka7abr/larica/internal/order"
 	"github.com/samuka7abr/larica/internal/order/app"
+	"github.com/samuka7abr/larica/internal/order/domain"
 )
 
 func BenchmarkCreate(b *testing.B) {
@@ -14,7 +14,7 @@ func BenchmarkCreate(b *testing.B) {
 	command := app.CreateOrder{
 		RestaurantID: "burger-house",
 		Items:        []app.ItemChoice{{MenuItemID: "classic-burger", Quantity: 1}, {MenuItemID: "soda", Quantity: 2}},
-		Dropoff:      order.Address{Text: "Rua Augusta, 100"},
+		Dropoff:      domain.Address{Text: "Rua Augusta, 100"},
 	}
 	for b.Loop() {
 		if _, err := f.orders.Create(b.Context(), "alice", uuid.NewString(), command); err != nil {

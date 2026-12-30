@@ -6,7 +6,8 @@ package menu_test
 import (
 	"testing"
 
-	"github.com/samuka7abr/larica/internal/order/catalog"
+	"github.com/samuka7abr/larica/internal/order/adapters/memory"
+	"github.com/samuka7abr/larica/internal/order/domain"
 	"github.com/samuka7abr/larica/internal/platform/testenv"
 	"github.com/samuka7abr/larica/internal/restaurant/adapters/pg"
 )
@@ -21,7 +22,7 @@ func TestDemoMenuIsTheCatalogOfOrder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := catalog.Default()
+	want := memory.Default()
 	if len(restaurants) != len(want) {
 		t.Fatalf("got %d restaurants, want %d", len(restaurants), len(want))
 	}
@@ -37,7 +38,7 @@ func TestDemoMenuIsTheCatalogOfOrder(t *testing.T) {
 			t.Errorf("%s has %d items, want %d", id, len(got.Items), len(expected.Items))
 		}
 		for _, item := range got.Items {
-			if had := (catalog.Item{Name: item.Name, PriceCents: item.PriceCents, Available: item.Available}); had != expected.Items[item.ID] {
+			if had := (domain.MenuItem{Name: item.Name, PriceCents: item.PriceCents, Available: item.Available}); had != expected.Items[item.ID] {
 				t.Errorf("%s/%s is %+v, want %+v", id, item.ID, had, expected.Items[item.ID])
 			}
 		}

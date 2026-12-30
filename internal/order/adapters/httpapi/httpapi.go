@@ -13,9 +13,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/samuka7abr/larica/internal/order"
 	"github.com/samuka7abr/larica/internal/order/app"
-	"github.com/samuka7abr/larica/internal/order/catalog"
+	"github.com/samuka7abr/larica/internal/order/domain"
 )
 
 const (
@@ -92,9 +91,9 @@ func (a *api) create(w http.ResponseWriter, r *http.Request, customerID string) 
 	}
 	command := app.CreateOrder{
 		RestaurantID: body.RestaurantID,
-		Dropoff: order.Address{
+		Dropoff: domain.Address{
 			Text:     body.Dropoff.Address,
-			Location: order.Location{Latitude: *body.Dropoff.Latitude, Longitude: *body.Dropoff.Longitude},
+			Location: domain.Location{Latitude: *body.Dropoff.Latitude, Longitude: *body.Dropoff.Longitude},
 		},
 	}
 	for _, item := range body.Items {
@@ -119,11 +118,11 @@ func (a *api) cancel(w http.ResponseWriter, r *http.Request, customerID string) 
 }
 
 func (a *api) withOrder(w http.ResponseWriter, r *http.Request, customerID string,
-	action func(context.Context, string, uuid.UUID) (*order.Order, error),
+	action func(context.Context, string, uuid.UUID) (*domain.Order, error),
 ) {
 	id, err := uuid.Parse(r.PathValue("id"))
 	if err != nil {
-		fail(r.Context(), w, order.ErrNotFound)
+		fail(r.Context(), w, domain.ErrNotFound)
 		return
 	}
 	o, err := action(r.Context(), customerID, id)
@@ -152,7 +151,7 @@ type orderResponse struct {
 	UpdatedAt    time.Time      `json:"updated_at"`
 }
 
-func newResponse(o *order.Order) orderResponse {
+func newResponse(o *domain.Order) orderResponse {
 	items := make([]itemResponse, len(o.Items))
 	for i, item := range o.Items {
 		items[i] = itemResponse(item)
@@ -170,21 +169,21 @@ func newResponse(o *order.Order) orderResponse {
 }
 
 func fail(ctx context.Context, w http.ResponseWriter, err error) {
-	var invalid *order.ValidationError
+	var invalid *domain.ValidationError
 	switch {
-	case errors.Is(err, order.ErrNotFound):
+	case errors.Is(err, domain.ErrNotFound):
 		writeError(w, http.StatusNotFound, "not_found", "order not found")
-	case errors.Is(err, order.ErrNotCancellable):
+	case errors.Is(err, domain.ErrNotCancellable):
 		writeError(w, http.StatusConflict, "not_cancellable", err.Error())
 	case errors.Is(err, app.ErrKeyReused):
 		writeError(w, http.StatusConflict, "idempotency_key_reused", err.Error())
 	case errors.As(err, &invalid):
 		writeError(w, http.StatusUnprocessableEntity, "invalid_order", invalid.Error())
-	case errors.Is(err, catalog.ErrUnknownRestaurant),
-		errors.Is(err, catalog.ErrUnknownItem),
-		errors.Is(err, catalog.ErrItemUnavailable):
+	case errors.Is(err, domain.ErrUnknownRestaurant),
+		errors.Is(err, domain.ErrUnknownItem),
+		errors.Is(err, domain.ErrItemUnavailable):
 		writeError(w, http.StatusUnprocessableEntity, "not_on_the_menu", err.Error())
-	case errors.Is(err, catalog.ErrUnavailable):
+	case errors.Is(err, domain.ErrMenuUnavailable):
 		slog.WarnContext(ctx, "menu cannot be read", "error", err)
 		w.Header().Set("Retry-After", retryAfter)
 		writeError(w, http.StatusServiceUnavailable, "menu_unavailable", "the menu cannot be read now, try again")

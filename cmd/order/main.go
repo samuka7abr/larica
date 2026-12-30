@@ -7,15 +7,15 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 
-	"github.com/samuka7abr/larica/internal/order"
+	"github.com/samuka7abr/larica/internal/order/adapters/events"
+	"github.com/samuka7abr/larica/internal/order/adapters/httpapi"
+	"github.com/samuka7abr/larica/internal/order/adapters/pg"
+	"github.com/samuka7abr/larica/internal/order/adapters/restaurantclient"
 	"github.com/samuka7abr/larica/internal/order/app"
-	"github.com/samuka7abr/larica/internal/order/events"
-	"github.com/samuka7abr/larica/internal/order/httpapi"
-	orderpg "github.com/samuka7abr/larica/internal/order/postgres"
-	"github.com/samuka7abr/larica/internal/order/restaurantclient"
+	"github.com/samuka7abr/larica/internal/order/domain"
 	"github.com/samuka7abr/larica/internal/platform/auth"
+	"github.com/samuka7abr/larica/internal/platform/backoff"
 	"github.com/samuka7abr/larica/internal/platform/cors"
 	"github.com/samuka7abr/larica/internal/platform/postgres"
 	"github.com/samuka7abr/larica/internal/platform/service"
@@ -81,21 +81,22 @@ func run(ctx context.Context, ready func()) error {
 		return err
 	}
 	defer pool.Close()
-	if err := orderpg.Migrate(ctx, pool); err != nil {
+	if err := pg.Migrate(ctx, pool); err != nil {
 		return err
 	}
 
 	newID := func() uuid.UUID { return uuid.Must(uuid.NewV7()) }
-	store := orderpg.NewStore(pool, newID)
+	store := pg.NewStore(pool, newID)
+	// What an order causes leaves for Kafka as soon as it is committed.
+	written := backoff.NewSignal()
+	store.AfterCommit(written.Set)
 	orders := app.NewService(store, menu, timeouts, newID, time.Now)
 	saga := app.NewSaga(store, timeouts, time.Now)
 	return service.RunAll(ctx,
 		saga.RunExpiration,
 		saga.RunAgeMetric,
 		func(ctx context.Context) error {
-			return worker.Run(ctx, brokers, "order", pool, events.Routes(func(ctx context.Context, tx pgx.Tx, id uuid.UUID, reply order.Reply) error {
-				return saga.Apply(ctx, store.In(tx), id, reply)
-			})...)
+			return worker.RunWoken(ctx, brokers, "order", pool, written, events.Routes(saga, store.In)...)
 		},
 		func(ctx context.Context) error {
 			return service.ServeHTTP(ctx, address, allowPage(httpapi.New(orders, tokens)), ready)
@@ -103,7 +104,7 @@ func run(ctx context.Context, ready func()) error {
 	)
 }
 
-func timeoutsConfig() (timeouts order.Timeouts, err error) {
+func timeoutsConfig() (timeouts domain.Timeouts, err error) {
 	if timeouts.Payment, err = service.EnvOr("PAYMENT_TIMEOUT", 2*time.Minute, time.ParseDuration); err != nil {
 		return timeouts, err
 	}

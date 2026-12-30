@@ -49,7 +49,7 @@ type Route struct {
 }
 
 // AfterCommit returns the route calling wake once the transaction of an event
-// that its handler worked on has committed, after the wakes that it already
+// that its handler applied has committed, after the wakes that it already
 // had. wake must not block.
 func (r Route) AfterCommit(wake func()) Route {
 	r.committed = append(slices.Clip(r.committed), wake)

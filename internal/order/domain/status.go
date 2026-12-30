@@ -1,5 +1,5 @@
-// Package order holds the domain of the Order service. It has no I/O.
-package order
+// Package domain holds the domain of the Order service. It has no I/O.
+package domain
 
 import (
 	"errors"

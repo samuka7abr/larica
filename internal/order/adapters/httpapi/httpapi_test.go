@@ -14,11 +14,11 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/samuka7abr/larica/internal/order"
+	"github.com/samuka7abr/larica/internal/order/adapters/httpapi"
+	"github.com/samuka7abr/larica/internal/order/adapters/memory"
+	"github.com/samuka7abr/larica/internal/order/adapters/pg"
 	"github.com/samuka7abr/larica/internal/order/app"
-	"github.com/samuka7abr/larica/internal/order/catalog"
-	"github.com/samuka7abr/larica/internal/order/httpapi"
-	"github.com/samuka7abr/larica/internal/order/postgres"
+	"github.com/samuka7abr/larica/internal/order/domain"
 	"github.com/samuka7abr/larica/internal/platform/auth"
 	"github.com/samuka7abr/larica/internal/platform/testenv"
 )
@@ -31,17 +31,17 @@ const body = `{
 
 // restaurant is the menu in memory, which can be made to fail.
 type restaurant struct {
-	catalog.Memory
+	memory.Catalog
 	failure error
 	lookups int
 }
 
-func (r *restaurant) Lookup(ctx context.Context, id string, itemIDs []string) (catalog.Restaurant, error) {
+func (r *restaurant) Lookup(ctx context.Context, id string, itemIDs []string) (domain.Restaurant, error) {
 	r.lookups++
 	if r.failure != nil {
-		return catalog.Restaurant{}, r.failure
+		return domain.Restaurant{}, r.failure
 	}
-	return r.Memory.Lookup(ctx, id, itemIDs)
+	return r.Catalog.Lookup(ctx, id, itemIDs)
 }
 
 type server struct {
@@ -50,7 +50,7 @@ type server struct {
 	secret  string
 	tokens  *auth.Tokens
 	pool    *pgxpool.Pool
-	menu    catalog.Memory
+	menu    memory.Catalog
 	remote  *restaurant
 }
 
@@ -68,7 +68,7 @@ type response struct {
 func newServer(t *testing.T) *server {
 	t.Helper()
 	pool := testenv.Pool(t, testenv.Database(t))
-	if err := postgres.Migrate(t.Context(), pool); err != nil {
+	if err := pg.Migrate(t.Context(), pool); err != nil {
 		t.Fatal(err)
 	}
 	secret := rand.Text() + rand.Text()
@@ -76,9 +76,9 @@ func newServer(t *testing.T) *server {
 	if err != nil {
 		t.Fatal(err)
 	}
-	menu := catalog.Default()
-	remote := &restaurant{Memory: menu}
-	service := app.NewService(postgres.NewStore(pool, uuid.New), remote, order.Timeouts{Payment: time.Minute}, uuid.New, time.Now)
+	menu := memory.Default()
+	remote := &restaurant{Catalog: menu}
+	service := app.NewService(pg.NewStore(pool, uuid.New), remote, domain.Timeouts{Payment: time.Minute}, uuid.New, time.Now)
 	return &server{t: t, handler: httpapi.New(service, tokens), secret: secret, tokens: tokens, pool: pool, menu: menu, remote: remote}
 }
 
@@ -155,7 +155,7 @@ func TestSameKeyAndBodyReturnTheSameOrder(t *testing.T) {
 	first := s.mustCreate("alice", "k", body)
 
 	// The answer cannot depend on the menu of today or on the JSON formatting.
-	s.menu["burger-house"].Items["soda"] = catalog.Item{Name: "Soda", PriceCents: 9900}
+	s.menu["burger-house"].Items["soda"] = domain.MenuItem{Name: "Soda", PriceCents: 9900}
 	second := s.mustCreate("alice", "k", strings.Join(strings.Fields(body), " "))
 	if second.order != first.order || s.orders() != 1 {
 		t.Fatalf("got %+v, want %+v", second.order, first.order)
@@ -251,7 +251,7 @@ func TestRefusedRequests(t *testing.T) {
 
 func TestUnavailableMenuRecordsNothing(t *testing.T) {
 	s := newServer(t)
-	s.remote.failure = fmt.Errorf("%w: connection refused", catalog.ErrUnavailable)
+	s.remote.failure = fmt.Errorf("%w: connection refused", domain.ErrMenuUnavailable)
 
 	got := s.create("alice", "k", body)
 	if got.status != http.StatusServiceUnavailable || got.code != "menu_unavailable" || got.header.Get("Retry-After") != "5" {
@@ -265,7 +265,7 @@ func TestUnavailableMenuRecordsNothing(t *testing.T) {
 	created := s.mustCreate("alice", "k", body)
 
 	// An order that exists is answered without the restaurant.
-	s.remote.failure = catalog.ErrUnavailable
+	s.remote.failure = domain.ErrMenuUnavailable
 	lookups := s.remote.lookups
 	if repeated := s.mustCreate("alice", "k", body); repeated.order != created.order || s.remote.lookups != lookups {
 		t.Fatalf("got %+v after %d lookups", repeated.order, s.remote.lookups-lookups)

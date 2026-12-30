@@ -10,12 +10,12 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	ordersv1 "github.com/samuka7abr/larica/gen/larica/events/orders/v1"
-	"github.com/samuka7abr/larica/internal/order"
+	"github.com/samuka7abr/larica/internal/order/domain"
 )
 
 func (f *fixture) approve(id uuid.UUID) {
 	f.t.Helper()
-	if err := f.apply(id, order.PaymentApproved{PaymentID: "payment-1"}); err != nil {
+	if err := f.apply(id, domain.PaymentApproved{PaymentID: "payment-1"}); err != nil {
 		f.t.Fatal(err)
 	}
 }
@@ -55,7 +55,7 @@ func TestDeadlinesSurviveARestart(t *testing.T) {
 	unpaid, waiting, preparing := f.create(), f.create(), f.create()
 	f.approve(waiting)
 	f.approve(preparing)
-	if err := f.apply(preparing, order.RestaurantAccepted{}); err != nil {
+	if err := f.apply(preparing, domain.RestaurantAccepted{}); err != nil {
 		t.Fatal(err)
 	}
 	f.expire(0)
@@ -63,13 +63,13 @@ func TestDeadlinesSurviveARestart(t *testing.T) {
 
 	f.clock.now = f.clock.now.Add(timeouts.Payment)
 	f.expire(1)
-	f.assertStatus(unpaid, order.StatusCancelled)
-	f.assertStatus(waiting, order.StatusAwaitingRestaurant)
+	f.assertStatus(unpaid, domain.StatusCancelled)
+	f.assertStatus(waiting, domain.StatusAwaitingRestaurant)
 
 	f.clock.now = f.clock.now.Add(timeouts.Restaurant)
 	f.expire(1)
-	f.assertStatus(waiting, order.StatusRefunding)
-	f.assertStatus(preparing, order.StatusPreparing)
+	f.assertStatus(waiting, domain.StatusRefunding)
+	f.assertStatus(preparing, domain.StatusPreparing)
 	if f.count(unpaid, "payment.refund_requested") != 0 || f.count(waiting, "payment.refund_requested") != 1 {
 		t.Fatal("only the paid order needs a refund")
 	}
@@ -113,10 +113,10 @@ func TestLateApprovalIsRefundedAndTheOrderStaysCancelled(t *testing.T) {
 
 	f.approve(id)
 	f.approve(id) // announced again by another event
-	if err := f.apply(id, order.PaymentRefunded{}); err != nil {
+	if err := f.apply(id, domain.PaymentRefunded{}); err != nil {
 		t.Fatal(err)
 	}
-	f.assertStatus(id, order.StatusCancelled)
+	f.assertStatus(id, domain.StatusCancelled)
 	if n := f.count(id, "payment.refund_requested"); n != 1 {
 		t.Fatalf("asked for %d refunds, want 1", n)
 	}
@@ -128,27 +128,27 @@ func TestAcceptanceAfterTheDeadlineIsIgnored(t *testing.T) {
 	f.approve(id)
 	f.clock.now = f.clock.now.Add(timeouts.Restaurant)
 	// Whichever comes first, the acceptance or the expiration.
-	if err := f.apply(id, order.RestaurantAccepted{}); err != nil {
+	if err := f.apply(id, domain.RestaurantAccepted{}); err != nil {
 		t.Fatal(err)
 	}
-	f.assertStatus(id, order.StatusAwaitingRestaurant)
+	f.assertStatus(id, domain.StatusAwaitingRestaurant)
 	f.expire(1)
-	if err := f.apply(id, order.RestaurantAccepted{}); err != nil {
+	if err := f.apply(id, domain.RestaurantAccepted{}); err != nil {
 		t.Fatal(err)
 	}
-	f.assertStatus(id, order.StatusRefunding)
+	f.assertStatus(id, domain.StatusRefunding)
 }
 
 func TestAcceptanceAndCancellationRace(t *testing.T) {
 	f := newFixture(t)
-	winners := map[order.Status]int{}
+	winners := map[domain.Status]int{}
 	for range 30 {
 		id := f.create()
 		f.approve(id)
 
 		var acceptance, cancellation error
 		var wg sync.WaitGroup
-		wg.Go(func() { acceptance = f.apply(id, order.RestaurantAccepted{}) })
+		wg.Go(func() { acceptance = f.apply(id, domain.RestaurantAccepted{}) })
 		wg.Go(func() { _, cancellation = f.orders.Cancel(t.Context(), "alice", id) })
 		wg.Wait()
 		if acceptance != nil {
@@ -162,11 +162,11 @@ func TestAcceptanceAndCancellationRace(t *testing.T) {
 		winners[o.Status]++
 		deliveries, refunds := f.count(id, "delivery.requested"), f.count(id, "payment.refund_requested")
 		switch o.Status {
-		case order.StatusPreparing:
-			if !errors.Is(cancellation, order.ErrNotCancellable) || deliveries != 1 || refunds != 0 {
+		case domain.StatusPreparing:
+			if !errors.Is(cancellation, domain.ErrNotCancellable) || deliveries != 1 || refunds != 0 {
 				t.Fatalf("accepted: cancellation %v, %d deliveries, %d refunds", cancellation, deliveries, refunds)
 			}
-		case order.StatusRefunding:
+		case domain.StatusRefunding:
 			if cancellation != nil || deliveries != 0 || refunds != 1 {
 				t.Fatalf("cancelled: cancellation %v, %d deliveries, %d refunds", cancellation, deliveries, refunds)
 			}

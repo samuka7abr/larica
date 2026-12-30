@@ -28,18 +28,18 @@ linters:
             - github.com/google/uuid
         # A rule of its own: inside a strict one, $gostd would allow these.
         no-io:
-          files: ["**/internal/*/domain/**", "**/internal/*/app/**", "!**/internal/order/**", "!$test"]
+          files: ["**/internal/*/domain/**", "**/internal/*/app/**", "!$test"]
           deny:
             - pkg: net/http
               desc: belongs in adapters/httpapi
             - pkg: database/sql
               desc: belongs in adapters/pg
         # Use cases see storage, providers and other processes through the ports
-        # they declare. Order still has to move to this layout, and the
-        # simulator is a client of one gRPC contract, which its app speaks.
+        # they declare. The simulator is a client of one gRPC contract, which its
+        # app speaks.
         app:
           list-mode: strict
-          files: ["**/internal/*/app/**", "!**/internal/order/**", "!**/internal/simulator/**", "!$test"]
+          files: ["**/internal/*/app/**", "!**/internal/simulator/**", "!$test"]
           allow:
             - $gostd
             - github.com/google/uuid
@@ -48,6 +48,7 @@ linters:
             - github.com/samuka7abr/larica/internal/platform/telemetry
             - github.com/samuka7abr/larica/internal/delivery/domain
             - github.com/samuka7abr/larica/internal/notification/domain
+            - github.com/samuka7abr/larica/internal/order/domain
             - github.com/samuka7abr/larica/internal/payment/domain
             - github.com/samuka7abr/larica/internal/realtime/domain
             - github.com/samuka7abr/larica/internal/restaurant/domain
@@ -58,6 +59,8 @@ linters:
             - pkg: github.com/samuka7abr/larica/internal/delivery/adapters/pg
               desc: storage is wired by the command
             - pkg: github.com/samuka7abr/larica/internal/notification/adapters/pg
+              desc: storage is wired by the command
+            - pkg: github.com/samuka7abr/larica/internal/order/adapters/pg
               desc: storage is wired by the command
             - pkg: github.com/samuka7abr/larica/internal/payment/adapters/pg
               desc: storage is wired by the command
