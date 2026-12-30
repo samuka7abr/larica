@@ -107,9 +107,15 @@ func run(ctx context.Context, ready func()) error {
 			ready()
 		}
 	}
+	route := events.Route(approvals)
+	var autoAnswer *app.AutoAnswer
+	if c.autoAnswer {
+		autoAnswer = app.NewAutoAnswer(approvals, c.autoDelay, c.rejectRate)
+		route = route.AfterCommit(autoAnswer.Wake)
+	}
 	tasks := []func(context.Context) error{
 		func(ctx context.Context) error {
-			return worker.Run(ctx, c.brokers, "restaurant", pool, events.Route(approvals))
+			return worker.Run(ctx, c.brokers, "restaurant", pool, route)
 		},
 		func(ctx context.Context) error {
 			return rpc.Serve(ctx, c.grpcAddress, services, grpcapi.Register(menu), listens)
@@ -118,8 +124,8 @@ func run(ctx context.Context, ready func()) error {
 			return service.ServeHTTP(ctx, c.httpAddress, allowPage(httpapi.New(menu, approvals, owners)), listens)
 		},
 	}
-	if c.autoAnswer {
-		tasks = append(tasks, app.NewAutoAnswer(approvals, c.autoDelay, c.rejectRate).Run)
+	if autoAnswer != nil {
+		tasks = append(tasks, autoAnswer.Run)
 	}
 	return service.RunAll(ctx, tasks...)
 }

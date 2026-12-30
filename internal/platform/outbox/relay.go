@@ -22,8 +22,8 @@ const relayLock = 7_266_001
 const (
 	batchSize = 500
 	// pollInterval is how long an event may sit in the outbox of an idle
-	// relay, and an order goes through several outboxes. An empty poll reads an
-	// empty index.
+	// relay that was not woken, and an order goes through several outboxes. An
+	// empty poll reads an empty index.
 	pollInterval  = 10 * time.Millisecond
 	retryInterval = time.Second
 )
@@ -33,12 +33,16 @@ const (
 type Relay struct {
 	pool   *pgxpool.Pool
 	client *kgo.Client
+	wake   backoff.Signal
 }
 
 // NewRelay does not take ownership of the pool nor of the client.
 func NewRelay(pool *pgxpool.Pool, client *kgo.Client) *Relay {
-	return &Relay{pool: pool, client: client}
+	return &Relay{pool: pool, client: client, wake: backoff.NewSignal()}
 }
+
+// Wake makes an idle relay look at the outbox now. It never blocks.
+func (r *Relay) Wake() { r.wake.Set() }
 
 // Run publishes until ctx is done. It survives failures of Postgres and Kafka.
 func (r *Relay) Run(ctx context.Context) error {
@@ -97,7 +101,7 @@ func (r *Relay) lead(ctx context.Context) error {
 		if published == batchSize {
 			continue
 		}
-		if err := backoff.Wait(ctx, pollInterval); err != nil {
+		if err := r.wake.Wait(ctx, pollInterval); err != nil {
 			return err
 		}
 	}

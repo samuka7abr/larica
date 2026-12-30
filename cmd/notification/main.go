@@ -61,10 +61,14 @@ func run(ctx context.Context, ready func()) error {
 	}
 	defer sending.Close()
 
+	sender := app.NewSender(sending, simulator, time.Now)
 	routes := events.Routes(app.NewNotices(maxAge, time.Now))
+	for i := range routes {
+		routes[i] = routes[i].AfterCommit(sender.Wake)
+	}
 	consume := func(ctx context.Context) error {
 		return worker.Run(ctx, brokers, "notification", pool, routes...)
 	}
 	ready()
-	return service.RunAll(ctx, consume, app.NewSender(sending, simulator, time.Now).Run)
+	return service.RunAll(ctx, consume, sender.Run)
 }
