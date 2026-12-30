@@ -42,19 +42,11 @@ func NewStore(pool *pgxpool.Pool, newID func() uuid.UUID) *Store {
 	return &Store{pool: pool, newID: newID}
 }
 
-// Request identifies the request that created an order.
-type Request struct {
-	IdempotencyKey string
-	Hash           []byte
-}
-
 // Create stores a new order and its events. It returns order.ErrDuplicateKey,
 // and stores nothing, when the customer already used the key.
-func (s *Store) Create(ctx context.Context, o *order.Order, request Request, changes []order.Event) error {
+func (s *Store) Create(ctx context.Context, o *order.Order, request order.Request, changes []order.Event) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		queries := sqlcgen.New(tx)
-		// A concurrent request with the same key waits here for the first one.
-		inserted, err := queries.InsertOrder(ctx, sqlcgen.InsertOrderParams{
+		params := sqlcgen.InsertOrderParams{
 			ID:               o.ID,
 			CustomerID:       o.CustomerID,
 			RestaurantID:     o.RestaurantID,
@@ -72,27 +64,20 @@ func (s *Store) Create(ctx context.Context, o *order.Order, request Request, cha
 			CreatedAt:        o.CreatedAt,
 			UpdatedAt:        o.UpdatedAt,
 			DeadlineAt:       nullable(o.Deadline),
-		})
+		}
+		for _, item := range o.Items {
+			params.MenuItemIds = append(params.MenuItemIds, item.MenuItemID)
+			params.Names = append(params.Names, item.Name)
+			params.Quantities = append(params.Quantities, int32(item.Quantity)) //nolint:gosec // the domain limits the quantity
+			params.UnitPrices = append(params.UnitPrices, item.UnitPriceCents)
+		}
+		// A concurrent request with the same key waits here for the first one.
+		inserted, err := sqlcgen.New(tx).InsertOrder(ctx, params)
 		if err != nil {
 			return fmt.Errorf("insert order: %w", err)
 		}
 		if inserted == 0 {
 			return order.ErrDuplicateKey
-		}
-
-		items := make([]sqlcgen.InsertItemsParams, len(o.Items))
-		for i, item := range o.Items {
-			items[i] = sqlcgen.InsertItemsParams{
-				OrderID:        o.ID,
-				Position:       int32(i), //nolint:gosec // the domain limits the number of items
-				MenuItemID:     item.MenuItemID,
-				Name:           item.Name,
-				Quantity:       int32(item.Quantity), //nolint:gosec // the domain limits the quantity
-				UnitPriceCents: item.UnitPriceCents,
-			}
-		}
-		if _, err := queries.InsertItems(ctx, items); err != nil {
-			return fmt.Errorf("insert order items: %w", err)
 		}
 		return s.writeEvents(ctx, tx, o, changes)
 	})
@@ -119,11 +104,11 @@ func (s *Store) FindByKey(ctx context.Context, customerID, key string) (*order.O
 	return o, row.RequestHash, err
 }
 
-// Update changes an order in its own transaction. See UpdateTx.
-func (s *Store) Update(ctx context.Context, id uuid.UUID, change func(*order.Order) ([]order.Event, error)) (*order.Order, error) {
+// Update changes an order in its own transaction. See TxStore.Update.
+func (s *Store) Update(ctx context.Context, id uuid.UUID, change order.Change) (*order.Order, error) {
 	var updated *order.Order
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) (err error) {
-		updated, err = s.UpdateTx(ctx, tx, id, change)
+		updated, err = s.In(tx).Update(ctx, id, change)
 		return err
 	})
 	if err != nil {
@@ -132,10 +117,19 @@ func (s *Store) Update(ctx context.Context, id uuid.UUID, change func(*order.Ord
 	return updated, nil
 }
 
-// UpdateTx locks the order, applies the change and stores the result with its
+// TxStore is the Store inside a transaction that someone else commits.
+type TxStore struct {
+	store *Store
+	tx    pgx.Tx
+}
+
+// In returns the Store that works inside tx.
+func (s *Store) In(tx pgx.Tx) TxStore { return TxStore{s, tx} }
+
+// Update locks the order, applies the change and stores the result with its
 // events. When change fails, nothing is stored and its error is returned.
-func (s *Store) UpdateTx(ctx context.Context, tx pgx.Tx, id uuid.UUID, change func(*order.Order) ([]order.Event, error)) (*order.Order, error) {
-	queries := sqlcgen.New(tx)
+func (t TxStore) Update(ctx context.Context, id uuid.UUID, change order.Change) (*order.Order, error) {
+	queries := sqlcgen.New(t.tx)
 	row, err := queries.GetOrderForUpdate(ctx, id)
 	if err != nil {
 		return nil, readError(err)
@@ -159,20 +153,20 @@ func (s *Store) UpdateTx(ctx context.Context, tx pgx.Tx, id uuid.UUID, change fu
 	if err != nil {
 		return nil, fmt.Errorf("update order: %w", err)
 	}
-	return o, s.writeEvents(ctx, tx, o, changes)
+	return o, t.store.writeEvents(ctx, t.tx, o, changes)
 }
 
 // UpdateExpired applies the change to the order whose deadline passed first. It
 // returns order.ErrNotFound when there is none. Orders locked by someone else
 // are skipped: they are being changed right now.
-func (s *Store) UpdateExpired(ctx context.Context, now time.Time, change func(*order.Order) ([]order.Event, error)) (*order.Order, error) {
+func (s *Store) UpdateExpired(ctx context.Context, now time.Time, change order.Change) (*order.Order, error) {
 	var updated *order.Order
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		id, err := sqlcgen.New(tx).NextExpired(ctx, now)
 		if err != nil {
 			return readError(err)
 		}
-		updated, err = s.UpdateTx(ctx, tx, id, change)
+		updated, err = s.In(tx).Update(ctx, id, change)
 		return err
 	})
 	if err != nil {

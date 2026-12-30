@@ -94,7 +94,9 @@ func start(t *testing.T, c config) *system {
 	timeouts := order.Timeouts{Payment: patience, Restaurant: patience, Delivery: patience}
 	s.orders = orderapp.NewService(store, s.restaurant(c), timeouts, uuid.New, time.Now)
 	saga := orderapp.NewSaga(store, timeouts, time.Now)
-	s.run("order", s.orderDB, orderevents.Routes(saga.Apply)...)
+	s.run("order", s.orderDB, orderevents.Routes(func(ctx context.Context, tx pgx.Tx, id uuid.UUID, reply order.Reply) error {
+		return saga.Apply(ctx, store.In(tx), id, reply)
+	})...)
 
 	s.paymentDB = s.database(paymentpg.Migrate)
 	if err := provider.Migrate(t.Context(), s.paymentDB); err != nil {

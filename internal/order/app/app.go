@@ -15,7 +15,6 @@ import (
 
 	"github.com/samuka7abr/larica/internal/order"
 	"github.com/samuka7abr/larica/internal/order/catalog"
-	"github.com/samuka7abr/larica/internal/order/postgres"
 )
 
 // ErrKeyReused means that the idempotency key belongs to a different request.
@@ -26,9 +25,18 @@ type Catalog interface {
 	Lookup(ctx context.Context, restaurantID string, itemIDs []string) (catalog.Restaurant, error)
 }
 
+// Orders is what the use cases of a customer need from storage. Writes keep the
+// order and the events it causes together.
+type Orders interface {
+	Create(ctx context.Context, o *order.Order, request order.Request, events []order.Event) error
+	Get(ctx context.Context, id uuid.UUID) (*order.Order, error)
+	FindByKey(ctx context.Context, customerID, key string) (*order.Order, []byte, error)
+	Update(ctx context.Context, id uuid.UUID, change order.Change) (*order.Order, error)
+}
+
 // Service runs the use cases requested by a customer.
 type Service struct {
-	store    *postgres.Store
+	store    Orders
 	catalog  Catalog
 	timeouts order.Timeouts
 	newID    func() uuid.UUID
@@ -36,7 +44,7 @@ type Service struct {
 }
 
 // NewService receives the clock and the generator of order IDs.
-func NewService(store *postgres.Store, menu Catalog, timeouts order.Timeouts, newID func() uuid.UUID, now func() time.Time) *Service {
+func NewService(store Orders, menu Catalog, timeouts order.Timeouts, newID func() uuid.UUID, now func() time.Time) *Service {
 	return &Service{store: store, catalog: menu, timeouts: timeouts, newID: newID, now: now}
 }
 
@@ -83,7 +91,7 @@ func (s *Service) Create(ctx context.Context, customerID, key string, command Cr
 	if err != nil {
 		return nil, err
 	}
-	err = s.store.Create(ctx, created, postgres.Request{IdempotencyKey: key, Hash: hash}, events)
+	err = s.store.Create(ctx, created, order.Request{IdempotencyKey: key, Hash: hash}, events)
 	if errors.Is(err, order.ErrDuplicateKey) {
 		return s.find(ctx, customerID, key, hash) // lost to a concurrent request
 	}

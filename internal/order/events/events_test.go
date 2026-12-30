@@ -113,3 +113,23 @@ func TestEveryStatusIsInTheContract(t *testing.T) {
 		}
 	}
 }
+
+func TestEveryReasonIsInTheContract(t *testing.T) {
+	for _, reason := range []order.CancelReason{
+		order.ReasonPaymentDeclined, order.ReasonPaymentTimeout, order.ReasonCustomerRequest,
+		order.ReasonRestaurantRejected, order.ReasonRestaurantTimeout, order.ReasonNoDriverAvailable,
+	} {
+		message, err := events.Encode(t.Context(), uuid.New(), uuid.New(), time.Now(), order.RefundRequested{Reason: reason})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := &ordersv1.OrderEvent{}
+		if err := proto.Unmarshal(message.Payload, got); err != nil {
+			t.Fatal(err)
+		}
+		want := "CANCELLATION_REASON_" + strings.ToUpper(string(reason))
+		if name := got.GetPaymentRefundRequested().GetReason().String(); name != want {
+			t.Errorf("%s became %s", reason, name)
+		}
+	}
+}

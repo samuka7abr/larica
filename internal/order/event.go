@@ -6,6 +6,10 @@ import "time"
 // an ID and turn it into the Kafka contract.
 type Event interface{ event() }
 
+// Change is a decision taken on an order: it changes the order and returns the
+// events that this causes.
+type Change = func(*Order) ([]Event, error)
+
 // StatusChanged is published in every transition. Previous is empty when the
 // order has just been created.
 type StatusChanged struct {

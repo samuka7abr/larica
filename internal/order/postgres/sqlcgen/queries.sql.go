@@ -104,22 +104,21 @@ func (q *Queries) GetOrderForUpdate(ctx context.Context, id uuid.UUID) (Order, e
 	return i, err
 }
 
-type InsertItemsParams struct {
-	OrderID        uuid.UUID
-	Position       int32
-	MenuItemID     string
-	Name           string
-	Quantity       int32
-	UnitPriceCents int64
-}
-
 const insertOrder = `-- name: InsertOrder :execrows
-INSERT INTO orders (
-    id, customer_id, restaurant_id, status, cancel_reason, payment_id, total_cents,
-    pickup_latitude, pickup_longitude, dropoff_address, dropoff_latitude, dropoff_longitude,
-    idempotency_key, request_hash, created_at, updated_at, deadline_at
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
-ON CONFLICT (customer_id, idempotency_key) DO NOTHING
+WITH placed AS (
+    INSERT INTO orders (
+        id, customer_id, restaurant_id, status, cancel_reason, payment_id, total_cents,
+        pickup_latitude, pickup_longitude, dropoff_address, dropoff_latitude, dropoff_longitude,
+        idempotency_key, request_hash, created_at, updated_at, deadline_at
+    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+    ON CONFLICT (customer_id, idempotency_key) DO NOTHING
+    RETURNING id
+)
+INSERT INTO order_items (order_id, position, menu_item_id, name, quantity, unit_price_cents)
+SELECT placed.id, i - 1,
+    ($18::text[])[i], ($19::text[])[i],
+    ($20::int[])[i], ($21::bigint[])[i]
+FROM placed, generate_subscripts($18::text[], 1) AS i
 `
 
 type InsertOrderParams struct {
@@ -140,8 +139,14 @@ type InsertOrderParams struct {
 	CreatedAt        time.Time
 	UpdatedAt        time.Time
 	DeadlineAt       *time.Time
+	MenuItemIds      []string
+	Names            []string
+	Quantities       []int32
+	UnitPrices       []int64
 }
 
+// One statement for the order and its items, to spare round trips. It inserts
+// nothing, and reports zero rows, when the key was already used.
 func (q *Queries) InsertOrder(ctx context.Context, arg InsertOrderParams) (int64, error) {
 	result, err := q.db.Exec(ctx, insertOrder,
 		arg.ID,
@@ -161,6 +166,10 @@ func (q *Queries) InsertOrder(ctx context.Context, arg InsertOrderParams) (int64
 		arg.CreatedAt,
 		arg.UpdatedAt,
 		arg.DeadlineAt,
+		arg.MenuItemIds,
+		arg.Names,
+		arg.Quantities,
+		arg.UnitPrices,
 	)
 	if err != nil {
 		return 0, err

@@ -4,6 +4,7 @@ package events
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -102,44 +103,12 @@ func items(all []order.Item) []*ordersv1.OrderItem {
 	return converted
 }
 
+// status and reason rely on the contract naming each value after the domain's,
+// which the tests check. What it does not know becomes unspecified.
 func status(s order.Status) ordersv1.OrderStatus {
-	switch s {
-	case order.StatusPendingPayment:
-		return ordersv1.OrderStatus_ORDER_STATUS_PENDING_PAYMENT
-	case order.StatusAwaitingRestaurant:
-		return ordersv1.OrderStatus_ORDER_STATUS_AWAITING_RESTAURANT
-	case order.StatusPreparing:
-		return ordersv1.OrderStatus_ORDER_STATUS_PREPARING
-	case order.StatusDriverAssigned:
-		return ordersv1.OrderStatus_ORDER_STATUS_DRIVER_ASSIGNED
-	case order.StatusPickedUp:
-		return ordersv1.OrderStatus_ORDER_STATUS_PICKED_UP
-	case order.StatusDelivered:
-		return ordersv1.OrderStatus_ORDER_STATUS_DELIVERED
-	case order.StatusRefunding:
-		return ordersv1.OrderStatus_ORDER_STATUS_REFUNDING
-	case order.StatusCancelled:
-		return ordersv1.OrderStatus_ORDER_STATUS_CANCELLED
-	default:
-		return ordersv1.OrderStatus_ORDER_STATUS_UNSPECIFIED
-	}
+	return ordersv1.OrderStatus(ordersv1.OrderStatus_value["ORDER_STATUS_"+strings.ToUpper(string(s))])
 }
 
 func reason(r order.CancelReason) ordersv1.CancellationReason {
-	switch r {
-	case order.ReasonPaymentDeclined:
-		return ordersv1.CancellationReason_CANCELLATION_REASON_PAYMENT_DECLINED
-	case order.ReasonPaymentTimeout:
-		return ordersv1.CancellationReason_CANCELLATION_REASON_PAYMENT_TIMEOUT
-	case order.ReasonCustomerRequest:
-		return ordersv1.CancellationReason_CANCELLATION_REASON_CUSTOMER_REQUEST
-	case order.ReasonRestaurantRejected:
-		return ordersv1.CancellationReason_CANCELLATION_REASON_RESTAURANT_REJECTED
-	case order.ReasonRestaurantTimeout:
-		return ordersv1.CancellationReason_CANCELLATION_REASON_RESTAURANT_TIMEOUT
-	case order.ReasonNoDriverAvailable:
-		return ordersv1.CancellationReason_CANCELLATION_REASON_NO_DRIVER_AVAILABLE
-	default:
-		return ordersv1.CancellationReason_CANCELLATION_REASON_UNSPECIFIED
-	}
+	return ordersv1.CancellationReason(ordersv1.CancellationReason_value["CANCELLATION_REASON_"+strings.ToUpper(string(r))])
 }

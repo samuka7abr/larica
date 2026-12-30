@@ -45,7 +45,7 @@ func newOrder(t *testing.T) (*order.Order, []order.Event) {
 	return o, events
 }
 
-var request = postgres.Request{IdempotencyKey: "k", Hash: []byte("hash")}
+var request = order.Request{IdempotencyKey: "k", Hash: []byte("hash")}
 
 func count(t *testing.T, pool *pgxpool.Pool, table string) (n int) {
 	t.Helper()
