@@ -25,11 +25,10 @@ import (
 )
 
 const (
-	assignInterval  = time.Second
-	refreshInterval = time.Second
-	// connectionAge makes the drivers connect again, to any instance, so that
-	// a new one gets its share of them.
-	connectionAge = 5 * time.Minute
+	// A new delivery waits for the next round to get a driver, and the driver
+	// for the next refresh to hear about it.
+	assignInterval  = 100 * time.Millisecond
+	refreshInterval = 250 * time.Millisecond
 	// connections is the least the pool of the database can grow to.
 	connections = 12
 )
@@ -118,7 +117,7 @@ func run(ctx context.Context, ready func()) error {
 		func(ctx context.Context) error { return tracker.Run(ctx, refreshInterval) },
 		// Ready once the drivers can connect.
 		func(ctx context.Context) error {
-			return rpc.Serve(ctx, c.address, tokens, grpcapi.Register(deliveries, tracker), ready, grpcapi.KeepAlive(connectionAge))
+			return rpc.Serve(ctx, c.address, tokens, grpcapi.Register(deliveries, tracker), ready, grpcapi.KeepAlive(grpcapi.MaxConnectionAge))
 		},
 	)
 }

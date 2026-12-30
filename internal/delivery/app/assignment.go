@@ -25,6 +25,9 @@ const (
 	// searchers is how many deliveries a round searches for at once. One at a
 	// time, each waits for two commits of the ones before it.
 	searchers = 8
+	// maxSearches is how many times in a row a delivery looks farther, when
+	// the drivers it found turn out to be busy.
+	maxSearches = 5
 )
 
 // Assigner finds drivers for the deliveries. Every instance of the service runs
@@ -98,44 +101,31 @@ func (a *Assigner) search(ctx context.Context, round *round) error {
 		if round.silent.Load() && !expired(d, round.started) {
 			continue
 		}
-		drivers, answered := a.nearest(ctx, d)
-		round.silent.Store(!answered)
-		if err := a.offer(ctx, round, d, drivers); err != nil {
+		if err := a.find(ctx, round, d); err != nil {
 			return err
 		}
 	}
 }
 
-// offer gives the delivery to the first driver who is really free. If there is
-// none, it gives up when the time is over.
-func (a *Assigner) offer(ctx context.Context, round *round, d delivery.Delivery, drivers []string) error {
-	var refused []string
-	passedOver := false
-	for _, driver := range drivers {
-		if _, taken := round.trying.LoadOrStore(driver, true); taken {
-			passedOver = true
-			continue
-		}
-		err := a.service.Assign(ctx, d.ID, driver)
-		round.trying.Delete(driver)
-		if errors.Is(err, delivery.ErrDriverUnavailable) {
-			refused = append(refused, driver)
-			continue
-		}
-		if errors.Is(err, delivery.ErrWrongStatus) {
-			return nil // cancelled, or assigned by another instance
-		}
-		if err != nil {
+// find offers the delivery to the drivers around the restaurant. If there is
+// none for it, it gives up when the time is over.
+func (a *Assigner) find(ctx context.Context, round *round, d delivery.Delivery) error {
+	for range maxSearches {
+		drivers, answered := a.nearest(ctx, d)
+		round.silent.Store(!answered)
+		result, err := a.offer(ctx, round, d, drivers)
+		if err != nil || result == settled {
 			return err
 		}
-		observeAssigned(d, a.service.timestamp())
-		a.remove(ctx, append(refused, driver))
-		return nil
-	}
-	a.remove(ctx, refused)
-	// A driver who was passed over may still be free in the next round.
-	if passedOver {
-		return nil
+		if result == passedOver { // they may still be free in the next round
+			return nil
+		}
+		if result == nobody {
+			break
+		}
+		// Those who were refused have left the search, so the next one reaches
+		// farther. A driver who has just been given a delivery comes back with
+		// their pings until the tracker reads it, and those are the ones nearby.
 	}
 
 	err := a.service.change(ctx, d.ID, (*delivery.Delivery).GiveUp)
@@ -146,6 +136,48 @@ func (a *Assigner) offer(ctx context.Context, round *round, d delivery.Delivery,
 		outcomes.WithLabelValues(outcomeNoDriver).Inc()
 	}
 	return err
+}
+
+// offerResult is how an offer to a list of drivers ended.
+type offerResult int
+
+const (
+	settled    offerResult = iota // the delivery needs no other driver
+	refused                       // some were busy, and none took it
+	passedOver                    // the others are being offered other deliveries
+	nobody                        // there was nobody to offer it to
+)
+
+// offer gives the delivery to the first driver who is really free.
+func (a *Assigner) offer(ctx context.Context, round *round, d delivery.Delivery, drivers []string) (offerResult, error) {
+	var busy []string
+	result := nobody
+	for _, driver := range drivers {
+		if _, taken := round.trying.LoadOrStore(driver, true); taken {
+			result = passedOver
+			continue
+		}
+		err := a.service.Assign(ctx, d.ID, driver)
+		round.trying.Delete(driver)
+		if errors.Is(err, delivery.ErrDriverUnavailable) {
+			busy = append(busy, driver)
+			continue
+		}
+		if errors.Is(err, delivery.ErrWrongStatus) {
+			return settled, nil // cancelled, or assigned by another instance
+		}
+		if err != nil {
+			return settled, err
+		}
+		observeAssigned(d, a.service.timestamp())
+		a.remove(ctx, append(busy, driver))
+		return settled, nil
+	}
+	a.remove(ctx, busy)
+	if len(busy) > 0 {
+		return refused, nil
+	}
+	return result, nil
 }
 
 func (a *Assigner) takeBackLate(ctx context.Context) error {

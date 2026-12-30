@@ -157,6 +157,21 @@ func TestNearestFreeDriverGetsTheDelivery(t *testing.T) {
 	}
 }
 
+// Until the next refresh of a tracker, the pings of a driver who has just been
+// given a delivery put them back in the search, next to the restaurant.
+func TestBusyDriversDoNotHideTheFreeOne(t *testing.T) {
+	f := newAssignment(t, testenv.SharedRedis(t))
+	for i := range 45 { // more than two searches return
+		busy := fmt.Sprintf("busy-%02d", i)
+		f.assign(f.create(), busy)
+		f.ping(busy, 1)
+	}
+	d := f.create()
+	f.ping("ana", 3)
+	f.round()
+	f.assertDriver(d, "ana")
+}
+
 func TestDeliveryWaitsBetweenAttempts(t *testing.T) {
 	f := newAssignment(t, testenv.SharedRedis(t))
 	d := f.create()
