@@ -45,7 +45,7 @@ Registro curto do que foi decidido sem estar no PRD, para o autor auditar. As de
 | 28/12/2026 | O cliente pode receber posição por até 1 s depois da entrega | Marcar o fim no Redis | A marca falharia com o Redis fora, e a página já ignora posição de pedido terminado |
 | 28/12/2026 | O stream do entregador termina quando o token vence | Esperar a troca de conexão, a cada 5 min | O acesso acaba na hora marcada |
 | 28/12/2026 | Com o Postgres fora, o stream não diz nada sobre a entrega | Responder "sem entrega" | O entregador largaria um pedido que ainda é dele |
-| 28/12/2026 | Rotas do simulador gravadas no repositório, hoje sintéticas, com `make routes` para gravar as reais | Consultar o OSRM durante a execução | A demo roda sem internet. O servidor do OSRM não é acessível no ambiente do agente |
+| 28/12/2026 | Rotas do simulador gravadas no repositório, com `make routes` para regravar (reais desde 30/12/2026, via OSRM) | Consultar o OSRM durante a execução | A demo roda sem internet. O servidor do OSRM não é acessível no ambiente do agente, então a gravação rodou uma vez no GitHub Actions |
 | 28/12/2026 | O simulador repete as coordenadas do catálogo, e um teste confere que são iguais | Importar o catálogo do Order | Um serviço não importa `internal/` de outro |
 | 28/12/2026 | O simulador abre no máximo 50 entregadores por conexão | 100, o limite usual de chamadas simultâneas | Com a conexão cheia de streams, a confirmação de coleta esperaria para sempre |
 | 28/12/2026 | Traces guardados por 14 dias no compose | Sem limite | O volume local não cresce para sempre |

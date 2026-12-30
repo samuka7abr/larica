@@ -143,5 +143,4 @@ Os resultados estão no [relatório de carga](CARGA.md) e no [postmortem](POSTMO
 
 ## Em aberto
 
-- As rotas do simulador são sintéticas. `make routes` grava as reais a partir de um servidor OSRM.
 - O p99 do ping não mede a rede do cliente, e não há medição em servidor dedicado.
