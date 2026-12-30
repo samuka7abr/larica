@@ -38,11 +38,12 @@ func SaveOrder(ctx context.Context, tx pgx.Tx, orderID uuid.UUID, customerID str
 	return nil
 }
 
-// AddNotice returns false when the order already has a notice of this kind.
-// The order must have been saved first.
-func AddNotice(ctx context.Context, tx pgx.Tx, event notification.Event, notice notification.Notice, now time.Time) (bool, error) {
+// AddNotice records a notice, and the order as SaveOrder does. It returns false
+// when the order already has a notice of this kind.
+func AddNotice(ctx context.Context, tx pgx.Tx, customerID string, event notification.Event, notice notification.Notice, now time.Time) (bool, error) {
 	added, err := sqlcgen.New(tx).InsertNotification(ctx, sqlcgen.InsertNotificationParams{
 		OrderID:     event.OrderID,
+		CustomerID:  customerID,
 		Kind:        string(notice.Kind),
 		Message:     notice.Text,
 		Step:        int32(notice.Step), //nolint:gosec // the steps are constants

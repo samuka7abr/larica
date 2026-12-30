@@ -52,18 +52,14 @@ func (s *Sender) SendNext(ctx context.Context) (bool, error) {
 }
 
 func (s *Sender) send(ctx context.Context, order postgres.Order) error {
-	notices, err := postgres.Notices(ctx, s.pool, order.ID)
-	if err != nil {
-		return err
-	}
 	var sent, recorded int
-	for _, n := range notices {
+	for _, n := range order.Notices {
 		recorded = max(recorded, n.Step)
 		if n.State == postgres.Sent {
 			sent = max(sent, n.Step)
 		}
 	}
-	for _, n := range notices {
+	for _, n := range order.Notices {
 		if n.State != postgres.Pending {
 			continue
 		}
