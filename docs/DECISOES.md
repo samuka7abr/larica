@@ -146,3 +146,10 @@ Registro curto do que foi decidido sem estar no PRD, para o autor auditar. As de
 | Instrument Serif e Geist copiadas no repositório, e a CSP ganha `font-src 'self'` | Fontes do sistema, ou um CDN de fontes | O título com serifa é parte do visual pedido pelo autor. Um CDN abriria a CSP para outra origem |
 | Marfim, preto e um verde-escuro, sem gradiente; o mapa fica em tons de cinza | Manter o laranja | O autor achou o laranja com gradiente feio e pediu um visual limpo |
 
+
+## Do agente, do limite de pedidos
+
+| Decisão | Alternativa descartada | Motivo |
+| --- | --- | --- |
+| Cada cliente cria 5 pedidos por segundo, depois de uma rajada de 30 (`ORDER_RATE_LIMIT`); o resto recebe `429` | Contar no Redis, para o limite valer entre instâncias | O Order não usa Redis, e um limite por instância já barra um cliente em laço |
+| Na carga do k6, cada usuário virtual é um cliente | Desligar o limite para medir | A carga de verdade vem de muitos clientes, e a medição passa pelo mesmo caminho |
