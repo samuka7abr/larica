@@ -18,10 +18,11 @@ import (
 )
 
 type fixture struct {
-	t      *testing.T
+	t      testing.TB
 	pool   *pgxpool.Pool
 	orders *app.Service
 	saga   *app.Saga
+	store  *postgres.Store
 	clock  *clock
 }
 
@@ -32,7 +33,7 @@ func (c *clock) Now() time.Time { return c.now }
 
 var timeouts = order.Timeouts{Payment: 2 * time.Minute, Restaurant: 5 * time.Minute, Delivery: 10 * time.Minute}
 
-func newFixture(t *testing.T) *fixture {
+func newFixture(t testing.TB) *fixture {
 	t.Helper()
 	f := &fixture{t: t, pool: testenv.Pool(t, testenv.Database(t)), clock: &clock{now: time.Now()}}
 	if err := postgres.Migrate(t.Context(), f.pool); err != nil {
@@ -45,6 +46,7 @@ func newFixture(t *testing.T) *fixture {
 // restart forgets everything that is not in the database.
 func (f *fixture) restart() {
 	store := postgres.NewStore(f.pool, uuid.New)
+	f.store = store
 	f.orders = app.NewService(store, catalog.Default(), timeouts, uuid.New, f.clock.Now)
 	f.saga = app.NewSaga(store, timeouts, f.clock.Now)
 }
@@ -64,7 +66,7 @@ func (f *fixture) create() uuid.UUID {
 
 func (f *fixture) apply(id uuid.UUID, reply order.Reply) error {
 	return pgx.BeginFunc(f.t.Context(), f.pool, func(tx pgx.Tx) error {
-		return f.saga.Apply(f.t.Context(), tx, id, reply)
+		return f.saga.Apply(f.t.Context(), f.store.In(tx), id, reply)
 	})
 }
 

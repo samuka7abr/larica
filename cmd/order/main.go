@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/samuka7abr/larica/internal/order"
 	"github.com/samuka7abr/larica/internal/order/app"
@@ -24,7 +25,7 @@ import (
 func main() { service.Main("order", run) }
 
 // connections is the least the pool of the database can grow to.
-const connections = 12
+const connections = 24
 
 func run(ctx context.Context, ready func()) error {
 	address, err := service.Env("HTTP_ADDR")
@@ -73,7 +74,8 @@ func run(ctx context.Context, ready func()) error {
 	defer func() { _ = menu.Close() }()
 
 	// Order applies the answers of three services and takes the requests of the
-	// customers at once: with the default of 4 connections it falls behind.
+	// customers at once: under load, requests wait for a connection long before
+	// Postgres is busy.
 	pool, err := postgres.Open(ctx, databaseURL, postgres.AtLeast(connections))
 	if err != nil {
 		return err
@@ -91,7 +93,9 @@ func run(ctx context.Context, ready func()) error {
 		saga.RunExpiration,
 		saga.RunAgeMetric,
 		func(ctx context.Context) error {
-			return worker.Run(ctx, brokers, "order", pool, events.Routes(saga.Apply)...)
+			return worker.Run(ctx, brokers, "order", pool, events.Routes(func(ctx context.Context, tx pgx.Tx, id uuid.UUID, reply order.Reply) error {
+				return saga.Apply(ctx, store.In(tx), id, reply)
+			})...)
 		},
 		func(ctx context.Context) error {
 			return service.ServeHTTP(ctx, address, allowPage(httpapi.New(orders, tokens)), ready)
