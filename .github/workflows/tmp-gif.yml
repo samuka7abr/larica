@@ -1,0 +1,38 @@
+# Temporary: records the GIF of the README. Removed before the merge.
+name: tmp-gif
+
+on:
+  push:
+    branches: [docs/demo-gif]
+
+permissions:
+  contents: write
+
+jobs:
+  record:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: test/web/package-lock.json
+      - run: sudo apt-get update -q && sudo apt-get install -yq ffmpeg
+      - run: npm ci --no-audit --no-fund && npx playwright install --with-deps chromium
+        working-directory: test/web
+      - run: make gif PLAYWRIGHT_FLAGS=--reporter=line
+      - name: Send the GIF to a scratch ref
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir "$RUNNER_TEMP/out" && cp docs/images/demo.gif "$RUNNER_TEMP/out/"
+          cd "$RUNNER_TEMP/out"
+          git init -q
+          git add demo.gif
+          git -c user.name="Samuel Abrão" -c user.email="163413922+samuka7abr@users.noreply.github.com" commit -qm "chore: demo GIF"
+          git push -qf "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY" HEAD:refs/tmp/demo-gif
