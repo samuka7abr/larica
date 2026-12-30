@@ -44,10 +44,10 @@ var (
 
 // ApprovalItem is what the customer asked for, as Order recorded it.
 type ApprovalItem struct {
-	MenuItemID     string `json:"menu_item_id"`
-	Name           string `json:"name"`
-	Quantity       uint32 `json:"quantity"`
-	UnitPriceCents int64  `json:"unit_price_cents"`
+	MenuItemID     string
+	Name           string
+	Quantity       uint32
+	UnitPriceCents int64
 }
 
 // Approval is an order that the restaurant has to answer, or already did.

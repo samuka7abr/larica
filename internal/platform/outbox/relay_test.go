@@ -115,6 +115,34 @@ func assertSame(t *testing.T, got, want map[string][]string) {
 	}
 }
 
+// Losing a mark in a crash only publishes an event twice, so the relay does not
+// make each batch wait for the disk. The event itself still does.
+func TestMarkingDoesNotWaitForTheDisk(t *testing.T) {
+	t.Parallel()
+	pool, broker := newOutbox(t), testenv.SharedKafka(t)
+	// A deferred trigger runs at the commit, and sees how it is going to be.
+	_, err := pool.Exec(t.Context(), `
+		CREATE TABLE commits (of text, setting text);
+		CREATE FUNCTION note() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+			INSERT INTO commits VALUES (TG_OP, current_setting('synchronous_commit'));
+			RETURN NULL;
+		END $$;
+		CREATE CONSTRAINT TRIGGER note AFTER INSERT OR UPDATE ON outbox
+			DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION note()`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, pool, broker.Topic(t), 1, 1)
+	startRelay(t, pool, broker.Broker)
+	waitPublished(t, pool)
+
+	var settings string
+	err = pool.QueryRow(t.Context(), "SELECT string_agg(of || ' ' || setting, ', ' ORDER BY of) FROM commits").Scan(&settings)
+	if err != nil || settings != "INSERT on, UPDATE off" {
+		t.Fatalf("got %q, %v", settings, err)
+	}
+}
+
 func TestEventsOfAnOrderKeepTheirOrder(t *testing.T) {
 	t.Parallel()
 	pool, broker := newOutbox(t), testenv.SharedKafka(t)

@@ -25,7 +25,7 @@ var clientsGauge = promauto.NewGauge(prometheus.GaugeOpts{
 var locationLatency = promauto.NewHistogram(prometheus.HistogramOpts{
 	Name:    "larica_location_latency_seconds",
 	Help:    "Time from the recording of a position to its delivery to a customer.",
-	Buckets: []float64{.1, .25, .5, .75, .9, 1, 1.1, 1.25, 1.5, 2, 3, 5, 10},
+	Buckets: []float64{.001, .0025, .005, .01, .025, .05, .1, .25, .5, 1, 2.5, 5, 10},
 })
 
 // Verifier returns the customer of a valid token.

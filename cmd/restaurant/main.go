@@ -97,8 +97,9 @@ func run(ctx context.Context, ready func()) error {
 	}
 
 	newID := func() uuid.UUID { return uuid.Must(uuid.NewV7()) }
-	menu := app.NewMenu(restaurantpg.NewStore(pool))
-	approvals := app.NewApprovals(pool, newID, time.Now)
+	store := restaurantpg.NewStore(pool)
+	menu := app.NewMenu(store)
+	approvals := app.NewApprovals(pool, store, events.Encode, newID, time.Now)
 	// Ready once both APIs accept connections.
 	var listening atomic.Int32
 	listens := func() {

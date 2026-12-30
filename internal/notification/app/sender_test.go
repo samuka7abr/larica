@@ -107,7 +107,7 @@ func record(t *testing.T, pool *pgxpool.Pool, id uuid.UUID, customer string, not
 		for _, n := range notices {
 			event := notification.Event{ID: uuid.New(), OrderID: id, OccurredAt: now,
 				Trace: notification.Trace{Parent: "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"}}
-			if _, err := postgres.AddNotice(t.Context(), tx, event, n, now); err != nil {
+			if _, err := postgres.AddNotice(t.Context(), tx, customer, event, n, now); err != nil {
 				return err
 			}
 		}

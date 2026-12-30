@@ -12,17 +12,24 @@ import (
 	"github.com/google/uuid"
 )
 
-const claimOrder = `-- name: ClaimOrder :one
-UPDATE orders SET next_attempt_at = $1
-WHERE order_id = (
-    SELECT o.order_id FROM notifications n
-    JOIN orders o ON o.order_id = n.order_id
-    WHERE n.state = 'pending' AND o.customer_id IS NOT NULL AND o.next_attempt_at <= $2
-    ORDER BY n.created_at
-    FOR UPDATE OF o SKIP LOCKED
-    LIMIT 1
+const claimOrder = `-- name: ClaimOrder :many
+WITH claimed AS (
+    UPDATE orders SET next_attempt_at = $1
+    WHERE order_id = (
+        SELECT o.order_id FROM notifications n
+        JOIN orders o ON o.order_id = n.order_id
+        WHERE n.state = 'pending' AND o.customer_id IS NOT NULL AND o.next_attempt_at <= $2
+        ORDER BY n.created_at
+        FOR UPDATE OF o SKIP LOCKED
+        LIMIT 1
+    )
+    RETURNING order_id, customer_id, attempts, next_attempt_at
 )
-RETURNING order_id, customer_id::text AS customer_id, attempts, next_attempt_at
+SELECT c.order_id, c.customer_id::text AS customer_id, c.attempts, c.next_attempt_at,
+       n.kind, n.message, n.step, n.state, n.traceparent, n.tracestate
+FROM claimed c
+JOIN notifications n ON n.order_id = c.order_id
+ORDER BY n.step
 `
 
 type ClaimOrderParams struct {
@@ -35,81 +42,32 @@ type ClaimOrderRow struct {
 	CustomerID    string
 	Attempts      int32
 	NextAttemptAt time.Time
+	Kind          string
+	Message       string
+	Step          int32
+	State         string
+	Traceparent   string
+	Tracestate    string
 }
 
-// Reserves the order of the oldest pending notice that can be sent now. It walks
-// the pending notices in the order of their index and stops at the first one, so
-// a backlog does not make each claim slower.
-func (q *Queries) ClaimOrder(ctx context.Context, arg ClaimOrderParams) (ClaimOrderRow, error) {
-	row := q.db.QueryRow(ctx, claimOrder, arg.LeaseUntil, arg.Now)
-	var i ClaimOrderRow
-	err := row.Scan(
-		&i.OrderID,
-		&i.CustomerID,
-		&i.Attempts,
-		&i.NextAttemptAt,
-	)
-	return i, err
-}
-
-const insertNotification = `-- name: InsertNotification :execrows
-INSERT INTO notifications (order_id, kind, message, step, state, occurred_at, created_at, traceparent, tracestate)
-VALUES ($1, $2, $3, $4, 'pending', $5, $6, $7, $8)
-ON CONFLICT (order_id, kind) DO NOTHING
-`
-
-type InsertNotificationParams struct {
-	OrderID     uuid.UUID
-	Kind        string
-	Message     string
-	Step        int32
-	OccurredAt  time.Time
-	Now         time.Time
-	Traceparent string
-	Tracestate  string
-}
-
-func (q *Queries) InsertNotification(ctx context.Context, arg InsertNotificationParams) (int64, error) {
-	result, err := q.db.Exec(ctx, insertNotification,
-		arg.OrderID,
-		arg.Kind,
-		arg.Message,
-		arg.Step,
-		arg.OccurredAt,
-		arg.Now,
-		arg.Traceparent,
-		arg.Tracestate,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
-const listNotifications = `-- name: ListNotifications :many
-SELECT kind, message, step, state, traceparent, tracestate FROM notifications
-WHERE order_id = $1 ORDER BY step
-`
-
-type ListNotificationsRow struct {
-	Kind        string
-	Message     string
-	Step        int32
-	State       string
-	Traceparent string
-	Tracestate  string
-}
-
-func (q *Queries) ListNotifications(ctx context.Context, orderID uuid.UUID) ([]ListNotificationsRow, error) {
-	rows, err := q.db.Query(ctx, listNotifications, orderID)
+// Reserves the order of the oldest pending notice that can be sent now, and
+// returns all its notices in the sequence of its life. It walks the pending
+// notices in the order of their index and stops at the first one, so a backlog
+// does not make each claim slower.
+func (q *Queries) ClaimOrder(ctx context.Context, arg ClaimOrderParams) ([]ClaimOrderRow, error) {
+	rows, err := q.db.Query(ctx, claimOrder, arg.LeaseUntil, arg.Now)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []ListNotificationsRow
+	var items []ClaimOrderRow
 	for rows.Next() {
-		var i ListNotificationsRow
+		var i ClaimOrderRow
 		if err := rows.Scan(
+			&i.OrderID,
+			&i.CustomerID,
+			&i.Attempts,
+			&i.NextAttemptAt,
 			&i.Kind,
 			&i.Message,
 			&i.Step,
@@ -125,6 +83,49 @@ func (q *Queries) ListNotifications(ctx context.Context, orderID uuid.UUID) ([]L
 		return nil, err
 	}
 	return items, nil
+}
+
+const insertNotification = `-- name: InsertNotification :execrows
+WITH saved AS (
+    INSERT INTO orders (order_id, customer_id, next_attempt_at)
+    VALUES ($1, NULLIF($2::text, ''), $3)
+    ON CONFLICT (order_id) DO UPDATE SET customer_id = EXCLUDED.customer_id WHERE orders.customer_id IS NULL
+)
+INSERT INTO notifications (order_id, kind, message, step, state, occurred_at, created_at, traceparent, tracestate)
+VALUES ($1, $4, $5, $6, 'pending', $7, $3, $8, $9)
+ON CONFLICT (order_id, kind) DO NOTHING
+`
+
+type InsertNotificationParams struct {
+	OrderID     uuid.UUID
+	CustomerID  string
+	Now         time.Time
+	Kind        string
+	Message     string
+	Step        int32
+	OccurredAt  time.Time
+	Traceparent string
+	Tracestate  string
+}
+
+// SaveOrder and the notice in one trip to the database. The reference to the
+// order is checked when the statement ends, with both rows there.
+func (q *Queries) InsertNotification(ctx context.Context, arg InsertNotificationParams) (int64, error) {
+	result, err := q.db.Exec(ctx, insertNotification,
+		arg.OrderID,
+		arg.CustomerID,
+		arg.Now,
+		arg.Kind,
+		arg.Message,
+		arg.Step,
+		arg.OccurredAt,
+		arg.Traceparent,
+		arg.Tracestate,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const markNotification = `-- name: MarkNotification :exec
@@ -175,7 +176,7 @@ func (q *Queries) ReleaseOrder(ctx context.Context, arg ReleaseOrderParams) erro
 const saveOrder = `-- name: SaveOrder :exec
 INSERT INTO orders (order_id, customer_id, next_attempt_at)
 VALUES ($1, NULLIF($2::text, ''), $3)
-ON CONFLICT (order_id) DO UPDATE SET customer_id = COALESCE(orders.customer_id, EXCLUDED.customer_id)
+ON CONFLICT (order_id) DO UPDATE SET customer_id = EXCLUDED.customer_id WHERE orders.customer_id IS NULL
 `
 
 type SaveOrderParams struct {
@@ -184,6 +185,7 @@ type SaveOrderParams struct {
 	Now        time.Time
 }
 
+// A known owner is never replaced, nor written again.
 func (q *Queries) SaveOrder(ctx context.Context, arg SaveOrderParams) error {
 	_, err := q.db.Exec(ctx, saveOrder, arg.OrderID, arg.CustomerID, arg.Now)
 	return err

@@ -40,6 +40,7 @@ func Open(ctx context.Context, url string, options ...Option) (*pgxpool.Pool, er
 			option(config)
 		}
 	}
+	config.AfterConnect = useUUIDs
 	pool, err := pgxpool.NewWithConfig(ctx, config)
 	if err != nil {
 		return nil, fmt.Errorf("open postgres: %w", err)

@@ -14,13 +14,25 @@ import (
 	"github.com/samuka7abr/larica/internal/restaurant/postgres/sqlcgen"
 )
 
+// storedItem is an item as the items column keeps it.
+type storedItem struct {
+	MenuItemID     string `json:"menu_item_id"`
+	Name           string `json:"name"`
+	Quantity       uint32 `json:"quantity"`
+	UnitPriceCents int64  `json:"unit_price_cents"`
+}
+
 // AddApproval returns false when the order is already known.
-func AddApproval(ctx context.Context, tx pgx.Tx, approval restaurant.Approval) (bool, error) {
-	items, err := json.Marshal(approval.Items)
+func (s *Store) AddApproval(ctx context.Context, tx pgx.Tx, approval restaurant.Approval) (bool, error) {
+	stored := make([]storedItem, len(approval.Items))
+	for i, item := range approval.Items {
+		stored[i] = storedItem(item)
+	}
+	items, err := json.Marshal(stored)
 	if err != nil {
 		return false, fmt.Errorf("encode items: %w", err)
 	}
-	added, err := sqlcgen.New(tx).InsertApproval(ctx, sqlcgen.InsertApprovalParams{
+	added, err := s.queries.WithTx(tx).InsertApproval(ctx, sqlcgen.InsertApprovalParams{
 		OrderID:      approval.OrderID,
 		RestaurantID: approval.RestaurantID,
 		Items:        items,
@@ -39,8 +51,8 @@ func AddApproval(ctx context.Context, tx pgx.Tx, approval restaurant.Approval) (
 
 // CancelApproval does nothing for an order that the restaurant does not know.
 // It locks the row, so it waits for an answer being given.
-func CancelApproval(ctx context.Context, tx pgx.Tx, orderID uuid.UUID, now time.Time) (bool, error) {
-	cancelled, err := sqlcgen.New(tx).CancelApproval(ctx, sqlcgen.CancelApprovalParams{Now: now, OrderID: orderID})
+func (s *Store) CancelApproval(ctx context.Context, tx pgx.Tx, orderID uuid.UUID, now time.Time) (bool, error) {
+	cancelled, err := s.queries.WithTx(tx).CancelApproval(ctx, sqlcgen.CancelApprovalParams{Now: now, OrderID: orderID})
 	if err != nil {
 		return false, fmt.Errorf("cancel approval: %w", err)
 	}
@@ -49,8 +61,20 @@ func CancelApproval(ctx context.Context, tx pgx.Tx, orderID uuid.UUID, now time.
 
 // LockApproval returns restaurant.ErrOrderNotFound for an unknown order. The row
 // stays locked until tx ends.
-func LockApproval(ctx context.Context, tx pgx.Tx, orderID uuid.UUID) (restaurant.Approval, error) {
-	row, err := sqlcgen.New(tx).LockApproval(ctx, orderID)
+func (s *Store) LockApproval(ctx context.Context, tx pgx.Tx, orderID uuid.UUID) (restaurant.Approval, error) {
+	return locked(s.queries.WithTx(tx).LockApproval(ctx, orderID))
+}
+
+// LockNextPending locks the oldest open order created until createdBefore,
+// skipping the locked ones. It returns restaurant.ErrOrderNotFound if there is none.
+func (s *Store) LockNextPending(ctx context.Context, tx pgx.Tx, now, createdBefore time.Time) (restaurant.Approval, error) {
+	return locked(s.queries.WithTx(tx).LockNextPendingApproval(ctx, sqlcgen.LockNextPendingApprovalParams{
+		Now: now, CreatedBefore: createdBefore,
+	}))
+}
+
+// locked reads the answer of a query that locks one approval.
+func locked(row sqlcgen.Approval, err error) (restaurant.Approval, error) {
 	if errors.Is(err, pgx.ErrNoRows) {
 		return restaurant.Approval{}, restaurant.ErrOrderNotFound
 	}
@@ -60,24 +84,9 @@ func LockApproval(ctx context.Context, tx pgx.Tx, orderID uuid.UUID) (restaurant
 	return toApproval(row)
 }
 
-// LockNextPending locks the oldest open order created until createdBefore,
-// skipping the locked ones. It returns restaurant.ErrOrderNotFound if there is none.
-func LockNextPending(ctx context.Context, tx pgx.Tx, now, createdBefore time.Time) (restaurant.Approval, error) {
-	row, err := sqlcgen.New(tx).LockNextPendingApproval(ctx, sqlcgen.LockNextPendingApprovalParams{
-		Now: now, CreatedBefore: createdBefore,
-	})
-	if errors.Is(err, pgx.ErrNoRows) {
-		return restaurant.Approval{}, restaurant.ErrOrderNotFound
-	}
-	if err != nil {
-		return restaurant.Approval{}, fmt.Errorf("lock next approval: %w", err)
-	}
-	return toApproval(row)
-}
-
 // SaveAnswer writes the state of an approval locked by tx.
-func SaveAnswer(ctx context.Context, tx pgx.Tx, approval restaurant.Approval) error {
-	err := sqlcgen.New(tx).SaveAnswer(ctx, sqlcgen.SaveAnswerParams{
+func (s *Store) SaveAnswer(ctx context.Context, tx pgx.Tx, approval restaurant.Approval) error {
+	err := s.queries.WithTx(tx).SaveAnswer(ctx, sqlcgen.SaveAnswerParams{
 		OrderID:   approval.OrderID,
 		State:     string(approval.State),
 		Reason:    string(approval.Reason),
@@ -116,8 +125,13 @@ func toApproval(row sqlcgen.Approval) (restaurant.Approval, error) {
 		CreatedAt:    row.CreatedAt,
 		UpdatedAt:    row.UpdatedAt,
 	}
-	if err := json.Unmarshal(row.Items, &approval.Items); err != nil {
+	var stored []storedItem
+	if err := json.Unmarshal(row.Items, &stored); err != nil {
 		return restaurant.Approval{}, fmt.Errorf("decode items of %s: %w", row.OrderID, err)
+	}
+	approval.Items = make([]restaurant.ApprovalItem, len(stored))
+	for i, item := range stored {
+		approval.Items[i] = restaurant.ApprovalItem(item)
 	}
 	return approval, nil
 }
