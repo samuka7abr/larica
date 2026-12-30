@@ -1,228 +1,134 @@
-# PRD: larica, plataforma de food delivery
+# PRD: larica, a food delivery platform
 
-27 de dez. de 2026 · @Samuel
+December 27, 2026 · @Samuel
 
-## Resumo
+## Summary
 
-Plataforma de food delivery em Go, com microserviços orientados a eventos: restaurantes publicam cardápios, clientes pedem e entregadores entregam com localização em tempo real.
+A food delivery platform in Go with event-driven microservices: restaurants publish menus, customers order, and drivers deliver with live location.
 
-O produto é o pretexto. O objetivo é um projeto de portfólio que mostre decisões de arquitetura de software funcionando sob carga e sob falha.
+The product is the pretext. The goal is a portfolio project that shows software architecture decisions working under load and under failure.
 
-Este repositório guarda só o software. A infraestrutura (Kubernetes, GitOps e cloud) fica fora dele.
+This repository holds only the software. Infrastructure (Kubernetes, GitOps and cloud) stays outside it.
 
-O maior risco é o escopo. Por isso o projeto é dividido em cinco marcos, e a partir do segundo o repositório já pode ser fixado no GitHub.
+## Goals and scope
 
-## Objetivos e escopo
+The project succeeded if an outsider opens the repository, understands the decisions and can watch the system recover from a failure.
 
-O projeto deu certo se alguém de fora abre o repositório, entende as decisões e consegue ver o sistema se recuperar de uma falha.
-
-| Objetivo | Como medir |
+| Goal | How to measure it |
 | --- | --- |
-| Mostrar arquitetura orientada a eventos | Saga completa com compensação, coberta por teste de ponta a ponta |
-| Registrar decisões | Um ADR por decisão relevante, com as alternativas descartadas |
-| Sustentar a conversa em entrevista | Relatório de carga e postmortem do teste de caos no README |
+| Show event-driven architecture | Full saga with compensation, covered by an end-to-end test |
+| Record decisions | One ADR per relevant decision, with the rejected alternatives |
+| Hold up an interview conversation | Load report and the postmortem of a chaos test |
 
-**Fora de escopo**
+**Out of scope**
 
-- Pagamento real: o Payment usa um provedor simulado, com falhas configuráveis
-- Apps móveis nativos: a demo usa uma página web com mapa
-- Cupons, avaliações, chat, repasse a restaurantes e cálculo de rota próprio
-- Infraestrutura de produção: cluster, GitOps e cloud ficam fora deste repositório
-- Event sourcing: o Postgres de cada serviço guarda o estado atual, e o Kafka transporta os fatos
+- Real payments: Payment uses a simulated provider with configurable failures
+- Native mobile apps: the demo is a web page with a map
+- Coupons, ratings, chat, restaurant payouts and in-house routing
+- Production infrastructure: cluster, GitOps and cloud
+- Event sourcing: each service's Postgres holds the current state, and Kafka carries the facts
 
-## Usuários e fluxos principais
+## Users and main flow
 
-Três perfis usam o produto, e um quarto, o avaliador técnico, é o público real do repositório.
-
-| Perfil | O que precisa fazer |
+| Profile | What they need to do |
 | --- | --- |
-| Cliente | Ver cardápio, pedir, pagar e acompanhar status e entregador no mapa |
-| Restaurante | Manter o cardápio e aceitar ou recusar pedidos |
-| Entregador | Receber uma entrega, enviar localização, confirmar coleta e entrega |
-| Avaliador técnico | Subir o sistema com um comando, ler os ADRs e ver traces e métricas |
+| Customer | See the menu, order, pay and follow the status and the driver on the map |
+| Restaurant | Keep the menu and accept or reject orders |
+| Driver | Get a delivery, send location, confirm pickup and drop-off |
+| Technical reviewer | Start the system with one command, read the decisions and see traces and metrics |
 
-**Fluxo principal**
+The reviewer is the real audience of the repository.
 
-1. O cliente envia o pedido e recebe `202 Accepted` com o status `pending_payment`.
-2. O pagamento é aprovado e o restaurante recebe o pedido.
-3. O restaurante aceita e o sistema procura o entregador disponível mais próximo.
-4. O entregador confirma a coleta e o cliente passa a ver a posição dele no mapa.
-5. A 200 m do destino, o cliente recebe um único aviso de que o pedido está chegando.
-6. O entregador confirma a entrega e a saga termina.
+1. The customer sends the order and gets `202 Accepted` with status `pending_payment`.
+2. The payment is approved and the restaurant receives the order.
+3. The restaurant accepts and the system looks for the nearest available driver.
+4. The driver confirms pickup and the customer starts seeing their position on the map.
+5. At 200 m from the destination, the customer gets a single notice that the order is arriving.
+6. The driver confirms the delivery and the saga ends.
 
-## Requisitos funcionais
+## Functional requirements
 
-São seis serviços em Go. O cardápio fica dentro do Restaurant, porque separar os dois só criaria uma chamada de rede a mais.
+Six Go services. The menu lives inside Restaurant, since splitting them would only add a network call.
 
 ### Order
 
-- **ORD-1:** criar pedido com chave de idempotência enviada pelo cliente
-- **ORD-2:** guardar nome e preço de cada item no momento da compra, em centavos (`int64`)
-- **ORD-3:** orquestrar a saga e recusar transições de estado inválidas
-- **ORD-4:** expirar etapas sem resposta e disparar a compensação
-- **ORD-5:** permitir cancelamento pelo cliente até o aceite do restaurante
+- **ORD-1:** create an order with an idempotency key sent by the customer
+- **ORD-2:** store the name and price of each item at the time of purchase, in cents (`int64`)
+- **ORD-3:** orchestrate the saga and reject invalid status transitions
+- **ORD-4:** expire steps with no answer and start the compensation
+- **ORD-5:** allow the customer to cancel until the restaurant accepts
 
 ### Payment
 
-- **PAY-1:** aprovar ou recusar a cobrança por um provedor simulado
-- **PAY-2:** garantir no máximo uma cobrança e um estorno por pedido
-- **PAY-3:** estornar um pagamento aprovado depois que o pedido já foi cancelado
+- **PAY-1:** approve or decline the charge through a simulated provider
+- **PAY-2:** guarantee at most one charge and one refund per order
+- **PAY-3:** refund an approved payment once the order is already cancelled
 
 ### Restaurant
 
-- **RES-1:** cadastrar restaurante e itens, com disponibilidade por item
-- **RES-2:** listar restaurantes e cardápio por HTTP
-- **RES-3:** aceitar ou recusar pedidos
-- **RES-4:** informar preço e disponibilidade atuais na criação do pedido
+- **RES-1:** register restaurants and items, with availability per item
+- **RES-2:** list restaurants and menus over HTTP
+- **RES-3:** accept or reject orders
+- **RES-4:** report current price and availability when an order is created
 
 ### Delivery
 
-- **DEL-1:** atribuir o entregador disponível mais próximo, sem entregar o mesmo a dois pedidos
-- **DEL-2:** receber localização por gRPC streaming, a cada 3 a 5 s, e descartar pings fora de ordem ou impossíveis
-- **DEL-3:** gravar a última posição no Redis com TTL e publicar a atualização
-- **DEL-4:** emitir `delivery.driver_nearby` uma única vez ao entrar no raio de 200 m
-- **DEL-5:** registrar coleta e entrega
+- **DEL-1:** assign the nearest available driver, never the same one to two orders
+- **DEL-2:** receive location over gRPC streaming, every 3 to 5 s, and drop out-of-order or impossible pings
+- **DEL-3:** store the last position in Redis with a TTL and publish the update
+- **DEL-4:** emit `delivery.driver_nearby` exactly once on entering the 200 m radius
+- **DEL-5:** record pickup and drop-off
 
-### Gateway de tempo real
+### Real-time gateway
 
-- **RTG-1:** enviar status e localização ao cliente por SSE
-- **RTG-2:** enviar a última posição conhecida logo ao conectar
-- **RTG-3:** permitir acesso só ao dono do pedido, com localização visível apenas entre coleta e entrega
-- **RTG-4:** descartar posições antigas para clientes lentos, sem travar os demais
+- **RTG-1:** send status and location to the customer over SSE
+- **RTG-2:** send the last known position as soon as the customer connects
+- **RTG-3:** let only the order's owner in, with location visible only between pickup and drop-off
+- **RTG-4:** drop old positions for slow clients without stalling the others
 
 ### Notification
 
-- **NOT-1:** consumir mudanças de status e `delivery.driver_nearby`
-- **NOT-2:** registrar a notificação em log ou e-mail de teste, sem repetir a mesma mensagem
+- **NOT-1:** consume status changes and `delivery.driver_nearby`
+- **NOT-2:** record the notice in a log or test email, without repeating a message
 
-### Simulador de entregadores
+### Driver simulator
 
-- **SIM-1:** mover N entregadores por rotas reais do OSRM, para demo e teste de carga
+- **SIM-1:** move N drivers along real OSRM routes, for the demo and load tests
 
-## Saga e eventos
+## Saga
 
-O Order orquestra a saga: publica o próximo comando, espera a resposta e é o único que muda o estado do pedido.
+Order orchestrates the saga: it publishes the next command, waits for the answer and is the only one that changes the order's status.
 
 ```mermaid
 stateDiagram-v2
     [*] --> pending_payment
-    pending_payment --> awaiting_restaurant: pagamento aprovado
-    awaiting_restaurant --> preparing: restaurante aceita
-    preparing --> driver_assigned: entregador atribuído
-    driver_assigned --> picked_up: coleta confirmada
-    picked_up --> delivered: entrega confirmada
-    pending_payment --> cancelled: recusa, prazo ou cancelamento
-    awaiting_restaurant --> refunding: recusa, prazo ou cancelamento
-    preparing --> refunding: ninguém disponível após tentativas
-    refunding --> cancelled: estorno concluído
+    pending_payment --> awaiting_restaurant: payment approved
+    awaiting_restaurant --> preparing: restaurant accepts
+    preparing --> driver_assigned: driver assigned
+    driver_assigned --> picked_up: pickup confirmed
+    picked_up --> delivered: delivery confirmed
+    pending_payment --> cancelled: decline, deadline or cancellation
+    awaiting_restaurant --> refunding: rejection, deadline or cancellation
+    preparing --> refunding: no driver after retries
+    refunding --> cancelled: refund done
     delivered --> [*]
     cancelled --> [*]
 ```
 
-Se uma aprovação chegar depois do cancelamento, o Order pede o estorno e o pedido continua `cancelled`.
+If an approval arrives after the cancellation, Order asks for a refund and the order stays `cancelled`.
 
-Cada tópico tem um só produtor e usa `order_id` como chave, o que mantém em ordem os eventos de cada pedido.
+Each topic has a single producer and uses `order_id` as the key, which keeps the events of an order in sequence. Location does not go through Kafka: each position replaces the previous one, so losing one has no effect.
 
-| Tópico | Produtor | Mensagens | Consumidores |
-| --- | --- | --- | --- |
-| `orders` | Order | `payment.requested`, `payment.refund_requested`, `restaurant.approval_requested`, `delivery.requested`, `order.status_changed` | Payment, Restaurant, Delivery, Notification, gateway de tempo real |
-| `payments` | Payment | `payment.approved`, `payment.declined`, `payment.refunded` | Order |
-| `restaurants` | Restaurant | `restaurant.accepted`, `restaurant.rejected` | Order |
-| `deliveries` | Delivery | `delivery.assigned`, `delivery.failed`, `delivery.picked_up`, `delivery.completed`, `delivery.driver_nearby` | Order, Notification |
+## Non-functional requirements
 
-Os contratos dos eventos e do gRPC são em Protobuf, validados com `buf` no CI. Todo evento carrega `event_id`, `type`, `version`, `occurred_at`, `order_id` e o contexto de trace.
-
-A localização não passa pelo Kafka. Cada posição substitui a anterior, então perder uma não tem efeito, e o Redis Pub/Sub basta.
-
-## Requisitos não funcionais
-
-Os números abaixo são metas iniciais, a calibrar com a primeira medição real.
-
-| Requisito | Meta | Como provar |
+| Requirement | Target | How to prove it |
 | --- | --- | --- |
-| Latência para criar pedido | p95 abaixo de 300 ms | k6 |
-| Latência do ping do entregador até o cliente | p99 abaixo de 1 s | Simulador + Prometheus |
-| Entregadores simultâneos | 5.000 | Simulador |
-| Cobranças duplicadas | Zero | Teste que reentrega mensagens |
-| Recuperação com o Payment fora por 60 s | Nenhum pedido preso após 5 min | Teste de caos |
+| Latency to create an order | p95 below 300 ms | k6 |
+| Latency of a driver ping to the customer | p99 below 1 s | Simulator + Prometheus |
+| Concurrent drivers | 5,000 | Simulator |
+| Duplicate charges | Zero | Test that redelivers messages |
+| Recovery with Payment down for 60 s | No order stuck after 5 min | Chaos test |
 
-**Confiabilidade**
-
-- Cada serviço grava a mudança e o evento na mesma transação (outbox).
-- Todo consumidor é idempotente: guarda o `event_id` na mesma transação da mudança.
-- Mensagens que falham repetidamente vão para uma DLQ, sem travar a partição.
-
-**Observabilidade**
-
-- Um trace do OpenTelemetry acompanha o pedido por todos os serviços, inclusive através do Kafka.
-- Painéis no Grafana mostram consumer lag, duração da saga, taxa de compensação e mensagens na DLQ.
-
-**Segurança**
-
-- Nenhum segredo em texto puro no Git.
-- Cada serviço tem usuário de banco próprio, sem acesso aos outros databases.
-- O CI bloqueia mudança incompatível nos contratos e imagem com vulnerabilidade crítica.
-
-## Arquitetura
-
-Os serviços trocam fatos pelo Kafka e só usam gRPC quando precisam de resposta imediata. Nenhum serviço lê o banco de outro.
-
-```mermaid
-flowchart TB
-    cliente[Página do cliente] --> order["Order<br/>saga e status"]
-    cliente --> restaurant["Restaurant<br/>cardápio e aceite"]
-    rest[Restaurante] --> restaurant
-    ent[Entregador ou simulador] --> delivery["Delivery<br/>atribuição e rastreio"]
-    payment["Payment<br/>cobrança e estorno"]
-    restaurant <--> kafka
-    order <--> kafka
-    payment <--> kafka
-    delivery <--> kafka
-    kafka[["Kafka<br/>orders, payments, restaurants, deliveries"]]
-    kafka --> notification["Notification<br/>avisos ao cliente"]
-    kafka --> rt["Gateway de tempo real<br/>SSE para a página do cliente"]
-    delivery -->|localização| redis[("Redis<br/>última posição")]
-    redis --> rt
-```
-
-O Order consulta preço e disponibilidade no Restaurant por gRPC ao criar o pedido. É a única chamada síncrona entre serviços. O simulador envia a localização ao Delivery por gRPC streaming, e o servidor encerra conexões antigas (MaxConnectionAge) para redistribuí-las entre os pods.
-
-| Camada | Escolha | Motivo |
-| --- | --- | --- |
-| Linguagem | Go, em monorepo com um módulo | Muito I/O e concorrência |
-| Acesso a dados | `pgx` e `sqlc` | SQL explícito, com tipos gerados |
-| Banco | Postgres, um database e um usuário por serviço | Isolamento lógico sem uma instância por serviço |
-| Eventos | Kafka, cliente `franz-go` | Replay e ordem por pedido |
-| Localização | Redis, com `GEOADD`, `GEOSEARCH` e Pub/Sub | Só a última posição importa |
-| Observabilidade | OpenTelemetry, Prometheus e Grafana | Um trace por pedido, de ponta a ponta |
-
-Tudo roda na máquina e no CI com `docker compose`.
-
-## Marcos
-
-Um marco só começa quando o anterior cumpre o critério de aceite.
-
-| Marco | Entrega | Pronto quando |
-| --- | --- | --- |
-| M1: núcleo | Order, Payment, Kafka e Postgres no `docker compose`; stubs aceitam e entregam o pedido | Um pagamento recusado termina em `cancelled` sozinho, com teste automatizado |
-| M2: observabilidade | Tracing, métricas, painéis e imagens | Um pedido é um trace só, os painéis têm dado e o repositório está fixado no GitHub |
-| M3: tempo real | Delivery, Redis, gateway de tempo real, simulador e página com mapa | Um cliente vê o entregador andar e recebe um único aviso de chegada |
-| M4: carga e caos | Teste de carga e teste de caos | Relatório e postmortem publicados |
-| M5: produto completo | Restaurant e Notification no lugar dos stubs | O fluxo principal roda inteiro, sem stub |
-
-## Riscos
-
-| Risco | Resposta |
-| --- | --- |
-| Escopo grande demais e projeto abandonado | Marcos apresentáveis sozinhos; o M2 já vale como portfólio |
-| Código gerado por IA sem domínio do autor | PRs pequenos revisados pelo autor, casos de teste definidos antes do código e ADR escrito à mão |
-
-## Decisões tomadas
-
-| Tema | Decisão |
-| --- | --- |
-| Nome | `larica` |
-| Repositório | Um só, com código e contratos. A infraestrutura fica fora |
-| Autenticação | JWT de teste gerado por comando; sem tela de login |
-| Outbox para o Kafka | Relay em Go, com uma instância ativa por serviço para manter a ordem |
-| CI | GitHub Actions. Publica as imagens no GHCR |
+- **Reliability:** each service writes the change and the event in one transaction (outbox); every consumer is idempotent; messages that keep failing go to a DLQ without stalling the partition.
+- **Observability:** one OpenTelemetry trace follows the order through every service, Kafka included; Grafana shows consumer lag, saga duration, compensation rate and DLQ messages.
+- **Security:** no plain-text secrets in Git; each service has its own database user; CI blocks incompatible contract changes and images with a critical vulnerability.
