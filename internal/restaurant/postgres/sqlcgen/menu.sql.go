@@ -7,53 +7,9 @@ package sqlcgen
 
 import (
 	"context"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
-
-const getRestaurant = `-- name: GetRestaurant :one
-SELECT id, name, latitude, longitude FROM restaurants WHERE id = $1
-`
-
-func (q *Queries) GetRestaurant(ctx context.Context, id string) (Restaurant, error) {
-	row := q.db.QueryRow(ctx, getRestaurant, id)
-	var i Restaurant
-	err := row.Scan(
-		&i.ID,
-		&i.Name,
-		&i.Latitude,
-		&i.Longitude,
-	)
-	return i, err
-}
-
-const listItems = `-- name: ListItems :many
-SELECT restaurant_id, id, name, price_cents, available FROM menu_items WHERE restaurant_id = $1 ORDER BY id
-`
-
-func (q *Queries) ListItems(ctx context.Context, restaurantID string) ([]MenuItem, error) {
-	rows, err := q.db.Query(ctx, listItems, restaurantID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []MenuItem
-	for rows.Next() {
-		var i MenuItem
-		if err := rows.Scan(
-			&i.RestaurantID,
-			&i.ID,
-			&i.Name,
-			&i.PriceCents,
-			&i.Available,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
 
 const listRestaurants = `-- name: ListRestaurants :many
 SELECT id, name, latitude, longitude FROM restaurants ORDER BY id
@@ -73,6 +29,60 @@ func (q *Queries) ListRestaurants(ctx context.Context) ([]Restaurant, error) {
 			&i.Name,
 			&i.Latitude,
 			&i.Longitude,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const readMenu = `-- name: ReadMenu :many
+SELECT r.id, r.name, r.latitude, r.longitude, i.id AS item_id, i.name AS item_name, i.price_cents, i.available
+FROM restaurants r
+LEFT JOIN menu_items i ON i.restaurant_id = r.id
+    AND ($1::boolean OR i.id = ANY($2::text[]))
+WHERE r.id = $3
+ORDER BY i.id
+`
+
+type ReadMenuParams struct {
+	Every        bool
+	Ids          []string
+	RestaurantID string
+}
+
+type ReadMenuRow struct {
+	Restaurant Restaurant
+	ItemID     pgtype.Text
+	ItemName   pgtype.Text
+	PriceCents pgtype.Int8
+	Available  pgtype.Bool
+}
+
+// The restaurant in one round trip, with all its items or only those of ids. A
+// restaurant without any of them still comes as one row, with a null item.
+func (q *Queries) ReadMenu(ctx context.Context, arg ReadMenuParams) ([]ReadMenuRow, error) {
+	rows, err := q.db.Query(ctx, readMenu, arg.Every, arg.Ids, arg.RestaurantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ReadMenuRow
+	for rows.Next() {
+		var i ReadMenuRow
+		if err := rows.Scan(
+			&i.Restaurant.ID,
+			&i.Restaurant.Name,
+			&i.Restaurant.Latitude,
+			&i.Restaurant.Longitude,
+			&i.ItemID,
+			&i.ItemName,
+			&i.PriceCents,
+			&i.Available,
 		); err != nil {
 			return nil, err
 		}
