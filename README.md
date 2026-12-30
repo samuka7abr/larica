@@ -19,6 +19,12 @@ Food delivery platform in Go: event-driven microservices, an orchestrated saga a
 
 A customer orders, pays, the restaurant accepts, the nearest free driver picks it up, and the customer watches it arrive. The product is the pretext: the point is to show a distributed system that stays correct under load and under failure.
 
+<p align="center">
+  <img src="docs/images/demo.gif" alt="An order made on the web app and the driver followed on the map until the delivery" width="300">
+  <br>
+  <sub>An order on the local environment, recorded by <code>make gif</code>. The trip is sped up, and the simulated driver follows <a href="#what-is-simulated">synthetic routes</a>.</sub>
+</p>
+
 It is a study project. Payments, restaurants' answers, drivers and notifications are [simulated](#what-is-simulated). This repository holds only the software; infrastructure is out of its scope.
 
 **Contents:** [Architecture](#architecture) · [Running it](#running-it) · [The web app](#the-web-app) · [Traces and dashboards](#a-real-order-traced-and-measured) · [Performance](#performance) · [Failure](#breaking-it) · [Development](#development) · [Documentation](#documentation)

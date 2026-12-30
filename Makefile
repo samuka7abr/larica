@@ -83,6 +83,13 @@ demo: export SIM_SPEEDUP ?= 4
 demo: up ## Cria um pedido e imprime o link da página que o acompanha
 	@./scripts/demo.sh
 
+.PHONY: gif
+# A faster trip and more pings than usual, for a short and smooth recording.
+gif: export SIM_SPEEDUP ?= 30
+gif: export SIM_PING_INTERVAL ?= 250ms
+gif: up ## Grava docs/images/demo.gif com o sistema rodando (precisa do Node, de um Chromium e do ffmpeg)
+	cd test/web && npm ci --no-audit --no-fund && npx playwright test --config demo.config.js $(PLAYWRIGHT_FLAGS)
+
 .PHONY: load-smoke
 load-smoke: up ## Cria 5 pedidos por segundo por 30 s e falha por erro ou pedido sem estado final
 	docker compose -f compose.yaml -f test/load/compose.yaml run --rm --no-deps \

@@ -17,8 +17,8 @@ const server = (url, tiles, api = '') => ({
 
 export default defineConfig({
   testDir: '.',
-  // These need the whole system, see live.config.js.
-  testIgnore: ['live/**', 'screenshots/**'],
+  // These need the whole system, see live.config.js and demo.config.js.
+  testIgnore: ['live/**', 'screenshots/**', 'demo/**'],
   forbidOnly: !!process.env.CI,
   use: {
     ...devices['Pixel 7'],
