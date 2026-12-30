@@ -157,7 +157,10 @@ func (a *api) relay(ctx context.Context, stream *stream, watch *app.Watch, follo
 				}
 			}
 		case position := <-follower.Positions():
-			if !progress.News(position) {
+			// A status that is already waiting goes first: it may be the end of
+			// the delivery, after which there is no position to tell. Another
+			// ping is on its way anyway.
+			if len(watch.States()) > 0 || !progress.News(position) {
 				continue
 			}
 			if err = stream.write(locationEvent(position)); err == nil && position.Live {
