@@ -4,6 +4,8 @@ SQLC ?= go run github.com/sqlc-dev/sqlc/cmd/sqlc@v1.32.0
 GOLANGCI_LINT ?= go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
 GOVULNCHECK ?= go run golang.org/x/vuln/cmd/govulncheck@v1.11.0
 
+OPENAPI_VALIDATE ?= go run github.com/getkin/kin-openapi/cmd/validate@v0.154.0
+
 # Contracts are compared with this branch.
 BREAKING_AGAINST ?= .git\#branch=origin/main
 
@@ -30,6 +32,14 @@ proto: ## Valida os contratos e gera o código Go
 .PHONY: proto-breaking
 proto-breaking: ## Falha se um contrato ficou incompatível com a main
 	$(BUF) breaking --against '$(BREAKING_AGAINST)'
+
+.PHONY: openapi
+openapi: ## Valida o contrato das APIs HTTP (api/openapi.yaml)
+	$(OPENAPI_VALIDATE) api/openapi.yaml
+
+.PHONY: api
+api: ## Abre em http://localhost:8083 a página para testar as APIs (depois do "make up")
+	go run ./cmd/apidocs
 
 .PHONY: sqlc
 sqlc: ## Gera o código Go das consultas SQL

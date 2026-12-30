@@ -1,0 +1,532 @@
+openapi: 3.0.3
+info:
+  title: larica
+  version: "1.0"
+  description: |
+    The HTTP APIs of the three services that are open to clients: orders
+    (`:8080`), restaurants (`:8081`) and tracking (`:8082`). Money is always an
+    integer number of centavos.
+
+    To try them, run `make up` and then `make api`, and open
+    <http://localhost:8083>. The tokens come from `make token CUSTOMER=alice`
+    and `make token RESTAURANT=burger-house`.
+servers:
+  - url: /
+    description: the page of "make api", which sends each path to its service
+tags:
+  - name: orders
+    description: What a customer does with an order.
+  - name: tracking
+    description: The order live, as the customer sees it.
+  - name: menus
+    description: Restaurants and their menus. Reading is open to anyone.
+  - name: restaurant orders
+    description: What a restaurant has to answer.
+
+paths:
+  /orders:
+    post:
+      tags: [orders]
+      operationId: createOrder
+      summary: Create an order
+      description: |
+        The price comes from the menu: any price sent by the client is ignored.
+        Sending the same key with the same body again returns the same order.
+      security:
+        - customerToken: []
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: Chosen by the client, one per order it means to create.
+          schema: { type: string, minLength: 1, maxLength: 255 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NewOrder" }
+            example:
+              restaurant_id: burger-house
+              items: [{ menu_item_id: classic-burger, quantity: 1 }]
+              dropoff: { address: "Rua Augusta, 100", latitude: -23.55, longitude: -46.66 }
+      responses:
+        "202":
+          description: The order was recorded. The payment comes next.
+          headers:
+            Location:
+              schema: { type: string }
+              description: Where to read the order.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Order" }
+        "400":
+          description: "`invalid_json` or `invalid_idempotency_key`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "409":
+          description: "`idempotency_key_reused`: the key was used with another body"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "422":
+          description: "`invalid_order` or `not_on_the_menu`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "500": { $ref: "#/components/responses/Internal" }
+        "503":
+          description: "`menu_unavailable`: the price cannot be read now"
+          headers:
+            Retry-After:
+              schema: { type: integer }
+              description: Seconds to wait.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+
+  /orders/{id}:
+    get:
+      tags: [orders]
+      operationId: getOrder
+      summary: Read an order
+      security:
+        - customerToken: []
+      parameters:
+        - $ref: "#/components/parameters/OrderID"
+      responses:
+        "200":
+          description: The order.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Order" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  /orders/{id}/cancel:
+    post:
+      tags: [orders]
+      operationId: cancelOrder
+      summary: Cancel an order
+      description: Only until the restaurant accepts it. A paid order is refunded.
+      security:
+        - customerToken: []
+      parameters:
+        - $ref: "#/components/parameters/OrderID"
+      responses:
+        "200":
+          description: The order, `cancelled` or `refunding`.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Order" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: "`not_cancellable`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  /tracking/orders/{id}:
+    get:
+      tags: [tracking]
+      operationId: trackOrder
+      summary: Follow an order (server-sent events)
+      description: |
+        The stream stays open until the order ends or the token expires, so the
+        page shows the answer only when it closes. It has these events:
+
+        - `status`: `{"status", "cancel_reason"?, "pickup"?, "dropoff"?, "updated_at"}`
+        - `nearby`: `{}`, once, while the order is `picked_up`
+        - `location`: `{"latitude", "longitude", "recorded_at"}`, only while `picked_up`
+
+        A client that reconnects sends the last `id` it got in `Last-Event-ID`.
+        An order that was just created is `404` for a moment.
+      security:
+        - customerToken: []
+      parameters:
+        - $ref: "#/components/parameters/OrderID"
+        - name: Last-Event-ID
+          in: header
+          required: false
+          schema: { type: string }
+      responses:
+        "200":
+          description: The events of the order.
+          content:
+            text/event-stream:
+              schema: { type: string }
+              example: |
+                event: status
+                id: preparing
+                data: {"status":"preparing","updated_at":"2026-01-01T12:00:00Z"}
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /restaurants:
+    get:
+      tags: [menus]
+      operationId: listRestaurants
+      summary: List the restaurants
+      responses:
+        "200":
+          description: Every restaurant.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [restaurants]
+                properties:
+                  restaurants:
+                    type: array
+                    items: { $ref: "#/components/schemas/Restaurant" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  /restaurants/{id}:
+    put:
+      tags: [menus]
+      operationId: saveRestaurant
+      summary: Register or change a restaurant
+      security:
+        - restaurantToken: []
+      parameters:
+        - $ref: "#/components/parameters/RestaurantID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, latitude, longitude]
+              properties:
+                name: { $ref: "#/components/schemas/Name" }
+                latitude: { $ref: "#/components/schemas/Latitude" }
+                longitude: { $ref: "#/components/schemas/Longitude" }
+      responses:
+        "200":
+          description: The saved restaurant.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Restaurant" }
+        "400": { $ref: "#/components/responses/InvalidJSON" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/InvalidMenu" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  /restaurants/{id}/menu:
+    get:
+      tags: [menus]
+      operationId: getMenu
+      summary: Read a menu
+      parameters:
+        - $ref: "#/components/parameters/RestaurantID"
+      responses:
+        "200":
+          description: The restaurant and its items, ordered by ID.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Restaurant"
+                  - type: object
+                    required: [items]
+                    properties:
+                      items:
+                        type: array
+                        items: { $ref: "#/components/schemas/MenuItem" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  /restaurants/{id}/items/{item_id}:
+    put:
+      tags: [menus]
+      operationId: saveMenuItem
+      summary: Add or change an item of the menu
+      description: An item is never deleted, only made unavailable.
+      security:
+        - restaurantToken: []
+      parameters:
+        - $ref: "#/components/parameters/RestaurantID"
+        - name: item_id
+          in: path
+          required: true
+          schema: { $ref: "#/components/schemas/ID" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, price_cents, available]
+              properties:
+                name: { $ref: "#/components/schemas/Name" }
+                price_cents: { $ref: "#/components/schemas/PriceCents" }
+                available: { type: boolean }
+      responses:
+        "200":
+          description: The saved item.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MenuItem" }
+        "400": { $ref: "#/components/responses/InvalidJSON" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/InvalidMenu" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  /restaurants/{id}/orders:
+    get:
+      tags: [restaurant orders]
+      operationId: listPendingOrders
+      summary: List the orders that wait for an answer
+      security:
+        - restaurantToken: []
+      parameters:
+        - $ref: "#/components/parameters/RestaurantID"
+        - name: status
+          in: query
+          required: false
+          schema: { type: string, enum: [pending] }
+      responses:
+        "200":
+          description: The pending orders, with nothing about the customer.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [orders]
+                properties:
+                  orders:
+                    type: array
+                    items: { $ref: "#/components/schemas/PendingOrder" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422":
+          description: "`invalid_status`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  /restaurants/{id}/orders/{order_id}/accept:
+    post:
+      tags: [restaurant orders]
+      operationId: acceptOrder
+      summary: Accept an order
+      security:
+        - restaurantToken: []
+      parameters:
+        - $ref: "#/components/parameters/RestaurantID"
+        - $ref: "#/components/parameters/RestaurantOrderID"
+      responses:
+        "200":
+          description: The answer, also when it was already given.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Answer" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/AnswerConflict" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  /restaurants/{id}/orders/{order_id}/reject:
+    post:
+      tags: [restaurant orders]
+      operationId: rejectOrder
+      summary: Reject an order
+      security:
+        - restaurantToken: []
+      parameters:
+        - $ref: "#/components/parameters/RestaurantID"
+        - $ref: "#/components/parameters/RestaurantOrderID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: { $ref: "#/components/schemas/RejectReason" }
+      responses:
+        "200":
+          description: The answer, also when it was already given.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Answer" }
+        "400": { $ref: "#/components/responses/InvalidJSON" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/AnswerConflict" }
+        "422":
+          description: "`invalid_answer`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "500": { $ref: "#/components/responses/Internal" }
+
+components:
+  securitySchemes:
+    customerToken:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: "`make token CUSTOMER=alice`"
+    restaurantToken:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        `make token RESTAURANT=burger-house`. It only opens the restaurant of
+        its subject: any other one is `404`.
+
+  parameters:
+    OrderID:
+      name: id
+      in: path
+      required: true
+      description: The order.
+      schema: { type: string, format: uuid }
+    RestaurantID:
+      name: id
+      in: path
+      required: true
+      description: The restaurant.
+      schema: { $ref: "#/components/schemas/ID" }
+    RestaurantOrderID:
+      name: order_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+
+  responses:
+    InvalidJSON:
+      description: "`invalid_json`: not a JSON object of at most 64 KiB"
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    Unauthorized:
+      description: "`unauthorized`: no valid bearer token"
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    NotFound:
+      description: "`not_found`: it does not exist, or belongs to someone else"
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    InvalidMenu:
+      description: "`invalid_menu`"
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    AnswerConflict:
+      description: "`expired`, `already_answered`, `cancelled` or `item_unavailable`"
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    Internal:
+      description: "`internal`"
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string }
+            message: { type: string }
+    ID:
+      type: string
+      pattern: "^[a-z0-9-]{1,64}$"
+    Name:
+      type: string
+      minLength: 1
+      maxLength: 200
+    Latitude: { type: number, minimum: -90, maximum: 90 }
+    Longitude: { type: number, minimum: -180, maximum: 180 }
+    PriceCents: { type: integer, format: int64, minimum: 1, maximum: 10000000 }
+    OrderStatus:
+      type: string
+      enum:
+        - pending_payment
+        - awaiting_restaurant
+        - preparing
+        - driver_assigned
+        - picked_up
+        - delivered
+        - refunding
+        - cancelled
+    CancelReason:
+      type: string
+      enum:
+        - payment_declined
+        - payment_timeout
+        - customer_request
+        - restaurant_rejected
+        - restaurant_timeout
+        - no_driver_available
+    NewOrder:
+      type: object
+      required: [restaurant_id, items, dropoff]
+      properties:
+        restaurant_id: { type: string }
+        items:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            type: object
+            required: [menu_item_id, quantity]
+            properties:
+              menu_item_id: { type: string }
+              quantity: { type: integer, minimum: 1, maximum: 99 }
+        dropoff:
+          type: object
+          required: [address, latitude, longitude]
+          properties:
+            address: { type: string, minLength: 1, maxLength: 500 }
+            latitude: { $ref: "#/components/schemas/Latitude" }
+            longitude: { $ref: "#/components/schemas/Longitude" }
+    Order:
+      type: object
+      required: [id, restaurant_id, status, items, total_cents, created_at, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        restaurant_id: { type: string }
+        status: { $ref: "#/components/schemas/OrderStatus" }
+        cancel_reason: { $ref: "#/components/schemas/CancelReason" }
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/OrderItem" }
+        total_cents: { type: integer, format: int64 }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    OrderItem:
+      type: object
+      required: [menu_item_id, name, quantity, unit_price_cents]
+      properties:
+        menu_item_id: { type: string }
+        name: { type: string }
+        quantity: { type: integer }
+        unit_price_cents: { type: integer, format: int64 }
+    Restaurant:
+      type: object
+      required: [id, name, latitude, longitude]
+      properties:
+        id: { $ref: "#/components/schemas/ID" }
+        name: { $ref: "#/components/schemas/Name" }
+        latitude: { $ref: "#/components/schemas/Latitude" }
+        longitude: { $ref: "#/components/schemas/Longitude" }
+    MenuItem:
+      type: object
+      required: [id, name, price_cents, available]
+      properties:
+        id: { $ref: "#/components/schemas/ID" }
+        name: { $ref: "#/components/schemas/Name" }
+        price_cents: { $ref: "#/components/schemas/PriceCents" }
+        available: { type: boolean }
+    PendingOrder:
+      type: object
+      required: [order_id, items, total_cents, expires_at]
+      properties:
+        order_id: { type: string, format: uuid }
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/OrderItem" }
+        total_cents: { type: integer, format: int64 }
+        expires_at: { type: string, format: date-time }
+    RejectReason:
+      type: string
+      enum: [closed, item_unavailable, too_busy]
+    Answer:
+      type: object
+      required: [order_id, status]
+      properties:
+        order_id: { type: string, format: uuid }
+        status: { type: string, enum: [accepted, rejected] }
+        reason: { $ref: "#/components/schemas/RejectReason" }
